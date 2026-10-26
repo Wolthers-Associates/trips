@@ -75,13 +75,15 @@ export default function SupplierPanel({
   function plan() {
     start(async () => {
       let result = await planTripAction(tripKey, selected, false);
-      if (result.status === "needs_confirm") {
-        if (!window.confirm("This trip already has a plan. Replace it with a new route?")) return;
+      if (result.ok && result.value?.status === "needs_confirm") {
+        if (!window.confirm("This trip already has a plan. Replace it with a new route? Confirmed visits and chosen hotels are kept.")) return;
         result = await planTripAction(tripKey, selected, true);
       }
+      if (!result.ok) return setReport([result.error]);
+      const planned = result.value!;
       setReport([
-        ...result.unlocated.map((u) => `${u.name}: needs location (no address or city in sys)`),
-        ...result.unscheduled.map((u) => `${u.name}: didn't fit in the trip's days`),
+        ...planned.unlocated.map((u) => `${u.name}: needs location (no address or city in sys)`),
+        ...planned.unscheduled.map((u) => `${u.name}: didn't fit in the trip's days`),
       ]);
       router.refresh();
     });

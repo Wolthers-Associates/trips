@@ -68,7 +68,8 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
       const place = active.data.current?.place as RankedPlace | undefined;
       if (!place) return;
       start(async () => {
-        await setOvernightAction(trip.key, mainGroup, over.id.toString().slice(6), place);
+        const result = await setOvernightAction(trip.key, mainGroup, over.id.toString().slice(6), place);
+        if (!result.ok) setError(result.error);
         router.refresh();
       });
       return;
@@ -81,11 +82,12 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
       if (id.startsWith("item:")) {
         const item = trip.items.find((i) => i.id === id.slice(5));
         if (!item || item.startMin == null) return;
-        await moveItemAction(item.id, day, item.startMin + delta.y / PX_PER_MIN);
+        const result = await moveItemAction(item.id, day, item.startMin + delta.y / PX_PER_MIN);
+        if (!result.ok) setError(result.error);
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
         const result = await addVisitAction(trip.key, id.slice(9), day, minutesAt(top));
-        if (!result.ok) setError(result.error ?? "Could not add the visit.");
+        if (!result.ok) setError(result.error);
       }
       router.refresh();
     });

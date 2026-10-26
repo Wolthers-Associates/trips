@@ -36,7 +36,7 @@ describe("calendar actions", () => {
 
   it("moves a visit, keeping its length and snapping to 15 minutes", async () => {
     const fake = seed();
-    await moveItemAction("i1", "2027-07-08", 607);
+    expect(await moveItemAction("i1", "2027-07-08", 607)).toEqual({ ok: true });
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-08", starts_at: "10:00", ends_at: "13:00" });
     // Both days, and each following day whose morning drive starts from them.
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2027-07-07", "2027-07-08", "2027-07-09"]);
@@ -44,24 +44,24 @@ describe("calendar actions", () => {
 
   it("refuses a day outside the trip", async () => {
     seed();
-    await expect(moveItemAction("i1", "2027-07-12", 600)).rejects.toThrow("DAY_OUT_OF_RANGE");
+    expect(await moveItemAction("i1", "2027-07-12", 600)).toEqual({ ok: false, error: "That day is outside the trip." });
   });
 
   it("is staff only", async () => {
     seed();
     h.staff = false;
-    await expect(moveItemAction("i1", "2027-07-08", 600)).rejects.toThrow("STAFF_ONLY");
+    expect(await moveItemAction("i1", "2027-07-08", 600)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
   });
 
   it("renames a key and keeps the old one as an alias", async () => {
     const fake = seed();
-    await renameTripKeyAction("JOH-JUL27", "joh-2027");
+    expect(await renameTripKeyAction("JOH-JUL27", "joh-2027")).toEqual({ ok: true, value: "JOH-2027" });
     expect(fake.tables.trips[0].access_code).toBe("JOH-2027");
     expect(fake.tables.trip_key_aliases).toEqual([expect.objectContaining({ key: "JOH-JUL27", trip_id: "t1" })]);
   });
 
   it("refuses a key another trip already uses", async () => {
     seed();
-    await expect(renameTripKeyAction("JOH-JUL27", "SCTA-2025")).rejects.toThrow("KEY_TAKEN");
+    expect(await renameTripKeyAction("JOH-JUL27", "SCTA-2025")).toEqual({ ok: false, error: "Another trip already uses that key." });
   });
 });

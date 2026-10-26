@@ -32,17 +32,28 @@ function PlaceRow({ place, draggable, onPick }: { place: RankedPlace; draggable:
 export default function PlacesPanel({ tripKey, target, onClose }: { tripKey: string; target: PlaceTarget; onClose: () => void }) {
   const router = useRouter();
   const [places, setPlaces] = useState<RankedPlace[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
     setPlaces(null);
-    suggestPlacesAction(tripKey, target).then(setPlaces);
+    setError(null);
+    suggestPlacesAction(tripKey, target).then((result) => {
+      if (result.ok) setPlaces(result.value ?? []);
+      else {
+        setPlaces([]);
+        setError(result.error);
+      }
+    });
   }, [tripKey, target]);
 
   function pick(place: RankedPlace) {
     start(async () => {
-      if (target.kind === "hotel") await setOvernightAction(tripKey, target.groupId, target.day, place);
-      else await setMealPlaceAction(target.itemId, place);
+      const result =
+        target.kind === "hotel"
+          ? await setOvernightAction(tripKey, target.groupId, target.day, place)
+          : await setMealPlaceAction(target.itemId, place);
+      if (!result.ok) return setError(result.error);
       router.refresh();
       onClose();
     });
@@ -58,7 +69,8 @@ export default function PlacesPanel({ tripKey, target, onClose }: { tripKey: str
       </div>
       {target.kind === "hotel" && <p className="text-[11px] text-[#777]">Click, or drag onto the night</p>}
       {places === null && <p className="mt-2 text-[11px] text-[#777]">Looking nearby…</p>}
-      {places?.length === 0 && <p className="mt-2 text-[11px] text-[#777]">Nothing found nearby. Plan a visit on this day first.</p>}
+      {error && <p className="mt-2 text-[11px] text-[#7a2f29]">{error}</p>}
+      {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-[#777]">Nothing found nearby. Plan a visit on this day first.</p>}
       {places?.map((p) => (
         <PlaceRow key={p.placeId} place={p} draggable={target.kind === "hotel"} onPick={() => pick(p)} />
       ))}

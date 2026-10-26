@@ -21,7 +21,8 @@ export default function StageControl({ tripKey, stage }: { tripKey: string; stag
           value={stage}
           disabled={pending}
           onChange={(e) => start(async () => {
-            await setStageAction(tripKey, e.target.value as TripStage);
+            const result = await setStageAction(tripKey, e.target.value as TripStage);
+            if (!result.ok) return setError(result.error);
             router.refresh();
           })}
           className="rounded-md border border-[#ddd] px-1.5 py-1"
@@ -37,13 +38,9 @@ export default function StageControl({ tripKey, stage }: { tripKey: string; stag
           onSubmit={(e) => {
             e.preventDefault();
             start(async () => {
-              try {
-                const next = await renameTripKeyAction(tripKey, key);
-                router.replace(`/trips/${next}/calendar`);
-              } catch (err) {
-                const code = (err as Error).message;
-                setError(code === "KEY_TAKEN" ? "Another trip uses that key." : "Use 2–20 letters, numbers, dashes or underscores.");
-              }
+              const result = await renameTripKeyAction(tripKey, key);
+              if (!result.ok) return setError(result.error);
+              router.replace(`/trips/${result.value}/calendar`);
             });
           }}
         >

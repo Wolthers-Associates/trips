@@ -17,6 +17,7 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
   const [note, setNote] = useState(item.statusNote ?? "");
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!item.companyId) return;
@@ -60,7 +61,8 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
           onChange={(e) =>
             e.target.value &&
             start(async () => {
-              await setVisitLocationAction(item.id, e.target.value);
+              const result = await setVisitLocationAction(item.id, e.target.value);
+              if (!result.ok) return setError(result.error);
               router.refresh();
             })
           }
@@ -71,11 +73,13 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
           ))}
         </select>
       )}
+      {error && <p className="mt-2 text-xs text-[#7a2f29]">{error}</p>}
       <button
         disabled={pending}
         onClick={() =>
           start(async () => {
-            await setVisitStatusAction(item.id, status, note);
+            const result = await setVisitStatusAction(item.id, status, note);
+            if (!result.ok) return setError(result.error);
             router.refresh();
             onClose();
           })
