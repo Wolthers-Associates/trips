@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import CalendarPage from "@/components/calendar/CalendarPage";
+import { getViewer } from "@/lib/auth/viewer";
+import { resolveTripKey } from "@/lib/trips/keys";
+import { loadTripView } from "@/lib/trips/load";
+
+type Props = { params: Promise<{ key: string }> };
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+export default async function TripCalendarPage({ params }: Props) {
+  const { key } = await params;
+  const resolved = await resolveTripKey(decodeURIComponent(key));
+  if (!resolved) notFound();
+  if (resolved.isAlias || resolved.canonicalKey !== decodeURIComponent(key)) redirect(`/trips/${resolved.canonicalKey}/calendar`);
+
+  const viewer = await getViewer();
+  const trip = await loadTripView(resolved.tripId, viewer);
+  return <CalendarPage trip={trip} isStaff={viewer.kind === "staff"} />;
+}
