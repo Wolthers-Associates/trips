@@ -18,6 +18,7 @@ import type { TripStage, VisitStatus } from "@/lib/trips/types";
 import { TRIP_KEY_PATTERN } from "@/app/trips/new/validate";
 import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
 
 async function tripForKey(key: string) {
@@ -26,17 +27,6 @@ async function tripForKey(key: string) {
   return resolved;
 }
 
-async function firstGroupId(tripId: string): Promise<string> {
-  const { data } = await createAdminClient()
-    .from("trip_groups")
-    .select("id")
-    .eq("trip_id", tripId)
-    .order("sort")
-    .limit(1)
-    .maybeSingle();
-  if (!data) throw new Error("TRIP_HAS_NO_GROUP");
-  return data.id;
-}
 
 export type ActionResult<T = void> = { ok: true; value?: T } | { ok: false; error: string };
 
@@ -70,7 +60,7 @@ export async function planTripAction(key: string, companyIds: string[], replace:
   return attempt(async () => {
     await requireStaff();
     const { tripId, canonicalKey } = await tripForKey(key);
-    const result = await planTrip({ tripId, groupId: await firstGroupId(tripId), companyIds, replace });
+    const result = await planTrip({ tripId, groupId: await ensureGroupId(tripId), companyIds, replace });
     revalidatePath(`/trips/${canonicalKey}`, "layout");
     return result;
   });
@@ -179,7 +169,7 @@ async function addVisit(key: string, companyId: string, day: string, startMin: n
 
   const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", tripId).single();
   if (!dates || day < dates.start_date || day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");
-  const groupId = await firstGroupId(tripId);
+  const groupId = await ensureGroupId(tripId);
   const start = snap15(startMin);
   await admin.from("trip_plan_items").insert({
     trip_id: tripId, group_id: groupId, day, kind: "visit",

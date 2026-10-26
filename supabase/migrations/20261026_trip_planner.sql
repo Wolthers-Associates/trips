@@ -18,7 +18,7 @@ create table if not exists public.trip_key_aliases (
 
 create table if not exists public.trip_clients (
   trip_id uuid not null references public.trips(id) on delete cascade,
-  company_id uuid not null references public.companies(id) on delete restrict,
+  company_id uuid not null references public.companies(id) on delete cascade,
   primary key (trip_id, company_id)
 );
 
@@ -119,7 +119,8 @@ create or replace function public.trip_supplier_suggestions(
 language sql stable security definer set search_path = public as $$
   select c.id, c.name::text, c.city::text, c.state::text,
          sum(k.volume_bags)::numeric, count(*),
-         (select max(i.day) from public.trip_plan_items i where i.company_id = c.id and i.kind = 'visit')
+         (select max(i.day) from public.trip_plan_items i
+           where i.company_id = c.id and i.kind = 'visit' and i.status = 'confirmed' and i.day <= current_date)
   from public.contracts k
   join public.companies c on c.id = k.seller_id
   where (k.buyer_id = any(p_client_ids) or k.end_buyer_id = any(p_client_ids))
@@ -162,7 +163,7 @@ select a.trip_id, g.id, a.activity_date,
        case when a.company_id is not null then 'visit' else 'other' end,
        a.start_time, a.end_time,
        a.title::text, a.description::text, a.company_id,
-       case when a.is_confirmed then 'confirmed' else 'proposed' end,
+       case when a.company_id is null then null when a.is_confirmed then 'confirmed' else 'proposed' end,
        a.notes,
        row_number() over (partition by a.trip_id, a.activity_date order by a.start_time),
        a.id
@@ -177,3 +178,24 @@ from public.trip_participants p
 join public.users u on u.id = p.user_id
 join public.user_profiles up on lower(up.email) = lower(u.email) and up.user_type = 'internal'
 where not exists (select 1 from public.trip_people x where x.trip_id = p.trip_id and x.user_profile_id = up.id);
+
+-- Client guests and their companies from the old app's participants.
+insert into public.trip_people (trip_id, role, user_profile_id, guest_name, guest_email, company_id)
+select p.trip_id, 'traveller', null,
+       coalesce(p.guest_name, u.full_name), coalesce(p.guest_email, u.email), coalesce(p.company_id, u.company_id)
+from public.trip_participants p
+left join public.users u on u.id = p.user_id
+where p.role in ('guest', 'representative')
+  and coalesce(p.guest_name, u.full_name) is not null
+  and not exists (
+    select 1 from public.trip_people x
+    where x.trip_id = p.trip_id and x.role = 'traveller' and x.guest_name = coalesce(p.guest_name, u.full_name)
+  );
+
+insert into public.trip_clients (trip_id, company_id)
+select distinct p.trip_id, coalesce(p.company_id, u.company_id)
+from public.trip_participants p
+left join public.users u on u.id = p.user_id
+join public.companies c on c.id = coalesce(p.company_id, u.company_id)
+where p.role in ('guest', 'representative') and c.trading_roles ? 'buyer'
+on conflict do nothing;
