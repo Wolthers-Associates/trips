@@ -11,7 +11,7 @@ const company = (p: Partial<CompanyHit>): CompanyHit => ({
   id: "c1", name: "Cooxupé", fantasyName: null, city: null, state: null, country: null, address: null, lat: null, lng: null, ...p,
 });
 const geocodeOk = (lat: number, lng: number) =>
-  vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "OK", results: [{ geometry: { location: { lat, lng } } }] }) });
+  vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "OK", results: [{ geometry: { location: { lat, lng }, location_type: "ROOFTOP" } }] }) });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -61,5 +61,17 @@ describe("locateCompany", () => {
     vi.stubGlobal("fetch", fetchMock);
     expect(await locateCompany(company({}))).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not save a vague or partial match to sys", async () => {
+    const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
+    h.admin = fake.client;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ status: "OK", results: [{ partial_match: true, geometry: { location: { lat: -21.3, lng: -46.7 }, location_type: "APPROXIMATE" } }] }),
+    }));
+    const result = await locateCompany(company({ address: "Fazenda Boa Vista, zona rural", city: "Guaxupé" }));
+    expect(result).toMatchObject({ precision: "city" });
+    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
   });
 });

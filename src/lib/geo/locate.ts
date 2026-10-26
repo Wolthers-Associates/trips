@@ -5,14 +5,18 @@ export type Located = { lat: number; lng: number; town: string | null; precision
 
 const GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json";
 
-export async function geocode(query: string): Promise<{ lat: number; lng: number } | null> {
+// `exact` means a street-level match Google is sure of; only those are worth saving to sys.
+export async function geocode(query: string): Promise<{ lat: number; lng: number; exact: boolean } | null> {
   const url = `${GEOCODE_URL}?address=${encodeURIComponent(query)}&region=br&key=${process.env.GOOGLE_MAPS_SERVER_KEY ?? ""}`;
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
     const json = await res.json();
-    const location = json.status === "OK" ? json.results?.[0]?.geometry?.location : null;
-    return location ? { lat: location.lat, lng: location.lng } : null;
+    const best = json.status === "OK" ? json.results?.[0] : null;
+    const location = best?.geometry?.location;
+    if (!location) return null;
+    const exact = !best.partial_match && ["ROOFTOP", "RANGE_INTERPOLATED"].includes(best.geometry.location_type);
+    return { lat: location.lat, lng: location.lng, exact };
   } catch {
     return null;
   }
@@ -38,15 +42,16 @@ export async function locateCompany(c: CompanyHit, opts: { locationId?: string }
 
   if (c.address) {
     const point = await geocode([c.address, c.city, c.state, c.country ?? "Brasil"].filter(Boolean).join(", "));
-    if (point) {
+    if (point?.exact) {
       await admin.from("companies").update({ latitude: point.lat, longitude: point.lng }).eq("id", c.id);
-      return { ...point, town: c.city, precision: "address" };
+      return { lat: point.lat, lng: point.lng, town: c.city, precision: "address" };
     }
+    if (point) return { lat: point.lat, lng: point.lng, town: c.city, precision: "city" };
   }
 
   if (c.city) {
     const point = await geocode([c.city, c.state, "Brasil"].filter(Boolean).join(", "));
-    if (point) return { ...point, town: c.city, precision: "city" };
+    if (point) return { lat: point.lat, lng: point.lng, town: c.city, precision: "city" };
   }
 
   return null;
