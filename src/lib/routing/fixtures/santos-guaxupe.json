@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "distanceM": 1200, "instruction": "Siga na direção norte na Av. Ana Costa" },
+    { "distanceM": 60000, "instruction": "Pegue a Rod. dos Imigrantes/SP-160" },
+    { "distanceM": 95000, "instruction": "Continue na Rod. dos Bandeirantes/SP-348" },
+    { "distanceM": 150000, "instruction": "Mantenha-se à esquerda para continuar na Rod. Anhanguera/SP-330 em direção a Campinas" },
+    { "distanceM": 800, "instruction": "Vire à direita na Rua Treze de Maio" },
+    { "distanceM": 120000, "instruction": "Pegue a SP-340" }
+  ]
+}
