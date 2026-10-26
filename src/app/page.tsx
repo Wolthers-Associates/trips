@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatShortDate } from "@/lib/trips/format";
+import { tripIsOver } from "@/lib/trips/time-zone";
+import type { Place } from "@/lib/trips/types";
 
-type TripRow = { access_code: string; title: string; start_date: string; end_date: string; stage: string | null };
+type TripRow = { access_code: string; title: string; start_date: string; end_date: string; stage: string | null; start_place: Place | null };
 
 const STAGE_LABEL: Record<string, string> = { draft: "Draft", sent: "Sent to client", approved: "Approved", confirmed: "Confirmed" };
 
@@ -33,12 +35,11 @@ export default async function Home() {
 
   const { data } = await createAdminClient()
     .from("trips")
-    .select("access_code, title, start_date, end_date, stage")
+    .select("access_code, title, start_date, end_date, stage, start_place")
     .order("start_date", { ascending: true });
-  const today = new Date().toISOString().slice(0, 10);
   const trips = (data ?? []) as TripRow[];
-  const upcoming = trips.filter((t) => t.end_date >= today);
-  const past = trips.filter((t) => t.end_date < today).reverse();
+  const upcoming = trips.filter((t) => !tripIsOver(t.end_date, t.start_place));
+  const past = trips.filter((t) => tripIsOver(t.end_date, t.start_place)).reverse();
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">

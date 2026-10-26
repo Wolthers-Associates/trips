@@ -36,6 +36,25 @@ describe("ItineraryPage", () => {
     expect(screen.queryByText(/note/i)).toBeNull();
   });
 
+  it("marks today by the clock where the trip is", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-27T01:30:00Z")); // 22:30 on the 26th in Brazil, 02:30 on the 27th in Amsterdam
+    try {
+      const day = item({ day: "2026-10-27", kind: "visit", title: "Host Visit", startMin: 600, endMin: 720 });
+      const at = (startPlace: { label: string; lat: number; lng: number }) =>
+        johJohTrip({ startDate: "2026-10-27", endDate: "2026-10-27", startPlace, items: [day] });
+
+      const { unmount } = render(<ItineraryPage trip={at({ label: "Amsterdam", lat: 52.37, lng: 4.9 })} isStaff={false} />);
+      expect(screen.getByText("Day 1").closest(".bg-amber-600")).not.toBeNull();
+      unmount();
+
+      render(<ItineraryPage trip={at({ label: "Santos", lat: -23.96, lng: -46.33 })} isStaff={false} />);
+      expect(screen.getByText("Day 1").closest(".bg-amber-600")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("numbers days by their place in the trip, like the email", () => {
     const trip = johJohTrip();
     trip.items = trip.items.filter((i) => i.day !== "2027-07-06").concat(item({ day: "2027-07-08", kind: "visit", title: "Late visit", startMin: 600, endMin: 720 }));

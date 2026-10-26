@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
+import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import RouteMap from "./RouteMap";
 
@@ -129,7 +130,7 @@ export default function ItineraryPage({ trip, isStaff, children }: { trip: TripV
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
   const calendar = tripDays(trip.startDate, trip.endDate);
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(tripTimeZone(trip));
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
   return (
