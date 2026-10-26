@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+
+const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/planner/replan", () => ({ replanDay: h.replanDay }));
+vi.mock("@/lib/auth/viewer", () => ({
+  getViewer: async () => (h.staff ? { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" } : { kind: "public" }),
+  requireStaff: async () => {
+    if (!h.staff) throw new Error("STAFF_ONLY");
+    return { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
+  },
+}));
+
+import { moveItemAction, renameTripKeyAction } from "./actions";
+
+function seed() {
+  const fake = fakeAdmin({
+    trips: [
+      { id: "t1", access_code: "JOH-JUL27", start_date: "2027-07-06", end_date: "2027-07-09" },
+      { id: "t2", access_code: "SCTA-2025", start_date: "2025-09-29", end_date: "2025-10-03" },
+    ],
+    trip_key_aliases: [],
+    trip_plan_items: [{ id: "i1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "visit", starts_at: "13:30:00", ends_at: "16:30:00" }],
+  });
+  h.admin = fake.client;
+  return fake;
+}
+
+describe("calendar actions", () => {
+  beforeEach(() => {
+    h.staff = true;
+    h.replanDay.mockReset();
+  });
+
+  it("moves a visit, keeping its length and snapping to 15 minutes", async () => {
+    const fake = seed();
+    await moveItemAction("i1", "2027-07-08", 607);
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-08", starts_at: "10:00", ends_at: "13:00" });
+    expect(h.replanDay.mock.calls.map((c) => c[2]).sort()).toEqual(["2027-07-07", "2027-07-08"]);
+  });
+
+  it("refuses a day outside the trip", async () => {
+    seed();
+    await expect(moveItemAction("i1", "2027-07-12", 600)).rejects.toThrow("DAY_OUT_OF_RANGE");
+  });
+
+  it("is staff only", async () => {
+    seed();
+    h.staff = false;
+    await expect(moveItemAction("i1", "2027-07-08", 600)).rejects.toThrow("STAFF_ONLY");
+  });
+
+  it("renames a key and keeps the old one as an alias", async () => {
+    const fake = seed();
+    await renameTripKeyAction("JOH-JUL27", "joh-2027");
+    expect(fake.tables.trips[0].access_code).toBe("JOH-2027");
+    expect(fake.tables.trip_key_aliases).toEqual([expect.objectContaining({ key: "JOH-JUL27", trip_id: "t1" })]);
+  });
+
+  it("refuses a key another trip already uses", async () => {
+    seed();
+    await expect(renameTripKeyAction("JOH-JUL27", "SCTA-2025")).rejects.toThrow("KEY_TAKEN");
+  });
+});

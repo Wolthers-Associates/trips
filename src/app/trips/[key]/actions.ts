@@ -5,7 +5,13 @@ import { getViewer, requireStaff } from "@/lib/auth/viewer";
 import { addComment, type CommentInput } from "@/lib/trips/comments";
 import { renderOverviewEmail } from "@/lib/email/overview";
 import { overviewUrls, sendOverview } from "@/lib/email/send";
-import { loadTripView } from "@/lib/trips/load";
+import { loadTripView, timeToMin } from "@/lib/trips/load";
+import { locateCompany } from "@/lib/geo/locate";
+import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
+import { replanDay } from "@/lib/planner/replan";
+import { formatClock } from "@/lib/trips/format";
+import type { TripStage, VisitStatus } from "@/lib/trips/types";
+import { TRIP_KEY_PATTERN } from "@/app/trips/new/validate";
 import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveTripKey } from "@/lib/trips/keys";
@@ -67,4 +73,133 @@ export async function sendOverviewAction(key: string, args: { to: string[]; intr
   }
   revalidatePath(`/trips/${canonicalKey}`, "layout");
   return { ok: true };
+}
+
+const snap15 = (min: number) => Math.min(23 * 60 + 45, Math.max(0, Math.round(min / 15) * 15));
+
+async function touchPlan(tripId: string) {
+  await createAdminClient().from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
+}
+
+async function revalidateTrip(tripId: string) {
+  const { data } = await createAdminClient().from("trips").select("access_code").eq("id", tripId).maybeSingle();
+  if (data) revalidatePath(`/trips/${data.access_code}`, "layout");
+}
+
+export async function moveItemAction(itemId: string, day: string, startMin: number): Promise<void> {
+  await requireStaff();
+  const admin = createAdminClient();
+  const { data: item } = await admin
+    .from("trip_plan_items")
+    .select("id, trip_id, group_id, day, starts_at, ends_at")
+    .eq("id", itemId)
+    .single();
+  if (!item) throw new Error("ITEM_NOT_FOUND");
+  const { data: trip } = await admin.from("trips").select("start_date, end_date").eq("id", item.trip_id).single();
+  if (!trip || day < trip.start_date || day > trip.end_date) throw new Error("DAY_OUT_OF_RANGE");
+
+  const oldDay: string = item.day;
+  const oldStart = timeToMin(item.starts_at);
+  const oldEnd = timeToMin(item.ends_at);
+  const length = oldStart != null && oldEnd != null ? oldEnd - oldStart : DEFAULT_VISIT_MIN;
+  const start = snap15(startMin);
+  await admin
+    .from("trip_plan_items")
+    .update({ day, starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + length)), updated_at: new Date().toISOString() })
+    .eq("id", itemId);
+
+  await Promise.all([...new Set([oldDay, day])].map((d) => replanDay(item.trip_id, item.group_id, d)));
+  await touchPlan(item.trip_id);
+  await revalidateTrip(item.trip_id);
+}
+
+export async function addVisitAction(key: string, companyId: string, day: string, startMin: number): Promise<{ ok: boolean; error?: string }> {
+  await requireStaff();
+  const { tripId } = await tripForKey(key);
+  const admin = createAdminClient();
+  const { data: c } = await admin
+    .from("companies")
+    .select("id, name, fantasy_name, city, state, country, address, latitude, longitude")
+    .eq("id", companyId)
+    .single();
+  if (!c) return { ok: false, error: "Company not found." };
+  const located = await locateCompany({
+    id: c.id, name: c.name, fantasyName: c.fantasy_name, city: c.city || null, state: c.state, country: c.country,
+    address: c.address, lat: c.latitude != null ? Number(c.latitude) : null, lng: c.longitude != null ? Number(c.longitude) : null,
+  });
+  if (!located) return { ok: false, error: `${c.name} has no address or city in sys yet.` };
+
+  const groupId = await firstGroupId(tripId);
+  const start = snap15(startMin);
+  await admin.from("trip_plan_items").insert({
+    trip_id: tripId, group_id: groupId, day, kind: "visit",
+    starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + DEFAULT_VISIT_MIN)),
+    title: c.name, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
+    location_precision: located.precision, status: "proposed",
+  });
+  await replanDay(tripId, groupId, day);
+  await touchPlan(tripId);
+  await revalidateTrip(tripId);
+  return { ok: true };
+}
+
+export async function setVisitStatusAction(itemId: string, status: VisitStatus, note: string | null): Promise<void> {
+  await requireStaff();
+  if (!["proposed", "confirmed", "declined"].includes(status)) throw new Error("BAD_STATUS");
+  const admin = createAdminClient();
+  const { data: item } = await admin.from("trip_plan_items").select("trip_id").eq("id", itemId).single();
+  if (!item) throw new Error("ITEM_NOT_FOUND");
+  await admin
+    .from("trip_plan_items")
+    .update({ status, status_note: note?.trim() || null, updated_at: new Date().toISOString() })
+    .eq("id", itemId);
+  await touchPlan(item.trip_id);
+  await revalidateTrip(item.trip_id);
+}
+
+export async function setStageAction(key: string, stage: TripStage): Promise<void> {
+  await requireStaff();
+  if (!["draft", "sent", "approved", "confirmed"].includes(stage)) throw new Error("BAD_STAGE");
+  const { tripId, canonicalKey } = await tripForKey(key);
+  await createAdminClient().from("trips").update({ stage }).eq("id", tripId);
+  revalidatePath(`/trips/${canonicalKey}`, "layout");
+}
+
+// Old keys stay valid as aliases, so links already sent keep working.
+export async function renameTripKeyAction(key: string, newKey: string): Promise<string> {
+  await requireStaff();
+  const next = newKey.trim().toUpperCase();
+  if (!TRIP_KEY_PATTERN.test(next)) throw new Error("BAD_KEY");
+  const { tripId, canonicalKey } = await tripForKey(key);
+  if (next === canonicalKey) return next;
+  const existing = await resolveTripKey(next);
+  if (existing && existing.tripId !== tripId) throw new Error("KEY_TAKEN");
+
+  const admin = createAdminClient();
+  await admin.from("trip_key_aliases").upsert({ key: canonicalKey, trip_id: tripId });
+  await admin.from("trip_key_aliases").delete().eq("key", next);
+  await admin.from("trips").update({ access_code: next }).eq("id", tripId);
+  revalidatePath(`/trips/${next}`, "layout");
+  return next;
+}
+
+export async function setVisitLocationAction(itemId: string, locationId: string): Promise<void> {
+  await requireStaff();
+  const admin = createAdminClient();
+  const { data: item } = await admin.from("trip_plan_items").select("trip_id, group_id, day, company_id").eq("id", itemId).single();
+  if (!item?.company_id) throw new Error("ITEM_NOT_FOUND");
+  const { data: c } = await admin.from("companies").select("id, name, city").eq("id", item.company_id).single();
+  if (!c) throw new Error("COMPANY_NOT_FOUND");
+  const located = await locateCompany(
+    { id: c.id, name: c.name, fantasyName: null, city: c.city, state: null, country: null, address: null, lat: null, lng: null },
+    { locationId },
+  );
+  if (!located) throw new Error("LOCATION_HAS_NO_COORDINATES");
+  await admin
+    .from("trip_plan_items")
+    .update({ company_location_id: locationId, lat: located.lat, lng: located.lng, town: located.town, location_precision: "address" })
+    .eq("id", itemId);
+  await replanDay(item.trip_id, item.group_id, item.day);
+  await touchPlan(item.trip_id);
+  await revalidateTrip(item.trip_id);
 }

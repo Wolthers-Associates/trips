@@ -1,0 +1,89 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import type { PlanItem, VisitStatus } from "@/lib/trips/types";
+
+const OPTIONS: { value: VisitStatus; label: string }[] = [
+  { value: "proposed", label: "Proposed" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "declined", label: "Declined" },
+];
+
+export default function VisitPopover({ item, onClose }: { item: PlanItem; onClose: () => void }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
+  const [note, setNote] = useState(item.statusNote ?? "");
+  const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
+  const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (!item.companyId) return;
+    fetch(`/api/company-locations?companyId=${item.companyId}`)
+      .then((r) => r.json())
+      .then((d) => setSites(d.locations ?? []));
+  }, [item.companyId]);
+
+  return (
+    <div className="fixed bottom-4 right-4 z-40 w-80 rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl" role="dialog" aria-label={`Visit ${item.title}`}>
+      <div className="flex items-start">
+        <div>
+          <p className="font-semibold">{item.title}</p>
+          {item.place?.town && <p className="text-xs text-[#777]">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
+        </div>
+        <button onClick={onClose} className="ml-auto text-xs text-[#777]">Close</button>
+      </div>
+      <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Supplier status">
+        {OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            role="radio"
+            aria-checked={status === o.value}
+            onClick={() => setStatus(o.value)}
+            className={`flex-1 rounded-md border px-2 py-1 text-xs ${status === o.value ? "border-[#2D5A47] bg-[#2D5A47] text-white" : "border-[#ddd]"}`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Note, e.g. confirmed by João on WhatsApp"
+        className="mt-2 w-full rounded-md border border-[#ddd] px-2 py-1.5 text-xs"
+      />
+      {sites.length > 1 && (
+        <select
+          className="mt-2 w-full rounded-md border border-[#ddd] px-2 py-1.5 text-xs"
+          defaultValue=""
+          onChange={(e) =>
+            e.target.value &&
+            start(async () => {
+              await setVisitLocationAction(item.id, e.target.value);
+              router.refresh();
+            })
+          }
+        >
+          <option value="">Visit another site…</option>
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>
+          ))}
+        </select>
+      )}
+      <button
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            await setVisitStatusAction(item.id, status, note);
+            router.refresh();
+            onClose();
+          })
+        }
+        className="mt-3 w-full rounded-md bg-[#2D5A47] py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+      >
+        {pending ? "Saving…" : "Save"}
+      </button>
+    </div>
+  );
+}

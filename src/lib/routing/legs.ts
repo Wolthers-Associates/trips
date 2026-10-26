@@ -1,9 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pickBestRoute } from "./best";
 import { computeAlternatives, type LatLng, type Leg } from "./google";
+import { legCacheKey } from "./point-key";
 import { extractRoadNames, highwayShare } from "./roads";
 
-export const legCacheKey = (p: LatLng) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+export { legCacheKey } from "./point-key";
 
 function haversineKm(a: LatLng, b: LatLng): number {
   const rad = (d: number) => (d * Math.PI) / 180;
