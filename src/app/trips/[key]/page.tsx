@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import CommentsSection from "@/components/itinerary/CommentsSection";
 import ItineraryPage from "@/components/itinerary/ItineraryPage";
 import { getViewer } from "@/lib/auth/viewer";
+import { listComments } from "@/lib/trips/comments";
 import { resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
 
@@ -18,6 +20,10 @@ export default async function TripItineraryPage({ params }: Props) {
   if (resolved.isAlias || resolved.canonicalKey !== decodeURIComponent(key)) redirect(`/trips/${resolved.canonicalKey}`);
 
   const viewer = await getViewer();
-  const trip = await loadTripView(resolved.tripId, viewer);
-  return <ItineraryPage trip={trip} isStaff={viewer.kind === "staff"} />;
+  const [trip, comments] = await Promise.all([loadTripView(resolved.tripId, viewer), listComments(resolved.tripId)]);
+  return (
+    <ItineraryPage trip={trip} isStaff={viewer.kind === "staff"}>
+      <CommentsSection tripKey={trip.key} comments={comments} staffName={viewer.kind === "staff" ? viewer.name : null} />
+    </ItineraryPage>
+  );
 }

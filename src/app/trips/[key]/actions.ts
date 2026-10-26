@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireStaff } from "@/lib/auth/viewer";
+import { getViewer, requireStaff } from "@/lib/auth/viewer";
+import { addComment, type CommentInput } from "@/lib/trips/comments";
 import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveTripKey } from "@/lib/trips/keys";
@@ -30,4 +31,15 @@ export async function planTripAction(key: string, companyIds: string[], replace:
   const result = await planTrip({ tripId, groupId: await firstGroupId(tripId), companyIds, replace });
   revalidatePath(`/trips/${canonicalKey}`, "layout");
   return result;
+}
+
+export async function addCommentAction(key: string, input: CommentInput): Promise<{ ok: boolean; error?: string }> {
+  const { tripId, canonicalKey } = await tripForKey(key);
+  try {
+    await addComment(tripId, input, await getViewer());
+  } catch (error) {
+    return { ok: false, error: (error as Error).message };
+  }
+  revalidatePath(`/trips/${canonicalKey}`);
+  return { ok: true };
 }
