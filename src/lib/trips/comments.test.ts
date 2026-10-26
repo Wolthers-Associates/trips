@@ -37,10 +37,16 @@ describe("addComment", () => {
 });
 
 describe("listComments", () => {
-  it("returns names and text without ids", async () => {
+  it("returns names and text without ids, flagging verified staff", async () => {
     h.admin = fakeAdmin({
-      trip_comments: [{ id: "x", trip_id: "t1", author_name: "Roger", author_profile_id: "secret", body: "Hi", rating: 5, created_at: "2027-07-10T10:00:00Z" }],
+      trip_comments: [
+        { id: "x", trip_id: "t1", author_name: "Daniel Wolthers", author_profile_id: "secret", body: "Hi", rating: 5, created_at: "2027-07-10T10:00:00Z" },
+        { id: "y", trip_id: "t1", author_name: "Daniel Wolthers", author_profile_id: null, body: "Fake", rating: null, created_at: "2027-07-10T11:00:00Z" },
+      ],
     }).client;
-    expect(await listComments("t1")).toEqual([{ name: "Roger", body: "Hi", rating: 5, createdAt: "2027-07-10T10:00:00Z" }]);
+    expect(await listComments("t1")).toEqual([
+      { name: "Daniel Wolthers", body: "Hi", rating: 5, createdAt: "2027-07-10T10:00:00Z", isStaff: true },
+      { name: "Daniel Wolthers", body: "Fake", rating: null, createdAt: "2027-07-10T11:00:00Z", isStaff: false },
+    ]);
   });
 });

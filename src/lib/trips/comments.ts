@@ -14,6 +14,8 @@ export interface TripComment {
   body: string;
   rating: number | null;
   createdAt: string;
+  /** Posted by signed-in Wolthers staff; a typed-in name can't fake this. */
+  isStaff: boolean;
 }
 
 export function validateComment(input: CommentInput): { ok: true } | { ok: false; error: string } {
@@ -49,9 +51,15 @@ export async function addComment(tripId: string, input: CommentInput, viewer: Vi
 export async function listComments(tripId: string): Promise<TripComment[]> {
   const { data } = await createAdminClient()
     .from("trip_comments")
-    .select("author_name, body, rating, created_at")
+    .select("author_name, author_profile_id, body, rating, created_at")
     .eq("trip_id", tripId)
     .order("created_at", { ascending: false });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((c: any) => ({ name: c.author_name, body: c.body, rating: c.rating ?? null, createdAt: c.created_at }));
+  return (data ?? []).map((c: any) => ({
+    name: c.author_name,
+    body: c.body,
+    rating: c.rating ?? null,
+    createdAt: c.created_at,
+    isStaff: c.author_profile_id != null,
+  }));
 }

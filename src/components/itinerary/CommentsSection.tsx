@@ -91,6 +91,7 @@ export default function CommentsSection({ tripKey, comments, staffName }: { trip
           <li key={i} className="border-b border-[#2a2a2a] pb-4 last:border-0">
             <div className="flex items-center gap-3">
               <span className="font-medium text-white">{c.name}</span>
+              {c.isStaff && <span className="rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Wolthers</span>}
               {c.rating && <Stars value={c.rating} size="text-sm" />}
               <span className="ml-auto text-xs text-gray-500">{c.createdAt.slice(0, 10)}</span>
             </div>
