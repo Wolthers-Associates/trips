@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { johJohTrip } from "@/test/trip-fixture";
+import { makeDefaultIntro, renderOverviewEmail } from "./overview";
+
+const opts = { intro: "Hi", onlineUrl: "https://trips.wolthers.com/trips/JOH-JUL27", mapUrl: "https://trips.wolthers.com/trips/JOH-JUL27/map.png" };
+
+describe("makeDefaultIntro", () => {
+  it("greets the travellers by first name", () => {
+    const tail = "Here's a first proposal. Tell us what you'd like to change before we confirm with the suppliers.";
+    expect(makeDefaultIntro(["Thomas", "Roger"])).toBe(`Hi Thomas, hi Roger. ${tail}`);
+    expect(makeDefaultIntro(["Thomas"])).toBe(`Hi Thomas. ${tail}`);
+    expect(makeDefaultIntro([])).toBe(`Hi all. ${tail}`);
+  });
+});
+
+describe("renderOverviewEmail", () => {
+  it("follows the agreed layout", () => {
+    const trip = johJohTrip();
+    trip.items[2].notes = "call João";
+    const { html, text, subject } = renderOverviewEmail(trip, opts);
+    expect(subject).toBe("Joh Joh origin trip · draft itinerary");
+    expect(html).toContain("WOLTHERS ASSOCIATES");
+    expect(html).toContain("JOH-JUL27");
+    expect(html).toContain(opts.onlineUrl);
+    expect(html.indexOf("JOH-JUL27")).toBeLessThan(html.indexOf("Day 1 · Tue 6 Jul"));
+    expect(text).toContain("Tue 6 – Fri 9 Jul · 4 days · 3 visits · ~630 km by road");
+    expect(text).toContain("Depart Santos (Imigrantes, Bandeirantes, Anhanguera)");
+    expect(text).toContain("Drive 5h 30 · 440 km");
+    expect(text).toContain("Depart for Varginha (Fernão Dias)");
+    expect(text).toContain("Overnight · Hotel Guaxupé");
+    expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(html.lastIndexOf("map.png")).toBeGreaterThan(html.lastIndexOf("Day "));
+    expect(html).not.toContain("call João");
+    expect(text).not.toContain("call João");
+  });
+
+  it("escapes trip text", () => {
+    const { html } = renderOverviewEmail(johJohTrip({ title: "<script>alert(1)</script>" }), opts);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("leaves declined visits out", () => {
+    const trip = johJohTrip();
+    trip.items[6].status = "declined";
+    expect(renderOverviewEmail(trip, opts).text).not.toContain("Exporter");
+  });
+
+  it("labels groups on days where the trip splits", () => {
+    const trip = johJohTrip({ groups: [{ id: "g1", name: "Car 1" }, { id: "g2", name: "Car 2" }] });
+    trip.items[4].groupId = "g2";
+    const { text } = renderOverviewEmail(trip, opts);
+    expect(text).toContain("Car 1");
+    expect(text).toContain("Car 2");
+  });
+});

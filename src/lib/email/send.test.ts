@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+import { johJohTrip } from "@/test/trip-fixture";
+
+const h = vi.hoisted(() => ({ admin: null as unknown, send: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+vi.mock("resend", () => ({
+  Resend: class {
+    emails = { send: h.send };
+  },
+}));
+
+import { sendOverview } from "./send";
+
+describe("sendOverview", () => {
+  it("sends from the Wolthers address with replies to the sender, then marks the trip sent", async () => {
+    const fake = fakeAdmin({ trips: [{ id: "t1", stage: "draft", last_sent_at: null }] });
+    h.admin = fake.client;
+    h.send.mockResolvedValue({ data: { id: "e1" }, error: null });
+    process.env.EMAIL_FROM = "Wolthers Trips <trips@wolthers.com>";
+    await sendOverview({ trip: johJohTrip(), to: ["roger@johjoh.com"], intro: "Hi Roger.", sender: { name: "Daniel", email: "daniel@wolthers.com" } });
+    expect(h.send.mock.calls[0][0]).toMatchObject({
+      from: "Wolthers Trips <trips@wolthers.com>",
+      to: ["roger@johjoh.com"],
+      replyTo: "daniel@wolthers.com",
+      subject: "Joh Joh origin trip · draft itinerary",
+    });
+    expect(fake.tables.trips[0].stage).toBe("sent");
+    expect(fake.tables.trips[0].last_sent_at).toBeTruthy();
+  });
+
+  it("keeps a later stage and reports Resend errors", async () => {
+    const fake = fakeAdmin({ trips: [{ id: "t1", stage: "approved", last_sent_at: null }] });
+    h.admin = fake.client;
+    h.send.mockResolvedValueOnce({ data: { id: "e2" }, error: null });
+    await sendOverview({ trip: johJohTrip({ stage: "approved" }), to: ["a@b.com"], intro: "", sender: { name: "D", email: "d@w.com" } });
+    expect(fake.tables.trips[0].stage).toBe("approved");
+    h.send.mockResolvedValueOnce({ data: null, error: { message: "domain not verified" } });
+    await expect(sendOverview({ trip: johJohTrip(), to: ["a@b.com"], intro: "", sender: { name: "D", email: "d@w.com" } })).rejects.toThrow("domain not verified");
+  });
+});

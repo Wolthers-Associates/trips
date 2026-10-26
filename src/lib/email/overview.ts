@@ -1,0 +1,128 @@
+import { driveDetail, driveHeadline, visitDuration } from "@/lib/trips/describe";
+import { formatClock, formatDayHeading, formatKm, formatShortDate, tripDays } from "@/lib/trips/format";
+import type { PlanItem, TripView } from "@/lib/trips/types";
+
+// The client overview email agreed with Daniel (mockup email-overview-v2 plus
+// the trip key on top): no emojis, a day-by-day timeline, departures with
+// road names in brackets, then the full route map. Internal notes never appear.
+
+const TAIL = "Here's a first proposal. Tell us what you'd like to change before we confirm with the suppliers.";
+const GREEN = "#2D5A47";
+
+export function makeDefaultIntro(firstNames: string[]): string {
+  if (firstNames.length === 0) return `Hi all. ${TAIL}`;
+  return `Hi ${firstNames.join(", hi ")}. ${TAIL}`;
+}
+
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+function dateRange(start: string, end: string): string {
+  const a = formatShortDate(start);
+  const b = formatShortDate(end);
+  return a.split(" ")[2] === b.split(" ")[2] ? `${a.split(" ").slice(0, 2).join(" ")} – ${b}` : `${a} – ${b}`;
+}
+
+function sendable(items: PlanItem[]): PlanItem[] {
+  return items.filter((i) => !(i.kind === "visit" && i.status === "declined"));
+}
+
+function byTime(a: PlanItem, b: PlanItem) {
+  const night = (i: PlanItem) => (i.kind === "overnight" ? 1 : 0);
+  return night(a) - night(b) || (a.startMin ?? 9999) - (b.startMin ?? 9999) || a.sort - b.sort;
+}
+
+type Line = { time: string; text: string; strong?: string; muted?: boolean };
+
+function lines(item: PlanItem): Line[] {
+  const time = item.startMin != null ? formatClock(item.startMin) : "";
+  switch (item.kind) {
+    case "drive":
+      return [
+        { time, text: driveHeadline(item) },
+        { time: "", text: driveDetail(item), muted: true },
+      ];
+    case "visit": {
+      const duration = visitDuration(item);
+      const detail = [item.subtitle, duration && `(${duration})`].filter(Boolean).join(" ");
+      return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
+    }
+    case "overnight": {
+      const town = item.place?.town;
+      return [{ time, text: town && !item.title.includes(town) ? `${item.title}, ${town}` : item.title }];
+    }
+    default:
+      return [{ time, text: item.title }];
+  }
+}
+
+export function renderOverviewEmail(
+  trip: TripView,
+  opts: { intro: string; onlineUrl: string; mapUrl: string },
+): { subject: string; html: string; text: string } {
+  const items = sendable(trip.items);
+  const drives = items.filter((i) => i.kind === "drive");
+  const totalM = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
+  const totalH = drives.reduce((s, i) => s + (i.durationS ?? 0), 0) / 3600;
+  const visits = items.filter((i) => i.kind === "visit").length;
+  const days = tripDays(trip.startDate, trip.endDate);
+  const summary = `${dateRange(trip.startDate, trip.endDate)} · ${days.length} ${days.length === 1 ? "day" : "days"} · ${visits} ${visits === 1 ? "visit" : "visits"} · ~${formatKm(totalM)} by road`;
+  const subject = `${trip.title} · draft itinerary`;
+  const planDays = [...new Set(items.map((i) => i.day))].sort();
+  const split = trip.groups.length > 1;
+
+  const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
+  const html: string[] = [];
+
+  planDays.forEach((day, index) => {
+    const heading = formatDayHeading(day, days.indexOf(day) >= 0 ? days.indexOf(day) : index);
+    text.push(heading);
+    html.push(
+      `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}</td></tr>`,
+    );
+    const dayItems = items.filter((i) => i.day === day).sort(byTime);
+    const groups = split ? trip.groups.filter((g) => dayItems.some((i) => i.groupId === g.id)) : [null];
+    for (const group of groups) {
+      const rows = dayItems.filter((i) => !group || i.groupId === group.id).flatMap(lines);
+      if (group && groups.length > 1) {
+        text.push(`  ${group.name}`);
+        html.push(`<tr><td style="padding:6px 0 2px;font-size:12px;font-weight:600;color:${GREEN}">${esc(group.name)}</td></tr>`);
+      }
+      const cells = rows
+        .map((r) => {
+          text.push(`  ${r.time.padEnd(6)}${r.strong ?? ""}${r.text}`);
+          const body = `${r.strong ? `<b>${esc(r.strong)}</b>` : ""}${esc(r.text)}`;
+          return `<tr><td style="width:52px;color:#666;vertical-align:top;padding:2px 0">${esc(r.time)}</td><td style="padding:2px 0;${r.muted ? "color:#666;font-size:12px" : ""}">${body}</td></tr>`;
+        })
+        .join("");
+      html.push(`<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;line-height:1.5;color:#1a1a1a">${cells}</table></td></tr>`);
+    }
+    text.push("");
+  });
+
+  const mapCaption = `Full route · ${formatKm(totalM)} · about ${Math.round(totalH)}h driving`;
+  text.push(`Route map: ${opts.mapUrl}`, mapCaption);
+
+  const document = `<!doctype html><html><body style="margin:0;background:#f4f4f4">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1a1a1a">
+<tr><td style="padding:24px 24px 0">
+<div style="font-size:11px;letter-spacing:.08em;color:${GREEN};font-weight:600">WOLTHERS ASSOCIATES</div>
+<div style="font-size:20px;font-weight:600;margin:6px 0 2px">${esc(trip.title)}</div>
+<div style="font-size:13px;margin:4px 0">Trip key <a href="${esc(opts.onlineUrl)}" style="color:${GREEN};font-family:Menlo,monospace;font-weight:600">${esc(trip.key)}</a> · <a href="${esc(opts.onlineUrl)}" style="color:${GREEN}">view the trip online</a></div>
+<div style="color:#666;font-size:13px">${esc(summary)}</div>
+<p style="font-size:14px;line-height:1.5;margin:14px 0">${esc(opts.intro)}</p>
+</td></tr>
+<tr><td style="padding:0 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html.join("")}</table></td></tr>
+<tr><td style="padding:18px 24px 24px">
+<div style="border:1px solid #e6e6e6;border-radius:8px;overflow:hidden">
+<img src="${esc(opts.mapUrl)}" width="552" alt="Route map" style="display:block;width:100%;height:auto;border:0">
+<div style="padding:6px 10px;font-size:12px;color:#666">${esc(mapCaption)}</div>
+</div>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+
+  return { subject, html: document, text: text.join("\n") };
+}
