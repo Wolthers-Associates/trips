@@ -79,4 +79,20 @@ describe("planTrip", () => {
     expect(result.status).toBe("planned");
     expect(fake.tables.trip_plan_items.filter((i) => i.kind === "visit")).toHaveLength(2);
   });
+
+  it("never stores a time past 23:59, even with very long drives", async () => {
+    const fake = seed();
+    h.getLeg.mockResolvedValue({ distanceM: 1_500_000, durationS: 20 * 3600, roadNames: [], polyline: "p", isEstimate: false });
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: false });
+    for (const row of fake.tables.trip_plan_items) {
+      for (const t of [row.starts_at, row.ends_at]) if (t) expect(String(t) <= "23:59").toBe(true);
+    }
+  });
+
+  it("saves the new plan before removing the old one", async () => {
+    const fake = seed([{ id: "old", trip_id: "t1", group_id: "g1", kind: "visit" }]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    const ops = fake.calls.filter((c) => c.table === "trip_plan_items" && (c.op === "insert" || c.op === "delete")).map((c) => c.op);
+    expect(ops).toEqual(["insert", "delete"]);
+  });
 });

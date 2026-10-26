@@ -49,4 +49,21 @@ describe("buildSchedule", () => {
     const drives = r.items.filter((i) => i.kind === "drive");
     expect(drives).toHaveLength(2);
   });
+
+  it("keeps the drive home on the last day within the day, moving late stops to unscheduled", () => {
+    const a = stop("a", "Cerrado farm", "Patrocínio");
+    const b = stop("b", "Cerrado mill", "Patrocínio");
+    const r = buildSchedule({ days: ["2027-07-09"], start: santos, end: santos, stops: [a, b], legs: [leg(60, 50), leg(240, 300), leg(480, 600)] });
+    const last = r.items[r.items.length - 1];
+    expect(last).toMatchObject({ kind: "drive", title: "Depart for Santos" });
+    expect(last.endMin!).toBeLessThanOrEqual(24 * 60 - 1);
+    expect(r.unscheduled.map((s) => s.id)).toContain("b");
+  });
+
+  it("still ends with the drive home when stops overflow the days", () => {
+    const stops = Array.from({ length: 6 }, (_, i) => stop(`s${i}`, `Stop ${i}`, `Town ${i}`));
+    const r = buildSchedule({ days: ["2027-07-06"], start: santos, end: santos, stops, legs: Array.from({ length: 7 }, () => leg(60, 50)) });
+    expect(r.items[r.items.length - 1]).toMatchObject({ kind: "drive", title: "Depart for Santos" });
+    expect(r.items.some((i) => i.kind === "overnight" && i.day === "2027-07-06")).toBe(false);
+  });
 });

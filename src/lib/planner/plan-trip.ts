@@ -18,6 +18,8 @@ export interface PlanTripResult {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+const clock = (min: number | null) => (min == null ? null : formatClock(Math.min(1439, Math.max(0, Math.round(min)))));
+
 const toHit = (r: any): CompanyHit => ({
   id: r.id,
   name: r.name,
@@ -52,8 +54,8 @@ function toRows(items: ScheduledItem[], ctx: { tripId: string; groupId: string; 
       group_id: ctx.groupId,
       day: item.day,
       kind: item.kind,
-      starts_at: item.startMin == null ? null : formatClock(item.startMin),
-      ends_at: item.endMin == null ? null : formatClock(item.endMin),
+      starts_at: clock(item.startMin),
+      ends_at: clock(item.endMin),
       title: item.title,
       company_id: stop?.companyId ?? null,
       town: item.place?.town ?? null,
@@ -80,8 +82,9 @@ export async function planTrip(args: {
   const { tripId, groupId, companyIds, replace } = args;
   const admin = createAdminClient();
 
-  const { data: existing } = await admin.from("trip_plan_items").select("id").eq("group_id", groupId).limit(1);
-  if ((existing ?? []).length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
+  const { data: existing } = await admin.from("trip_plan_items").select("id").eq("group_id", groupId);
+  const oldIds: string[] = (existing ?? []).map((r: any) => r.id);
+  if (oldIds.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
 
   const { data: trip } = await admin
     .from("trips")
@@ -107,18 +110,39 @@ export async function planTrip(args: {
   });
 
   const matrix = await durations([start, ...stops, end]);
-  const ordered = orderStops(matrix).map((i) => stops[i]);
+  const order = orderStops(matrix);
+  const ordered = order.map((i) => stops[i]);
+  const endIndex = stops.length + 1;
+  const toEndMin = order.map((i) => (Number.isFinite(matrix[i + 1][endIndex]) ? matrix[i + 1][endIndex] / 60 : undefined));
   const points: LatLng[] = [start, ...ordered, end];
   const legs = await Promise.all(points.slice(1).map((to, i) => getLeg(points[i], to)));
 
-  const schedule = buildSchedule({ days: tripDays(trip.start_date, trip.end_date), start, end, stops: ordered, legs });
+  const schedule = buildSchedule({
+    days: tripDays(trip.start_date, trip.end_date),
+    start,
+    end,
+    stops: ordered,
+    legs,
+    toEndMin: toEndMin.some((m) => m === undefined) ? undefined : (toEndMin as number[]),
+  });
 
-  if (replace) await admin.from("trip_plan_items").delete().eq("group_id", groupId);
+  // The drive home may start from an earlier stop than planned (late stops
+  // didn't fit): replace its estimate with the real route.
+  for (const item of schedule.items) {
+    if (item.kind !== "drive" || !item.fromStopId || item.startMin == null) continue;
+    const from = stops.find((s) => s.id === item.fromStopId);
+    if (!from) continue;
+    item.leg = await getLeg(from, end);
+    item.endMin = item.startMin + item.leg.durationS / 60;
+  }
+
+  // New rows go in before the old ones come out, so a failed save never leaves the trip empty.
   const rows = toRows(schedule.items, { tripId, groupId, stops: new Map(stops.map((s) => [s.id, s])) });
   if (rows.length) {
     const { error } = await admin.from("trip_plan_items").insert(rows);
     if (error) throw new Error(`Saving the plan failed: ${error.message}`);
   }
+  if (replace && oldIds.length) await admin.from("trip_plan_items").delete().in("id", oldIds);
   await admin.from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
 
   return {

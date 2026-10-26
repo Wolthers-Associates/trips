@@ -1,4 +1,5 @@
 import type { Leg } from "@/lib/routing/google";
+import { haversineKm } from "@/lib/routing/point-key";
 import type { Place } from "@/lib/trips/types";
 
 export interface Stop {
@@ -19,6 +20,8 @@ export interface ScheduledItem {
   title: string;
   stopId?: string;
   leg?: Leg;
+  /** Final drive starting from a stop other than the planned last one: its leg is an estimate to replace. */
+  fromStopId?: string;
   place?: Place;
 }
 
@@ -29,6 +32,8 @@ export interface ScheduleInput {
   stops: Stop[];
   /** legs[i] goes from point i to point i+1 of [start, ...stops, end]. */
   legs: Leg[];
+  /** Minutes from each stop to the end point (from the duration matrix); defaults to the final leg's time. */
+  toEndMin?: number[];
   dayStartMin?: number;
   latestVisitEndMin?: number;
 }
@@ -36,7 +41,8 @@ export interface ScheduleInput {
 const LUNCH_FROM = 690; // 11:30
 const LUNCH_UNTIL = 900; // 15:00
 const LUNCH_MIN = 60;
-const LATEST_FINAL_ARRIVAL = 1260; // 21:00
+const LATEST_FINAL_ARRIVAL = 1260; // 21:00: later than this, sleep first and drive in the morning
+const LAST_DAY_HOME_BY = 1380; // 23:00: the trip's last day must still get everyone home
 const MIN_DRIVE_M = 2000;
 
 type Position = { label: string; town?: string | null; lat: number; lng: number };
@@ -83,6 +89,11 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
     firstDriveOfDay = false;
   };
 
+  const finalLeg = legs[stops.length];
+  const toEnd = (i: number) => input.toEndMin?.[i] ?? (finalLeg ? finalLeg.durationS / 60 : 0);
+  const unscheduled: Stop[] = [];
+  let lastStopIndex = -1;
+
   for (let i = 0; i < stops.length; i++) {
     const s = stops[i];
     const leg = legs[i];
@@ -92,12 +103,19 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
 
     if (visitStart + (lunchFirst ? LUNCH_MIN : 0) + s.visitMin > latestVisitEnd) {
       if (d + 1 >= days.length) {
-        items.push({ day: days[d], kind: "overnight", startMin: null, endMin: null, title: `Overnight · ${townOf(pos)}`, place: asPlace(pos) });
-        return { items, unscheduled: stops.slice(i) };
+        unscheduled.push(...stops.slice(i));
+        break;
       }
       closeDay();
       arrive = t + leg.durationS / 60;
       visitStart = roundUp15(arrive);
+    }
+
+    const lunchNow = !lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
+    const visitEnd = visitStart + (lunchNow ? LUNCH_MIN : 0) + s.visitMin;
+    if (d === days.length - 1 && visitEnd + toEnd(i) > LAST_DAY_HOME_BY) {
+      unscheduled.push(...stops.slice(i));
+      break;
     }
 
     drive(leg, pos, s, arrive);
@@ -117,12 +135,26 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
     });
     t = visitStart + s.visitMin;
     pos = s;
+    lastStopIndex = i;
   }
 
-  const finalLeg = legs[stops.length];
   if (finalLeg) {
-    if (t + finalLeg.durationS / 60 > LATEST_FINAL_ARRIVAL && d + 1 < days.length) closeDay();
-    drive(finalLeg, pos, end, t + finalLeg.durationS / 60);
+    // When the last stops were dropped, the planned final leg starts from the
+    // wrong place: estimate from where the trip really ends up and flag it.
+    const fromPlannedLast = lastStopIndex === stops.length - 1;
+    const home: Leg = fromPlannedLast
+      ? finalLeg
+      : {
+          distanceM: Math.round(haversineKm(pos, end) * 1350),
+          durationS: Math.round((lastStopIndex >= 0 ? toEnd(lastStopIndex) : finalLeg.durationS / 60) * 60),
+          roadNames: [],
+          polyline: "",
+          isEstimate: true,
+        };
+    if (t + home.durationS / 60 > LATEST_FINAL_ARRIVAL && d + 1 < days.length) closeDay();
+    const before = items.length;
+    drive(home, pos, end, t + home.durationS / 60);
+    if (!fromPlannedLast && lastStopIndex >= 0 && items.length > before) items[items.length - 1].fromStopId = stops[lastStopIndex].id;
   }
-  return { items, unscheduled: [] };
+  return { items, unscheduled };
 }
