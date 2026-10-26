@@ -1,0 +1,56 @@
+export type TripStage = "draft" | "sent" | "approved" | "confirmed";
+export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other";
+export type VisitStatus = "proposed" | "confirmed" | "declined";
+export type LocationPrecision = "address" | "city" | "pin" | "place";
+
+export interface Place {
+  label: string;
+  lat: number;
+  lng: number;
+  town?: string | null;
+  placeId?: string | null;
+}
+
+export interface PlanItem {
+  id: string;
+  groupId: string;
+  day: string;
+  kind: PlanItemKind;
+  startMin: number | null;
+  endMin: number | null;
+  title: string;
+  subtitle: string | null;
+  companyId: string | null;
+  place: Place | null;
+  locationPrecision: LocationPrecision | null;
+  status: VisitStatus | null;
+  /** Staff only: null for public viewers. */
+  statusNote: string | null;
+  /** Staff only: null for public viewers. */
+  notes: string | null;
+  distanceM: number | null;
+  durationS: number | null;
+  roadNames: string[];
+  polyline: string | null;
+  isEstimate: boolean;
+  sort: number;
+}
+
+export interface TripView {
+  id: string;
+  key: string;
+  title: string;
+  description: string | null;
+  tripType: string;
+  startDate: string;
+  endDate: string;
+  stage: TripStage;
+  changedSinceSent: boolean;
+  startPlace: Place | null;
+  endPlace: Place | null;
+  clients: { id: string; name: string }[];
+  staff: { id: string; name: string; email: string | null }[];
+  travellers: { id: string; name: string; email: string | null; companyName: string | null }[];
+  groups: { id: string; name: string }[];
+  items: PlanItem[];
+}

@@ -1,0 +1,91 @@
+// A small in-memory stand-in for the Supabase admin client, enough for the
+// query shapes this app uses. Reads filter rows by eq/in/ilike; writes are
+// recorded in `calls` (and inserts are appended) so tests can assert them.
+type Row = Record<string, unknown>;
+type Filter = (row: Row) => boolean;
+
+export interface FakeCall {
+  table: string;
+  op: "select" | "insert" | "update" | "upsert" | "delete";
+  payload?: unknown;
+  filters: string[];
+}
+
+export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unknown> = {}) {
+  const calls: FakeCall[] = [];
+  const rpcCalls: { fn: string; args: unknown }[] = [];
+
+  function builder(table: string) {
+    let op: FakeCall["op"] = "select";
+    let payload: unknown;
+    const filters: Filter[] = [];
+    const filterNames: string[] = [];
+    let single: "single" | "maybe" | null = null;
+    let limit: number | null = null;
+
+    const rows = () => (tables[table] ??= []);
+
+    const run = () => {
+      calls.push({ table, op, payload, filters: filterNames });
+      const matched = rows().filter((r) => filters.every((f) => f(r)));
+      if (op === "insert" || op === "upsert") {
+        const list = (Array.isArray(payload) ? payload : [payload]) as Row[];
+        const inserted = list.map((r, i) => ({ id: r.id ?? `${table}-${rows().length + i + 1}`, ...r }));
+        rows().push(...inserted);
+        return { data: single ? inserted[0] : inserted, error: null };
+      }
+      if (op === "update") {
+        matched.forEach((r) => Object.assign(r, payload as Row));
+        return { data: matched, error: null };
+      }
+      if (op === "delete") {
+        tables[table] = rows().filter((r) => !matched.includes(r));
+        return { data: matched, error: null };
+      }
+      const limited = limit === null ? matched : matched.slice(0, limit);
+      if (single) {
+        const row = limited[0] ?? null;
+        if (!row && single === "single") return { data: null, error: { message: "not found" } };
+        return { data: row, error: null };
+      }
+      return { data: limited, error: null };
+    };
+
+    const b = {
+      select: () => b,
+      insert: (p: unknown) => ((op = "insert"), (payload = p), b),
+      upsert: (p: unknown) => ((op = "upsert"), (payload = p), b),
+      update: (p: unknown) => ((op = "update"), (payload = p), b),
+      delete: () => ((op = "delete"), b),
+      eq: (col: string, val: unknown) => (filterNames.push(`${col}=${val}`), filters.push((r) => r[col] === val), b),
+      neq: (col: string, val: unknown) => (filterNames.push(`${col}!=${val}`), filters.push((r) => r[col] !== val), b),
+      in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), filters.push((r) => vals.includes(r[col])), b),
+      ilike: (col: string, pattern: string) => {
+        const re = new RegExp(
+          "^" + pattern.replace(/\\([_%])/g, "$1").replace(/[.*+?^${}()|[\]]/g, "\\$&") + "$",
+          "i",
+        );
+        filterNames.push(`${col}~${pattern}`);
+        filters.push((r) => re.test(String(r[col] ?? "")));
+        return b;
+      },
+      order: () => b,
+      limit: (n: number) => ((limit = n), b),
+      single: () => ((single = "single"), b),
+      maybeSingle: () => ((single = "maybe"), b),
+      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+        Promise.resolve(run()).then(resolve, reject),
+    };
+    return b;
+  }
+
+  const client = {
+    from: (table: string) => builder(table),
+    rpc: async (fn: string, args: unknown) => {
+      rpcCalls.push({ fn, args });
+      return { data: rpc[fn] ?? [], error: null };
+    },
+  };
+
+  return { client, tables, calls, rpcCalls };
+}
