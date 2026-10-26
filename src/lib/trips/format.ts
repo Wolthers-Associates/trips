@@ -1,0 +1,45 @@
+// Trip dates are plain YYYY-MM-DD strings. Everything here works in UTC so a
+// server in another timezone never moves a visit to the wrong day.
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function utcDate(day: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+export function formatDuration(minutes: number): string {
+  const total = Math.round(minutes);
+  if (total < 60) return `${total} min`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m === 0 ? `${h}h` : `${h}h ${String(m).padStart(2, "0")}`;
+}
+
+export function formatKm(meters: number): string {
+  return `${Math.round(meters / 1000).toLocaleString("en-US")} km`;
+}
+
+export function formatShortDate(day: string): string {
+  const d = utcDate(day);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+
+export function formatDayHeading(day: string, index: number): string {
+  return `Day ${index + 1} · ${formatShortDate(day)}`;
+}
+
+export function formatClock(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function tripDays(startDate: string, endDate: string): string[] {
+  const days: string[] = [];
+  const end = utcDate(endDate).getTime();
+  for (let t = utcDate(startDate).getTime(); t <= end; t += 86_400_000) {
+    days.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return days;
+}

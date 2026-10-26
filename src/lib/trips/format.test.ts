@@ -1,0 +1,38 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { formatClock, formatDayHeading, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
+
+const originalTz = process.env.TZ;
+
+describe("format", () => {
+  afterEach(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it("formats drive durations like the overview email", () => {
+    expect(formatDuration(330)).toBe("5h 30");
+    expect(formatDuration(165)).toBe("2h 45");
+    expect(formatDuration(120)).toBe("2h");
+    expect(formatDuration(40)).toBe("40 min");
+  });
+
+  it("formats distances in whole km with thousands separators", () => {
+    expect(formatKm(440_400)).toBe("440 km");
+    expect(formatKm(1_050_000)).toBe("1,050 km");
+  });
+
+  it("formats days and clock times", () => {
+    expect(formatDayHeading("2027-07-06", 0)).toBe("Day 1 · Tue 6 Jul");
+    expect(formatShortDate("2027-07-09")).toBe("Fri 9 Jul");
+    expect(formatClock(450)).toBe("07:30");
+    expect(tripDays("2027-07-06", "2027-07-09")).toEqual(["2027-07-06", "2027-07-07", "2027-07-08", "2027-07-09"]);
+  });
+
+  it("never shifts the day with the server timezone", () => {
+    process.env.TZ = "America/Sao_Paulo";
+    expect(formatShortDate("2027-07-06")).toBe("Tue 6 Jul");
+    process.env.TZ = "UTC";
+    expect(formatShortDate("2027-07-06")).toBe("Tue 6 Jul");
+    process.env.TZ = "Asia/Tokyo";
+    expect(tripDays("2027-07-06", "2027-07-07")).toEqual(["2027-07-06", "2027-07-07"]);
+  });
+});
