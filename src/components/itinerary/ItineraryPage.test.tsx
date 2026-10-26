@@ -35,4 +35,13 @@ describe("ItineraryPage", () => {
     expect(screen.queryByTestId("route-map")).toBeNull();
     expect(screen.queryByText(/note/i)).toBeNull();
   });
+
+  it("numbers days by their place in the trip, like the email", () => {
+    const trip = johJohTrip();
+    trip.items = trip.items.filter((i) => i.day !== "2027-07-06").concat(item({ day: "2027-07-08", kind: "visit", title: "Late visit", startMin: 600, endMin: 720 }));
+    render(<ItineraryPage trip={trip} isStaff={false} />);
+    expect(screen.getByText("Day 2")).toBeInTheDocument();
+    expect(screen.getByText("Day 3")).toBeInTheDocument();
+    expect(screen.queryByText("Day 1")).toBeNull();
+  });
 });

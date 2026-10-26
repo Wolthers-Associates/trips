@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
-import { formatClock, formatShortDate } from "@/lib/trips/format";
+import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import RouteMap from "./RouteMap";
 
@@ -126,6 +126,9 @@ function DayCard({ trip, day, index, items, isStaff, today }: {
 
 export default function ItineraryPage({ trip, isStaff, children }: { trip: TripView; isStaff: boolean; children?: React.ReactNode }) {
   const days = [...new Set(trip.items.map((i) => i.day))].sort();
+  // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
+  const calendar = tripDays(trip.startDate, trip.endDate);
+  const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
   const today = new Date().toISOString().slice(0, 10);
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
@@ -194,7 +197,7 @@ export default function ItineraryPage({ trip, isStaff, children }: { trip: TripV
               key={day}
               trip={trip}
               day={day}
-              index={index}
+              index={dayNumber(day, index)}
               items={trip.items.filter((i) => i.day === day).sort(byTime)}
               isStaff={isStaff}
               today={today}
