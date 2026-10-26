@@ -5,7 +5,7 @@ export type Located = { lat: number; lng: number; town: string | null; precision
 
 const GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json";
 
-async function geocode(query: string): Promise<{ lat: number; lng: number } | null> {
+export async function geocode(query: string): Promise<{ lat: number; lng: number } | null> {
   const url = `${GEOCODE_URL}?address=${encodeURIComponent(query)}&region=br&key=${process.env.GOOGLE_MAPS_SERVER_KEY ?? ""}`;
   try {
     const res = await fetch(url);
