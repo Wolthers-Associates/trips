@@ -6,7 +6,8 @@ export type StaffViewer = Extract<Viewer, { kind: "staff" }>;
 
 const PUBLIC: Viewer = { kind: "public" };
 
-// Staff are signed-in users whose sys profile is internal. Anyone else,
+// Staff are signed-in users whose sys profile is internal, approved
+// (status active; sys creates new sign-ins as pending) and not deactivated. Anyone else,
 // signed in or not, sees a trip the way a client with the link does.
 export async function getViewer(): Promise<Viewer> {
   const supabase = await createClient();
@@ -17,10 +18,10 @@ export async function getViewer(): Promise<Viewer> {
 
   const { data: profile } = await createAdminClient()
     .from("user_profiles")
-    .select("full_name, email, user_type")
+    .select("full_name, email, user_type, status, is_active")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.user_type !== "internal") return PUBLIC;
+  if (profile?.user_type !== "internal" || profile.status !== "active" || profile.is_active === false) return PUBLIC;
 
   return {
     kind: "staff",
