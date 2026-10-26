@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+import type { CompanyHit } from "@/lib/companies/search";
+
+const h = vi.hoisted(() => ({ admin: null as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+
+import { locateCompany } from "./locate";
+
+const company = (p: Partial<CompanyHit>): CompanyHit => ({
+  id: "c1", name: "Cooxupé", fantasyName: null, city: null, state: null, country: null, address: null, lat: null, lng: null, ...p,
+});
+const geocodeOk = (lat: number, lng: number) =>
+  vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "OK", results: [{ geometry: { location: { lat, lng } } }] }) });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("locateCompany", () => {
+  it("uses stored coordinates without geocoding", async () => {
+    h.admin = fakeAdmin({ company_locations: [] }).client;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await locateCompany(company({ lat: -21.3, lng: -46.7, city: "Guaxupé" }))).toEqual({
+      lat: -21.3, lng: -46.7, town: "Guaxupé", precision: "address",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("prefers the chosen company location", async () => {
+    h.admin = fakeAdmin({
+      company_locations: [{ id: "loc1", company_id: "c1", latitude: -21.5, longitude: -45.4, city: "Varginha", is_headquarters: false }],
+    }).client;
+    vi.stubGlobal("fetch", vi.fn());
+    expect(await locateCompany(company({ lat: -21.3, lng: -46.7 }), { locationId: "loc1" })).toEqual({
+      lat: -21.5, lng: -45.4, town: "Varginha", precision: "address",
+    });
+  });
+
+  it("geocodes an address in Brazil and saves it on the company", async () => {
+    const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
+    h.admin = fake.client;
+    const fetchMock = geocodeOk(-21.31, -46.71);
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await locateCompany(company({ address: "Rua Manoel Joaquim 1", city: "Guaxupé", state: "MG" }));
+    expect(result).toEqual({ lat: -21.31, lng: -46.71, town: "Guaxupé", precision: "address" });
+    expect(String(fetchMock.mock.calls[0][0])).toContain("region=br");
+    expect(fake.calls.find((c) => c.table === "companies" && c.op === "update")?.payload).toEqual({ latitude: -21.31, longitude: -46.71 });
+  });
+
+  it("falls back to the city centre without saving it", async () => {
+    const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
+    h.admin = fake.client;
+    vi.stubGlobal("fetch", geocodeOk(-21.3, -46.7));
+    expect(await locateCompany(company({ city: "Guaxupé", state: "MG" }))).toMatchObject({ precision: "city", town: "Guaxupé" });
+    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("returns null with nothing to go on", async () => {
+    h.admin = fakeAdmin({ company_locations: [] }).client;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await locateCompany(company({}))).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
