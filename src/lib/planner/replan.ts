@@ -23,7 +23,9 @@ export async function replanDay(tripId: string, groupId: string, day: string): P
       null;
   };
   const morningFrom: Place | null = day === trip.startDate ? trip.startPlace : lastBefore(earlier);
-  const eveningTo: Place | null = day === trip.endDate ? (trip.endPlace ?? trip.startPlace) : null;
+  // The drive home belongs to the last day with stops, which may come before the trip's last date.
+  const stopsLater = groupItems.some((i) => i.day > day && i.kind !== "drive" && i.kind !== "overnight");
+  const eveningTo: Place | null = day === trip.endDate || !stopsLater ? (trip.endPlace ?? trip.startPlace) : null;
 
   const pairs = neededLegs(dayItems, morningFrom, eveningTo);
   const legs = new Map(await Promise.all(pairs.map(async ([a, b]) => [legKey(a, b), await getLeg(a, b)] as const)));

@@ -38,7 +38,8 @@ describe("calendar actions", () => {
     const fake = seed();
     await moveItemAction("i1", "2027-07-08", 607);
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-08", starts_at: "10:00", ends_at: "13:00" });
-    expect(h.replanDay.mock.calls.map((c) => c[2]).sort()).toEqual(["2027-07-07", "2027-07-08"]);
+    // Both days, and each following day whose morning drive starts from them.
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2027-07-07", "2027-07-08", "2027-07-09"]);
   });
 
   it("refuses a day outside the trip", async () => {

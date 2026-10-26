@@ -9,6 +9,7 @@ import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { locateCompany } from "@/lib/geo/locate";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
+import { daysAround } from "@/lib/planner/days-around";
 import { rankPlaces, type PlaceHit, type RankedPlace } from "@/lib/places/rank";
 import { searchPlaces } from "@/lib/places/search";
 import type { LatLng } from "@/lib/routing/google";
@@ -80,6 +81,11 @@ export async function sendOverviewAction(key: string, args: { to: string[]; intr
 
 const snap15 = (min: number) => Math.min(23 * 60 + 45, Math.max(0, Math.round(min / 15) * 15));
 
+async function replanWithNext(tripId: string, groupId: string, day: string) {
+  const { data } = await createAdminClient().from("trips").select("end_date").eq("id", tripId).single();
+  await Promise.all(daysAround([day], data?.end_date ?? day).map((d) => replanDay(tripId, groupId, d)));
+}
+
 async function touchPlan(tripId: string) {
   await createAdminClient().from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
 }
@@ -111,7 +117,7 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
     .update({ day, starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + length)), updated_at: new Date().toISOString() })
     .eq("id", itemId);
 
-  await Promise.all([...new Set([oldDay, day])].map((d) => replanDay(item.trip_id, item.group_id, d)));
+  await Promise.all(daysAround([oldDay, day], trip.end_date).map((d) => replanDay(item.trip_id, item.group_id, d)));
   await touchPlan(item.trip_id);
   await revalidateTrip(item.trip_id);
 }
@@ -140,7 +146,8 @@ export async function addVisitAction(key: string, companyId: string, day: string
     title: c.name, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
     location_precision: located.precision, status: "proposed",
   });
-  await replanDay(tripId, groupId, day);
+  const { data: dates } = await admin.from("trips").select("end_date").eq("id", tripId).single();
+  await Promise.all(daysAround([day], dates?.end_date ?? day).map((d) => replanDay(tripId, groupId, d)));
   await touchPlan(tripId);
   await revalidateTrip(tripId);
   return { ok: true };
@@ -202,7 +209,7 @@ export async function setVisitLocationAction(itemId: string, locationId: string)
     .from("trip_plan_items")
     .update({ company_location_id: locationId, lat: located.lat, lng: located.lng, town: located.town, location_precision: "address" })
     .eq("id", itemId);
-  await replanDay(item.trip_id, item.group_id, item.day);
+  await replanWithNext(item.trip_id, item.group_id, item.day);
   await touchPlan(item.trip_id);
   await revalidateTrip(item.trip_id);
 }
@@ -247,6 +254,7 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
     trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hit.name}`,
     place_id: hit.placeId, place_name: hit.name, town, lat: hit.lat, lng: hit.lng, location_precision: "place", sort: 99,
   });
+  await replanWithNext(tripId, groupId, day);
   await touchPlan(tripId);
   await revalidateTrip(tripId);
 }
@@ -260,7 +268,7 @@ export async function setMealPlaceAction(itemId: string, hit: PlaceHit): Promise
     .from("trip_plan_items")
     .update({ title: `Lunch · ${hit.name}`, place_id: hit.placeId, place_name: hit.name, lat: hit.lat, lng: hit.lng, location_precision: "place" })
     .eq("id", itemId);
-  await replanDay(item.trip_id, item.group_id, item.day);
+  await replanWithNext(item.trip_id, item.group_id, item.day);
   await touchPlan(item.trip_id);
   await revalidateTrip(item.trip_id);
 }
