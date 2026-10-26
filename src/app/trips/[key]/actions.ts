@@ -9,6 +9,9 @@ import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { locateCompany } from "@/lib/geo/locate";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
+import { rankPlaces, type PlaceHit, type RankedPlace } from "@/lib/places/rank";
+import { searchPlaces } from "@/lib/places/search";
+import type { LatLng } from "@/lib/routing/google";
 import { formatClock } from "@/lib/trips/format";
 import type { TripStage, VisitStatus } from "@/lib/trips/types";
 import { TRIP_KEY_PATTERN } from "@/app/trips/new/validate";
@@ -198,6 +201,64 @@ export async function setVisitLocationAction(itemId: string, locationId: string)
   await admin
     .from("trip_plan_items")
     .update({ company_location_id: locationId, lat: located.lat, lng: located.lng, town: located.town, location_precision: "address" })
+    .eq("id", itemId);
+  await replanDay(item.trip_id, item.group_id, item.day);
+  await touchPlan(item.trip_id);
+  await revalidateTrip(item.trip_id);
+}
+
+export type PlaceTarget = { kind: "hotel"; day: string; groupId: string } | { kind: "lunch"; day: string; itemId: string };
+
+// Hotels near where the day ends; lunch near the stop before the meal.
+export async function suggestPlacesAction(key: string, target: PlaceTarget): Promise<RankedPlace[]> {
+  await requireStaff();
+  const { tripId } = await tripForKey(key);
+  const trip = await loadTripView(tripId, { kind: "public" });
+  const day = trip.items
+    .filter((i) => i.day === target.day && i.place && i.kind !== "drive" && i.kind !== "overnight")
+    .sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
+  let near: LatLng | null | undefined;
+  if (target.kind === "hotel") {
+    near = day.filter((i) => target.groupId === i.groupId).pop()?.place;
+  } else {
+    const meal = trip.items.find((i) => i.id === target.itemId);
+    near = meal?.place ?? day.filter((i) => (i.startMin ?? 0) <= (meal?.startMin ?? 0) && i.id !== meal?.id).pop()?.place;
+  }
+  if (!near) return [];
+
+  const { data: used } = await createAdminClient()
+    .from("trip_plan_items")
+    .select("place_id")
+    .eq("kind", target.kind === "hotel" ? "overnight" : "meal");
+  const counts: Record<string, number> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const row of (used ?? []) as any[]) if (row.place_id) counts[row.place_id] = (counts[row.place_id] ?? 0) + 1;
+  return rankPlaces(await searchPlaces(target.kind, near), counts, near);
+}
+
+export async function setOvernightAction(key: string, groupId: string, day: string, hit: PlaceHit): Promise<void> {
+  await requireStaff();
+  const { tripId } = await tripForKey(key);
+  const admin = createAdminClient();
+  const trip = await loadTripView(tripId, { kind: "public" });
+  const town = trip.items.filter((i) => i.day === day && i.groupId === groupId && i.place?.town).pop()?.place?.town ?? null;
+  await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
+  await admin.from("trip_plan_items").insert({
+    trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hit.name}`,
+    place_id: hit.placeId, place_name: hit.name, town, lat: hit.lat, lng: hit.lng, location_precision: "place", sort: 99,
+  });
+  await touchPlan(tripId);
+  await revalidateTrip(tripId);
+}
+
+export async function setMealPlaceAction(itemId: string, hit: PlaceHit): Promise<void> {
+  await requireStaff();
+  const admin = createAdminClient();
+  const { data: item } = await admin.from("trip_plan_items").select("trip_id, group_id, day, kind").eq("id", itemId).single();
+  if (!item || item.kind !== "meal") throw new Error("ITEM_NOT_FOUND");
+  await admin
+    .from("trip_plan_items")
+    .update({ title: `Lunch · ${hit.name}`, place_id: hit.placeId, place_name: hit.name, lat: hit.lat, lng: hit.lng, location_precision: "place" })
     .eq("id", itemId);
   await replanDay(item.trip_id, item.group_id, item.day);
   await touchPlan(item.trip_id);

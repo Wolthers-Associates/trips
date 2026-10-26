@@ -1,18 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pickBestRoute } from "./best";
 import { computeAlternatives, type LatLng, type Leg } from "./google";
-import { legCacheKey } from "./point-key";
+import { haversineKm, legCacheKey } from "./point-key";
 import { extractRoadNames, highwayShare } from "./roads";
 
 export { legCacheKey } from "./point-key";
-
-function haversineKm(a: LatLng, b: LatLng): number {
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
 
 // When Google has no answer the plan still completes: straight line x1.35 at
 // 70 km/h, flagged so the page can show it as an estimate. Never cached.

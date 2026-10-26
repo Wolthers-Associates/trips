@@ -3,16 +3,29 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { addVisitAction, moveItemAction } from "@/app/trips/[key]/actions";
+import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
+import type { RankedPlace } from "@/lib/places/rank";
 import { GRID, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { PlanItem, TripView } from "@/lib/trips/types";
+import PlacesPanel from "./PlacesPanel";
 import PlanBlock from "./PlanBlock";
 import SupplierPanel from "./SupplierPanel";
 import VisitPopover from "./VisitPopover";
 import WeekGrid from "./WeekGrid";
 
 const PX_PER_MIN = GRID.pxPerHour / 60;
+
+function OvernightSlot({ day, overnight, onChoose }: { day: string; overnight: PlanItem | undefined; onChoose: () => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
+  return (
+    <div ref={setNodeRef} className={`-m-1 rounded p-1 ${isOver ? "bg-[#e3eee8]" : ""}`}>
+      <button onClick={onChoose} className="text-left text-[11px] hover:underline">
+        {overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : <span className="text-[#2D5A47]">Choose hotel</span>}
+      </button>
+    </div>
+  );
+}
 
 function DraggableBlock({ item, box, onOpen }: { item: PlanItem; box: React.CSSProperties; onOpen: () => void }) {
   const movable = item.kind === "visit" || item.kind === "meal";
@@ -23,7 +36,7 @@ function DraggableBlock({ item, box, onOpen }: { item: PlanItem; box: React.CSSP
     cursor: movable ? "grab" : "default",
   };
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={item.kind === "visit" ? onOpen : undefined}>
+    <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={item.kind === "visit" || item.kind === "meal" ? onOpen : undefined}>
       <PlanBlock item={item} className={isDragging ? "opacity-80 shadow-lg" : ""} />
     </div>
   );
@@ -44,11 +57,23 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const router = useRouter();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
+  const [placeTarget, setPlaceTarget] = useState<PlaceTarget | null>(null);
+  const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   function onDragEnd({ active, over, delta }: DragEndEvent) {
-    if (!over || typeof over.id !== "string" || !over.id.startsWith("day:")) return;
+    if (!over || typeof over.id !== "string") return;
+    if (over.id.startsWith("night:") && String(active.id).startsWith("hotel:")) {
+      const place = active.data.current?.place as RankedPlace | undefined;
+      if (!place) return;
+      start(async () => {
+        await setOvernightAction(trip.key, mainGroup, over.id.toString().slice(6), place);
+        router.refresh();
+      });
+      return;
+    }
+    if (!over.id.startsWith("day:")) return;
     const day = over.id.slice(4);
     const id = String(active.id);
     start(async () => {
@@ -73,11 +98,21 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
           {error && <p className="mb-2 rounded-md bg-[#f4e4e2] px-3 py-2 text-xs text-[#7a2f29]">{error}</p>}
           <WeekGrid
             trip={trip}
-            renderBlock={(item, box) => <DraggableBlock item={item} box={box} onOpen={() => setOpen(item)} />}
+            renderBlock={(item, box) => (
+              <DraggableBlock
+                item={item}
+                box={box}
+                onOpen={() => (item.kind === "meal" ? setPlaceTarget({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
+              />
+            )}
             renderColumn={(day, column) => <DroppableColumn day={day}>{column}</DroppableColumn>}
+            renderOvernight={(day, overnight) => (
+              <OvernightSlot day={day} overnight={overnight} onChoose={() => setPlaceTarget({ kind: "hotel", day, groupId: mainGroup })} />
+            )}
           />
         </div>
         <aside className="flex w-full flex-col gap-3 lg:w-64">
+          {placeTarget && <PlacesPanel tripKey={trip.key} target={placeTarget} onClose={() => setPlaceTarget(null)} />}
           <SupplierPanel tripKey={trip.key} suggestions={suggestions} />
           {side}
         </aside>
