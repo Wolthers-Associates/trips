@@ -11,7 +11,8 @@ export interface FakeCall {
   filters: string[];
 }
 
-export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unknown> = {}) {
+/** `failures` makes a write fail, keyed "table:op" (e.g. "trip_groups:insert"), like a constraint violation. */
+export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unknown> = {}, failures: Record<string, string> = {}) {
   const calls: FakeCall[] = [];
   const rpcCalls: { fn: string; args: unknown }[] = [];
 
@@ -27,6 +28,8 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
 
     const run = () => {
       calls.push({ table, op, payload, filters: filterNames });
+      const failure = failures[`${table}:${op}`];
+      if (failure) return { data: null, error: { message: failure } };
       const matched = rows().filter((r) => filters.every((f) => f(r)));
       if (op === "insert" || op === "upsert") {
         const list = (Array.isArray(payload) ? payload : [payload]) as Row[];

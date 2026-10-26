@@ -53,7 +53,7 @@ export async function createTripAction(input: CreateTripInput): Promise<CreateTr
   if (error || !trip) return { ok: false, errors: { form: `Could not create the trip: ${error?.message ?? "unknown error"}` } };
 
   const staff = v.staffIds.includes(viewer.profileId) ? v.staffIds : [viewer.profileId, ...v.staffIds];
-  await Promise.all([
+  const followUps = await Promise.all([
     admin.from("trip_clients").insert(v.clientIds.map((company_id) => ({ trip_id: trip.id, company_id }))),
     admin.from("trip_groups").insert({ trip_id: trip.id, name: "Main", sort: 0 }),
     admin.from("trip_people").insert([
@@ -69,6 +69,12 @@ export async function createTripAction(input: CreateTripInput): Promise<CreateTr
       })),
     ]),
   ]);
+  const failed = followUps.find((r) => r.error);
+  if (failed?.error) {
+    // A trip without its group, client or people would break the calendar: undo it.
+    await admin.from("trips").delete().eq("id", trip.id);
+    return { ok: false, errors: { form: `Could not create the trip: ${failed.error.message}` } };
+  }
 
   redirect(`/trips/${key}/calendar`);
 }
