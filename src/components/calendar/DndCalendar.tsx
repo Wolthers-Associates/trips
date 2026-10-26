@@ -113,7 +113,11 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
         </div>
         <aside className="flex w-full flex-col gap-3 lg:w-64">
           {placeTarget && <PlacesPanel tripKey={trip.key} target={placeTarget} onClose={() => setPlaceTarget(null)} />}
-          <SupplierPanel tripKey={trip.key} suggestions={suggestions} />
+          <SupplierPanel
+            tripKey={trip.key}
+            suggestions={suggestions}
+            planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
+          />
           {side}
         </aside>
       </div>

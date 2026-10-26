@@ -82,9 +82,23 @@ export async function planTrip(args: {
   const { tripId, groupId, companyIds, replace } = args;
   const admin = createAdminClient();
 
-  const { data: existing } = await admin.from("trip_plan_items").select("id").eq("group_id", groupId);
-  const oldIds: string[] = (existing ?? []).map((r: any) => r.id);
-  if (oldIds.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
+  const { data: existing } = await admin
+    .from("trip_plan_items")
+    .select("id, kind, day, company_id, status, status_note, place_id")
+    .eq("group_id", groupId);
+  const previous: any[] = existing ?? [];
+  if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
+
+  // A new route must not undo work already done: supplier answers stay with
+  // their company, and nights with a chosen hotel stay as they are.
+  const keptNights = previous.filter((r) => r.kind === "overnight" && r.place_id);
+  const keptNightDays = new Set(keptNights.map((r) => r.day));
+  const answers = new Map(
+    previous
+      .filter((r) => r.kind === "visit" && r.company_id && r.status && r.status !== "proposed")
+      .map((r) => [r.company_id, { status: r.status, status_note: r.status_note ?? null }]),
+  );
+  const oldIds: string[] = previous.filter((r) => !keptNights.includes(r)).map((r) => r.id);
 
   const { data: trip } = await admin
     .from("trips")
@@ -137,7 +151,11 @@ export async function planTrip(args: {
   }
 
   // New rows go in before the old ones come out, so a failed save never leaves the trip empty.
-  const rows = toRows(schedule.items, { tripId, groupId, stops: new Map(stops.map((s) => [s.id, s])) });
+  const items = schedule.items.filter((i) => !(i.kind === "overnight" && keptNightDays.has(i.day)));
+  const rows = toRows(items, { tripId, groupId, stops: new Map(stops.map((s) => [s.id, s])) }).map((row) => {
+    const answer = row.kind === "visit" && row.company_id ? answers.get(row.company_id) : undefined;
+    return answer ? { ...row, ...answer } : row;
+  });
   if (rows.length) {
     const { error } = await admin.from("trip_plan_items").insert(rows);
     if (error) throw new Error(`Saving the plan failed: ${error.message}`);

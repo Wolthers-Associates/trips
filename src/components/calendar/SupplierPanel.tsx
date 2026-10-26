@@ -28,10 +28,23 @@ function DraggableSupplier({ row, checked, onToggle }: { row: Row; checked: bool
 
 // Staff only: suppliers ranked by bags shipped to this client (from sys
 // contracts), plus any supplier to introduce. Tick and plan, or drag into a day.
-export default function SupplierPanel({ tripKey, suggestions }: { tripKey: string; suggestions: SupplierSuggestion[] }) {
+export default function SupplierPanel({
+  tripKey,
+  suggestions,
+  planned = [],
+}: {
+  tripKey: string;
+  suggestions: SupplierSuggestion[];
+  /** Companies already visited in the plan: ticked, so re-planning keeps them. */
+  planned?: { companyId: string; name: string }[];
+}) {
   const router = useRouter();
-  const [selected, setSelected] = useState<string[]>([]);
-  const [extra, setExtra] = useState<Row[]>([]);
+  const [selected, setSelected] = useState<string[]>(() => [...new Set(planned.map((p) => p.companyId))]);
+  const [extra, setExtra] = useState<Row[]>(() =>
+    planned
+      .filter((p, i) => !suggestions.some((s) => s.companyId === p.companyId) && planned.findIndex((q) => q.companyId === p.companyId) === i)
+      .map((p) => ({ companyId: p.companyId, name: p.name, detail: "in the plan" })),
+  );
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CompanyHit[]>([]);
   const [report, setReport] = useState<string[]>([]);

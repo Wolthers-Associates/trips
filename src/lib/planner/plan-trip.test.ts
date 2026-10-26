@@ -95,4 +95,17 @@ describe("planTrip", () => {
     const ops = fake.calls.filter((c) => c.table === "trip_plan_items" && (c.op === "insert" || c.op === "delete")).map((c) => c.op);
     expect(ops).toEqual(["insert", "delete"]);
   });
+
+  it("keeps confirmed statuses, their notes and chosen hotels when replacing", async () => {
+    const fake = seed([
+      { id: "v-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06", company_id: "a", status: "confirmed", status_note: "João on WhatsApp" },
+      { id: "h-old", trip_id: "t1", group_id: "g1", kind: "overnight", day: "2027-07-06", place_id: "hotel-1", title: "Overnight · Hotel Guaxupé" },
+    ]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    const rows = fake.tables.trip_plan_items;
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "a")).toMatchObject({ status: "confirmed", status_note: "João on WhatsApp" });
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")).toMatchObject({ status: "proposed" });
+    expect(rows.find((r) => r.id === "h-old")).toBeDefined();
+    expect(rows.filter((r) => r.kind === "overnight" && r.day === "2027-07-06")).toHaveLength(1);
+  });
 });
