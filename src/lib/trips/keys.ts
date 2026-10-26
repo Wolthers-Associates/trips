@@ -15,9 +15,23 @@ function exactPattern(key: string): string {
   return key.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+// Keys are letters, digits, dashes and underscores. Anything else (notably
+// PostgREST's * wildcard) is rejected before it can reach an ilike.
+const KEY_SHAPE = /^[A-Za-z0-9_-]{1,40}$/;
+
+/** Route params may arrive encoded; a malformed one is simply not a key. */
+export function decodeKeyParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return "";
+  }
+}
+
 export async function resolveTripKey(
   key: string,
 ): Promise<{ tripId: string; canonicalKey: string; isAlias: boolean } | null> {
+  if (!KEY_SHAPE.test(key)) return null;
   const admin = createAdminClient();
   const { data: trip } = await admin
     .from("trips")

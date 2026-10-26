@@ -33,4 +33,13 @@ describe("resolveTripKey", () => {
     expect(await resolveTripKey("old-key")).toEqual({ tripId: "t1", canonicalKey: "SCTA-2025", isAlias: true });
     expect(await resolveTripKey("NOPE")).toBeNull();
   });
+
+  it("never treats wildcards or odd characters as a match", async () => {
+    const fake = fakeAdmin({ trips: [{ id: "t1", access_code: "SCTA-2025" }], trip_key_aliases: [] });
+    h.admin = fake.client;
+    for (const key of ["*", "S*", "*-2025", "%", "SCTA%", "a b", "x".repeat(41), ""]) {
+      expect(await resolveTripKey(key)).toBeNull();
+    }
+    expect(fake.calls).toEqual([]);
+  });
 });

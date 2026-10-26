@@ -62,7 +62,15 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
       in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), filters.push((r) => vals.includes(r[col])), b),
       ilike: (col: string, pattern: string) => {
         const re = new RegExp(
-          "^" + pattern.replace(/\\([_%])/g, "$1").replace(/[.*+?^${}()|[\]]/g, "\\$&") + "$",
+          // PostgREST treats unescaped %, _ and * as wildcards in (i)like.
+          "^" +
+            pattern
+              .split(/(\\[_%*\\]|[%*_])/)
+              .map((part) =>
+                part === "%" || part === "*" ? ".*" : part === "_" ? "." : part.replace(/^\\/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+              )
+              .join("") +
+            "$",
           "i",
         );
         filterNames.push(`${col}~${pattern}`);

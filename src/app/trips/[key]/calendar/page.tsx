@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import CalendarPage from "@/components/calendar/CalendarPage";
 import { getViewer } from "@/lib/auth/viewer";
-import { resolveTripKey } from "@/lib/trips/keys";
+import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
 import { suggestSuppliers } from "@/lib/suppliers/suggest";
 
@@ -12,9 +12,9 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function TripCalendarPage({ params }: Props) {
   const { key } = await params;
-  const resolved = await resolveTripKey(decodeURIComponent(key));
+  const resolved = await resolveTripKey(decodeKeyParam(key));
   if (!resolved) notFound();
-  if (resolved.isAlias || resolved.canonicalKey !== decodeURIComponent(key)) redirect(`/trips/${resolved.canonicalKey}/calendar`);
+  if (resolved.isAlias || resolved.canonicalKey !== decodeKeyParam(key)) redirect(`/trips/${resolved.canonicalKey}/calendar`);
 
   const viewer = await getViewer();
   const trip = await loadTripView(resolved.tripId, viewer);
