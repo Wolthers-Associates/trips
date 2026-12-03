@@ -1,6 +1,6 @@
 # Main page in the old card layout, and light/dark for the whole app
 
-**Date:** 2026-12-03 · **Status:** approved by Daniel on 2026-12-03 ("perfect, approved"). One question still open: what Fleet, Companies and Files open (see the end).
+**Date:** 2026-12-03 · **Status:** approved by Daniel on 2026-12-03 ("perfect, approved"). The question about Fleet, Companies and Files was answered the same day (see the end).
 **Approved mockup:** [`design/dashboard/index.html`](../../../design/dashboard/index.html) (also at https://claude.ai/artifact/XJaNc2FAASdNaHAhs4U3rs, private to Daniel)
 **Related:** rebuild spec [`2026-10-26-trips-rebuild-design.md`](2026-10-26-trips-rebuild-design.md), handoff [`../handoffs/2026-12-03-trips-setup-and-calendar-handoff.md`](../handoffs/2026-12-03-trips-setup-and-calendar-handoff.md)
 
@@ -88,7 +88,7 @@ Claude saw one sensible way (A), and Daniel accepted the plan built on it.
 
 One `AppBar` component, built in step 1 and added to each staff screen as it's converted. It's a full-width bar in Wolthers green (a deeper green in dark), sticky at the top, in place of the old app's floating green bar:
 - **Left:** the off-white Wolthers logo (`public/images/logos/wolthers-logo-off-white.svg`); it works on the green bar in both themes. Clicking it goes to the main page.
-- **Menu:** right after the logo, behind a thin vertical separator: Trips, Fleet, Companies and Files as plain words, without icons ("wolthers | Trips Fleet Companies Files"). The current section is white and bolder, with a 2px off-white line under it on the bar's bottom edge; the others are dimmer. There is no separate page-title row; the highlighted menu item names the page. What Fleet, Companies and Files open is the open question at the end.
+- **Menu:** right after the logo, behind a thin vertical separator: Trips, Fleet, Companies and Files as plain words, without icons ("wolthers | Trips Fleet Companies Files"). The current section is white and bolder, with a 2px off-white line under it on the bar's bottom edge; the others are dimmer. There is no separate page-title row; the highlighted menu item names the page. What Fleet, Companies and Files open is settled at the end: Companies links to sys, Fleet and Files are greyed out for now.
 - **Right:** the person's initials and first name. Clicking them opens the **user panel**: name and "Wolthers staff", **Appearance** (Light / Dark / Auto), Profile and Sign out. It closes on Escape or a click outside.
 - **On phones:** the bar shows the logo, a thin vertical separator and the current section ("wolthers | Trips"), then a ☰ button. ☰ opens one full-width panel under the bar. First comes the menu as plain words without icons, side by side (wrapping only if they don't fit), with the current one bolder and underlined in green. Then comes the user panel.
 
@@ -186,9 +186,13 @@ Each step ships to production on its own, after the three checks pass. The AppBa
 - **Later: Open-Meteo paid** adds a forecast up to 16 days ahead plus the monthly averages ("~28°") shown in the mockup. The free plan is for non-commercial use only ([terms](https://open-meteo.com/en/terms), [pricing](https://open-meteo.com/en/pricing)). It's a fixed monthly fee, kept apart from the Google bill. Its key would go in `OPEN_METEO_API_KEY`, and paid customers call separate hosts (e.g. `customer-api.open-meteo.com`). The `src/lib/weather/` interface (`forecast`, `typicalHigh`) exists so this is a swap; with OpenWeatherMap, `typicalHigh` returns nothing.
 - **Without a working key** the weather module returns nothing and the page shows no temperatures.
 
-## Open question for Daniel
+## Fleet, Companies and Files in the menu (answered 2026-12-03)
 
-**Fleet, Companies and Files in the menu.** The rebuild has none of these pages. sys owns companies, contacts and fleet. Should each menu item open the matching sys page (sys.wolthers.com), a new trips page, or stay hidden until built? And what is "Files": trip documents, company documents, or both?
+Daniel chose **"sys where it exists"**:
+- **Companies** opens the sys Companies page (`https://sys.wolthers.com/companies`).
+- **Fleet** is shown greyed out and can't be clicked. sys has no fleet page yet.
+- **Files** is also shown greyed out. Daniel: Files means "trip documents, but also anything the exporters have shared during the meetings, pdf's, powerpoints, notes we have taken too." The sys Documents page (contract and shipment papers) is not that, so Files becomes a **trips-owned feature, as a separate job later**: files attached to a trip and to its meetings, including the notes taken there.
+- Order: the main page (step 1) comes before the calendar fixes queued for RIC-DEC26.
 
 ## Left to the builder
 
