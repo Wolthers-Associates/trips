@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wolthers Trips</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --page: #F8F9F9;
+  --surface: #FFFFFF;
+  --side: #F2F4F4;
+  --hover: #EEF0F0;
+  --line: #E5E8E8;
+  --line-strong: #D2D6D6;
+  --ink: #18191A;
+  --ink-2: #3F4344;
+  --ink-3: #646B6D;
+  --green: #2D5A47;
+  --green-hover: #23483A;
+  --green-tint: #E8F1EC;
+  --red: #B42318;
+  --red-tint: #FDEDEB;
+  --amber: #8F5207;
+  --amber-tint: #FCF1DE;
+  --blue: #2B57A6;
+  --blue-tint: #EAF0FA;
+
+  --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+
+  --r: 12px;
+  --r-sm: 8px;
+  --sh-1: 0 1px 2px rgb(16 24 24 / .05);
+  --sh-2: 0 1px 2px rgb(16 24 24 / .04), 0 10px 28px -12px rgb(16 24 24 / .16);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 400 14px/1.5 var(--sans); letter-spacing: -.005em;
+  -webkit-font-smoothing: antialiased; caret-color: var(--green);
+}
+::selection { background: var(--green-tint); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--green); text-underline-offset: 3px; }
+[hidden] { display: none !important; }
+.num, .plate { white-space: nowrap; }
+.tnum { font-variant-numeric: tabular-nums; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ic-sm { width: 15px; height: 15px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+span.code {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px;
+  font: 500 12px/1 var(--mono); letter-spacing: 0; color: var(--ink-2);
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* ---------- mockup strip (presentation only) ---------- */
+.strip {
+  display: flex; align-items: center; gap: 6px; padding: 6px 16px;
+  background: var(--ink); color: #A9AEAF; font-size: 12px; overflow-x: auto; white-space: nowrap;
+}
+.strip strong { color: #fff; font-weight: 500; margin-right: 6px; }
+.strip a { color: #A9AEAF; text-decoration: none; padding: 3px 9px; border-radius: 99px; }
+.strip a:hover { color: #fff; }
+.strip a[aria-current="page"] { background: #fff; color: var(--ink); }
+.strip .sample { margin-left: auto; padding-left: 12px; }
+
+/* ---------- app shell ---------- */
+.app { display: grid; grid-template-columns: 236px 1fr; min-height: calc(100vh - 34px); }
+.rail {
+  background: var(--side); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 20px 12px 16px; position: sticky; top: 0; height: calc(100vh - 34px);
+}
+.rail-logo { display: block; width: 116px; margin: 4px 10px 24px; }
+.rail-logo img { width: 100%; display: block; }
+.rail nav { display: flex; flex-direction: column; gap: 1px; }
+.rail-link {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-sm);
+  color: var(--ink-2); text-decoration: none; font-weight: 500;
+  transition: background-color .12s, color .12s;
+}
+.rail-link .ic { color: var(--ink-3); }
+.rail-link:hover { background: var(--hover); color: var(--ink); }
+.rail-link[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
+.rail-link[aria-current="page"] .ic { color: var(--green); }
+.rail-link .ext { margin-left: auto; font: 500 11.5px/1 var(--mono); color: var(--ink-3); }
+.rail-sep { height: 1px; background: var(--line); margin: 12px 10px; }
+.rail-user { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-weight: 500; }
+.rail-user small { display: block; color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.avatar {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--green-tint); color: var(--green); font-size: 12px; font-weight: 600;
+}
+.avatar.guest { background: #EDEFF0; color: var(--ink-2); }
+.avatar.staff { background: var(--green); color: #fff; }
+.avatar.driver { background: var(--amber-tint); color: var(--amber); }
+
+main { min-width: 0; }
+.screen { display: none; }
+.screen.on { display: block; }
+.page { padding: 32px 40px 80px; max-width: 1320px; }
+
+/* ---------- controls ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; padding: 0 14px; border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--sh-1);
+  font-weight: 500; cursor: pointer; white-space: nowrap; text-decoration: none; color: var(--ink);
+  transition: background-color .12s, border-color .12s, box-shadow .12s;
+}
+.btn:hover { background: #FAFBFB; border-color: #BFC4C4; }
+.btn:active { box-shadow: none; }
+.btn-primary { background: var(--green); border-color: var(--green); color: #fff; }
+.btn-primary:hover { background: var(--green-hover); border-color: var(--green-hover); }
+.btn-quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
+.btn-quiet:hover { background: var(--hover); border-color: transparent; }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn-danger { color: var(--red); }
+.btn-danger:hover { background: var(--red-tint); border-color: #F1C3BD; }
+
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.input, .select {
+  height: 38px; padding: 0 12px; border-radius: var(--r-sm); min-width: 0;
+  border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--sh-1);
+  transition: border-color .12s, box-shadow .12s;
+}
+.input::placeholder { color: var(--ink-3); }
+.input:focus, .select:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgb(45 90 71 / .15); }
+.select { appearance: none; padding-right: 32px; cursor: pointer;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23646B6D' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.select-sm { height: 32px; font-size: 13px; padding-left: 10px; }
+
+.seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--hover); gap: 2px; }
+.seg button {
+  border: 0; background: transparent; height: 30px; padding: 0 12px; border-radius: 6px;
+  font-weight: 500; color: var(--ink-3); cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  transition: color .12s;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1), 0 0 0 1px var(--line); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 99px;
+  font-size: 12px; font-weight: 500; white-space: nowrap; text-decoration: none;
+  background: var(--hover); color: var(--ink-2);
+}
+.chip-red { background: var(--red-tint); color: var(--red); }
+.chip-green { background: var(--green-tint); color: var(--green); }
+.chip-blue { background: var(--blue-tint); color: var(--blue); }
+.chip-amber { background: var(--amber-tint); color: var(--amber); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* ---------- dashboard ---------- */
+.head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+.head h1 { font-size: 28px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+.head p { color: var(--ink-3); margin-top: 4px; }
+.head .tools { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.search { position: relative; }
+.search .ic { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--ink-3); }
+.search .input { padding-left: 35px; width: 260px; }
+
+.composer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .4s var(--ease-out); }
+.composer.open { grid-template-rows: 1fr; }
+.composer > div { overflow: hidden; }
+.composer-body {
+  margin-bottom: 28px; border-radius: var(--r); background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--sh-2);
+  display: grid; grid-template-columns: 180px 1fr; overflow: hidden;
+}
+.composer-mark { background: var(--green-tint); padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.composer-mark .codetext { font: 600 20px/1.1 var(--mono); letter-spacing: -.02em; color: var(--green); white-space: nowrap; }
+.composer-mark small { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.composer-form { padding: 20px 22px; display: grid; gap: 16px; }
+.composer-row { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 12px; align-items: end; }
+.composer-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.composer-foot p { color: var(--ink-3); font-size: 13px; margin-right: auto; }
+
+.section-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; }
+.section-h h2 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+.section-h span { color: var(--ink-3); font-size: 13px; }
+.section { margin-bottom: 40px; }
+
+.trip-row {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) auto; gap: 28px; align-items: center;
+  padding: 18px 20px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--sh-1); text-decoration: none; color: inherit;
+  transition: box-shadow .2s var(--ease-out), border-color .2s;
+}
+.trip-row:hover { box-shadow: var(--sh-2); border-color: var(--line-strong); }
+.title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.trip-row h3 { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.trip-row .sub { color: var(--ink-3); font-size: 13px; margin-top: 2px; }
+.trip-row .when { font-size: 13px; color: var(--ink-2); }
+.route-mini { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+.route-mini + .route-mini { color: var(--ink-3); }
+.route-mini span { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.route-mini i { width: 10px; height: 1px; background: var(--line-strong); display: inline-block; }
+.trip-row .right { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.people { display: flex; }
+.people .avatar { width: 30px; height: 30px; border: 2px solid var(--surface); margin-left: -7px; }
+.people .avatar:first-child { margin-left: 0; }
+
+.past { border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; }
+.past table { width: 100%; border-collapse: collapse; }
+.past th { text-align: left; font-size: 12px; font-weight: 500; color: var(--ink-3); padding: 10px 16px; border-bottom: 1px solid var(--line); background: #FBFCFC; }
+.past td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.past tr:last-child td { border-bottom: 0; }
+.past tbody tr { cursor: pointer; transition: background-color .12s; }
+.past tbody tr:hover { background: #FAFBFB; }
+.past .code { font: 500 12px/1 var(--mono); color: var(--ink-2); }
+.past .t { font-weight: 500; }
+.past .muted { color: var(--ink-3); font-size: 13px; }
+.past .muted .chip { height: 20px; padding: 0 7px; margin-right: 4px; }
+.past .r { text-align: right; }
+
+/* ---------- trip workspace ---------- */
+.crumbs { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); margin-bottom: 16px; }
+.crumbs a { color: var(--ink-3); text-decoration: none; }
+.crumbs a:hover { color: var(--ink); }
+
+.mark {
+  border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-1);
+  padding: 26px 28px 0; display: grid; grid-template-columns: 1fr auto; gap: 0 28px; overflow: hidden;
+}
+.mark-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mark-title h1 { font-size: 32px; font-weight: 600; letter-spacing: -.035em; line-height: 1.15; margin-right: 6px; }
+.mark-subject { color: var(--ink-3); margin-top: 8px; max-width: 70ch; }
+.mark-actions { display: flex; gap: 8px; align-items: flex-start; }
+.route {
+  grid-column: 1 / -1; list-style: none; margin: 22px 0 0; padding: 0;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 0;
+}
+.route li { display: flex; align-items: center; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.route li + li::before { content: ""; width: 36px; height: 1px; background: var(--line-strong); margin: 0 10px; }
+.route button {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 8px 4px 6px; border-radius: 99px; transition: background-color .12s;
+}
+.route button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--green); }
+.route li:first-child button::before, .route li:last-child button::before { background: var(--green); }
+.route button:hover, .route button.hl { background: var(--green-tint); color: var(--ink); }
+.route button:focus-visible { outline: 2px solid var(--green); }
+.mark-facts {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, auto); justify-content: start; gap: 0;
+  margin: 22px -28px 0; padding: 0; border-top: 1px solid var(--line); background: #FBFCFC;
+}
+.mark-facts div { padding: 14px 28px; border-left: 1px solid var(--line); }
+.mark-facts div:first-child { border-left: 0; }
+.mark-facts dt { font-size: 12px; color: var(--ink-3); margin-bottom: 2px; }
+.mark-facts dd { margin: 0; font: 500 14px/1.3 var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+.mark-facts dd.plain { font-family: var(--sans); font-weight: 600; letter-spacing: -.01em; }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr) 356px; gap: 32px; margin-top: 28px; align-items: start; }
+.work-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.work-h h2 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; margin-right: auto; }
+.default-line { width: 100%; font-size: 13px; color: var(--ink-3); order: 5; margin-top: 2px; }
+.default-line b { color: var(--ink-2); font-weight: 500; }
+
+.day { display: grid; grid-template-columns: 64px 1fr; gap: 20px; padding: 20px 0; border-top: 1px solid var(--line); }
+.day:first-of-type { border-top: 0; }
+.daymark { position: sticky; top: 16px; align-self: start; padding-top: 2px; }
+.daymark .dow { display: block; font-size: 12px; font-weight: 500; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.daymark .dnum { display: block; font-size: 24px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; }
+.daymark small { display: block; color: var(--ink-3); font-size: 12px; }
+.day-place { font-size: 14px; color: var(--ink-3); margin: 2px 0 8px; }
+.day-place b { color: var(--ink); font-weight: 600; }
+.items { border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-1); overflow: hidden; }
+.item {
+  display: grid; grid-template-columns: 50px 20px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px 16px; border-top: 1px solid var(--line); transition: background-color .4s;
+}
+.item:first-child { border-top: 0; }
+.item .time { font: 500 13px/1 var(--mono); letter-spacing: -.02em; color: var(--ink-2); }
+.item .kind { display: grid; place-items: center; color: var(--ink-3); }
+.item .what { min-width: 0; }
+.item .what b { font-weight: 500; display: block; }
+.item .what .meta { display: block; color: var(--ink-3); font-size: 13px; margin-top: 1px; }
+.item .side { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.item.warn { background: #FFF8F7; }
+.item.warn .time { color: var(--red); }
+.item.hl { background: var(--green-tint); }
+.item.fixed { background: var(--green-tint); }
+.host-tag {
+  display: inline-block; width: fit-content; padding: 0; border: 0; background: none; cursor: pointer;
+  font: 500 14px/1.4 var(--sans); color: var(--ink); text-align: left;
+}
+button.host-tag:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+
+.dock { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-1); }
+.panel-h { display: flex; align-items: center; gap: 8px; padding: 14px 16px 0; }
+.panel-h h3 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; margin-right: auto; }
+.panel-b { padding: 10px 16px 16px; }
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; font-size: 13px; border-top: 1px solid var(--line); }
+.todo li:first-child { border-top: 0; }
+.todo li .ic { color: var(--red); }
+.todo li.done .ic { color: var(--green); }
+.todo li.done span { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.todo-note { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.readiness-count { font-size: 12px; font-weight: 500; color: var(--red); background: var(--red-tint); padding: 3px 8px; border-radius: 99px; }
+
+.cost-total { font-weight: 600; font-size: 17px; }
+.cost-detail summary { cursor: pointer; font-size: 13px; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 8px; }
+.cost-detail summary::-webkit-details-marker { display: none; }
+.cost-detail summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); rotate: -45deg; transition: rotate .2s; flex: none; }
+.cost-detail[open] summary::before { rotate: 45deg; }
+.cost-detail[open] summary { margin-bottom: 6px; }
+.costs { width: 100%; border-collapse: collapse; font-size: 13px; }
+.costs td { padding: 6px 0; vertical-align: baseline; }
+.costs td:last-child { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.costs .calc { color: var(--ink-3); font-family: var(--mono); font-size: 12px; padding-left: 8px; white-space: nowrap; }
+.costs .grp td { text-align: left; font-family: var(--sans); padding-top: 12px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.costs .total td { border-top: 1px solid var(--line-strong); padding-top: 10px; font-weight: 600; }
+.costs .edit { all: unset; cursor: pointer; border-bottom: 1px dashed var(--line-strong); }
+.costs .edit:hover { border-bottom-color: var(--ink); }
+.sync { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.sync .btn { margin-left: auto; }
+
+.vehicle { padding: 12px 0; border-top: 1px solid var(--line); }
+.vehicle:first-child { border-top: 0; padding-top: 2px; }
+.vehicle-h { display: flex; align-items: center; gap: 8px; }
+.vehicle-h b { font-weight: 500; }
+.vehicle-h .plate { font: 500 11.5px/1 var(--mono); padding: 4px 6px; border-radius: 5px; background: var(--hover); color: var(--ink-2); }
+.vehicle-h small { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.daystrip { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin-top: 12px; }
+.daystrip div { text-align: center; }
+.daystrip small { display: block; font-size: 12px; color: var(--ink-3); margin-bottom: 4px; white-space: nowrap; letter-spacing: -.02em; }
+.cell { height: 28px; border-radius: 7px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--green-tint); color: var(--green); }
+.cell.empty { background: var(--red-tint); color: var(--red); box-shadow: inset 0 0 0 1px #F1C3BD; }
+.cell.p { background: var(--blue-tint); color: var(--blue); }
+.cell.idle { background: var(--hover); color: var(--ink-3); }
+.vehicle-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--ink-3); }
+.vehicle-foot .select { margin-left: auto; }
+
+.person { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.person b { font-weight: 500; }
+.person small { display: block; color: var(--ink-3); font-size: 12px; }
+.person .chip { margin-left: auto; }
+.danger-zone { padding: 18px 4px 0; display: flex; align-items: center; gap: 12px; }
+.danger-zone p { font-size: 12px; color: var(--ink-3); margin-right: auto; }
+
+/* ---------- on the road ---------- */
+.stage { min-height: calc(100vh - 34px); display: flex; justify-content: center; align-items: flex-start; gap: 64px; padding: 40px 16px 60px; flex-wrap: wrap; }
+.stage-note { max-width: 300px; padding-top: 80px; }
+.stage-note h2 { font-size: 22px; font-weight: 600; letter-spacing: -.03em; margin-bottom: 10px; }
+.stage-note p { color: var(--ink-2); margin-bottom: 10px; }
+.phone {
+  width: 390px; max-width: 100%; height: 820px; border-radius: 54px; padding: 11px; flex: none;
+  background: #1C1E1F; box-shadow: 0 40px 80px -40px rgb(16 24 24 / .45), inset 0 0 0 1px #3A3D3E;
+}
+.screenp { height: 100%; border-radius: 44px; overflow: hidden; background: var(--page); display: flex; flex-direction: column; }
+.p-top { background: var(--surface); border-bottom: 1px solid var(--line); padding: 54px 20px 14px; }
+.p-top .row { display: flex; align-items: center; justify-content: space-between; }
+.p-top .codetext { font: 500 12px/1 var(--mono); color: var(--ink-3); }
+.p-top small { color: var(--ink-3); font-size: 12px; }
+.p-top .dayline { font-size: 20px; font-weight: 600; letter-spacing: -.025em; margin-top: 6px; }
+.p-scroll { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.next { border-radius: 16px; padding: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-2); }
+.next .time { font: 600 40px/1 var(--mono); letter-spacing: -.05em; }
+.next .in { font-size: 13px; font-weight: 500; color: var(--green); background: var(--green-tint); padding: 3px 8px; border-radius: 99px; margin-left: 8px; vertical-align: 8px; }
+.next h3 { font-size: 20px; font-weight: 600; letter-spacing: -.025em; margin-top: 14px; line-height: 1.25; }
+.next p { font-size: 14px; color: var(--ink-3); margin-top: 3px; }
+.next .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.next .btn { height: 46px; font-size: 15px; border-radius: 12px; }
+.p-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.p-card h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.driver-row { display: flex; align-items: center; gap: 12px; }
+.driver-row b { font-size: 16px; font-weight: 600; }
+.driver-row small { display: block; color: var(--ink-3); font-size: 13px; }
+.driver-row .call { margin-left: auto; width: 44px; height: 44px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; border: 0; }
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl li { display: grid; grid-template-columns: 50px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.tl li:first-child { border-top: 0; padding-top: 0; }
+.tl .num { font-size: 14px; padding-top: 1px; color: var(--ink-2); }
+.tl b { font-weight: 500; }
+.tl small { display: block; color: var(--ink-3); font-size: 13px; }
+.tl .done { color: var(--ink-3); }
+.tl .done b { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.p-tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 8px 8px 26px; }
+.p-tabs a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--ink-3); text-decoration: none; padding: 4px 0; }
+.p-tabs a[aria-current="page"] { color: var(--green); }
+
+/* ---------- share view ---------- */
+.share-bar { background: var(--surface); border-bottom: 1px solid var(--line); padding: 12px 16px; }
+.share-bar .in { max-width: 820px; margin: 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.share-bar p { font-size: 13px; color: var(--ink-3); margin-left: auto; }
+.share { max-width: 820px; margin: 0 auto; padding: 32px 16px 80px; }
+.share-mark { border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-1); padding: 24px 26px; }
+.share-mark .top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.share-mark img { width: 100px; }
+.share-mark .who { font-size: 28px; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; margin-top: 22px; }
+.share-mark .code { margin-top: 10px; }
+.share-mark .meta { color: var(--ink-3); margin-top: 8px; }
+.share-intro { margin: 22px 0 6px; max-width: 62ch; color: var(--ink-2); }
+.contact { display: flex; align-items: center; gap: 12px; margin: 18px 0 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+.contact b { font-weight: 600; }
+.contact small { display: block; color: var(--ink-3); font-size: 13px; }
+.contact .btn { margin-left: auto; }
+.host-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1180px) {
+  .work { grid-template-columns: 1fr; }
+  .dock { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .trip-row { grid-template-columns: 1fr auto; }
+  .trip-row .where { display: none; }
+  .mark-facts { grid-template-columns: repeat(3, auto); }
+  .mark-facts div:nth-child(4) { border-left: 0; }
+  .mark-facts div:nth-child(n+4) { border-top: 1px solid var(--line); }
+}
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; }
+  .rail {
+    position: fixed; z-index: 20; inset: auto 0 0 0; height: auto; top: auto; justify-content: space-around;
+    flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: rgb(255 255 255 / .96); border-right: 0; border-top: 1px solid var(--line);
+  }
+  .rail-logo, .rail-sep, .rail-user, .rail .secondary, .rail-link .ext { display: none; }
+  .rail nav { display: contents; }
+  .rail-link { flex-direction: column; gap: 3px; height: auto; font-size: 12px; padding: 6px 8px; }
+  .rail-link[aria-current="page"] { box-shadow: none; background: none; color: var(--green); }
+  .work { display: flex; flex-direction: column; gap: 16px; }
+  .dock { display: contents; }
+  .work > div:first-child { order: 1; }
+  .dock > .panel { order: 2; }
+  .dock > .panel:first-child { order: 0; }
+  .danger-zone { order: 3; }
+  .page { padding: 22px 16px 110px; }
+  .head h1 { font-size: 26px; }
+  .head .tools { margin-left: 0; width: 100%; }
+  .search { flex: 1 1 100%; }
+  .search .input { width: 100%; }
+  .head .tools .btn-primary { margin-left: auto; }
+  .composer-body { grid-template-columns: 1fr; }
+  .composer-mark { flex-direction: row; align-items: center; padding: 14px 16px; }
+  .composer-row { grid-template-columns: 1fr 1fr; }
+  .composer-row .field:first-child { grid-column: 1 / -1; }
+  .trip-row { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
+  .trip-row .right { flex-direction: row; align-items: center; justify-content: space-between; }
+  .past thead { display: none; }
+  .past tr { display: grid; grid-template-columns: 104px 1fr; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .past td { padding: 0; border: 0; }
+  .past td.code { grid-row: span 2; align-self: center; }
+  .past td.hide-m { display: none; }
+  .past td.r { text-align: left; }
+  .mark { grid-template-columns: 1fr; padding: 20px 18px 0; }
+  .mark-title h1 { font-size: 26px; width: 100%; }
+  .mark-actions { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; }
+  .route { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -18px; padding-inline: 14px; }
+  .route li { flex: none; }
+  .route li + li::before { width: 16px; margin: 0 2px; }
+  .mark-facts { margin: 18px -18px 0; grid-template-columns: repeat(2, 1fr); }
+  .mark-facts div { padding: 12px 18px; }
+  .mark-facts div:nth-child(odd) { border-left: 0; }
+  .mark-facts div:nth-child(4) { border-left: 1px solid var(--line); }
+  .mark-facts div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .day { grid-template-columns: 1fr; gap: 10px; }
+  .daymark { position: static; display: flex; align-items: baseline; gap: 8px; padding: 0; }
+  .daymark .dnum { font-size: 20px; }
+  .item { grid-template-columns: 46px 1fr; padding: 12px 14px; }
+  .item .kind { display: none; }
+  .item .side { grid-column: 2; justify-content: flex-start; }
+  .share-bar .role { display: none; }
+  .share-bar p { display: none; }
+  .share-bar .seg { margin-left: auto; }
+  .stage { padding-top: 16px; }
+  .stage-note { padding-top: 0; }
+  .phone { height: 760px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-trips" viewBox="0 0 24 24"><path d="M14.1 5.55a2 2 0 0 0 1.8 0l3.65-1.83A1 1 0 0 1 21 4.62v12.76a1 1 0 0 1-.55.9l-4.56 2.27a2 2 0 0 1-1.78 0l-4.22-2.1a2 2 0 0 0-1.78 0l-3.66 1.83A1 1 0 0 1 3 19.38V6.62a1 1 0 0 1 .55-.9L8.1 3.45a2 2 0 0 1 1.8 0z"/><path d="M15 5.76v15M9 3.24v15"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="M3 11 22 2l-9 19-2-8z"/></symbol>
+  <symbol id="i-bed" viewBox="0 0 24 24"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></symbol>
+  <symbol id="i-arr" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-dep" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 15 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</svg>
+
+<div class="strip" role="navigation" aria-label="Mockup screens">
+  <strong>Mockup</strong>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#trip">Trip workspace</a>
+  <a href="#road">On the road</a>
+  <a href="#share">Share view</a>
+  <span class="sample">Hosts, hotels, times and costs are sample data</span>
+</div>
+
+<div class="app" id="app">
+  <aside class="rail">
+    <a class="rail-logo" href="#dashboard" aria-label="Wolthers Trips home"><img src="../../images/wolthers-logo-green.svg" alt="Wolthers &amp; Associates"></a>
+    <nav aria-label="Main">
+      <a class="rail-link" href="#dashboard" data-nav="trips"><svg class="ic"><use href="#i-trips"/></svg>Trips</a>
+      <a class="rail-link" href="#dashboard"><svg class="ic"><use href="#i-cal"/></svg>Calendar</a>
+      <a class="rail-link" href="#dashboard"><svg class="ic"><use href="#i-car"/></svg>Fleet &amp; drivers</a>
+      <a class="rail-link secondary" href="#dashboard"><svg class="ic"><use href="#i-receipt"/></svg>Costs</a>
+    </nav>
+    <div class="rail-sep"></div>
+    <nav aria-label="Wolthers system">
+      <a class="rail-link" href="#dashboard"><svg class="ic"><use href="#i-building"/></svg>Companies <span class="ext">sys</span></a>
+    </nav>
+    <div class="rail-user">
+      <span class="avatar">DW</span>
+      <div>Daniel Wolthers<small>daniel@wolthers.com</small></div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ================= DASHBOARD ================= -->
+    <section class="screen" id="screen-dashboard" aria-labelledby="dash-h">
+      <div class="page">
+        <div class="head">
+          <div>
+            <h1 id="dash-h">Trips</h1>
+            <p>1 upcoming · 3 completed this year</p>
+          </div>
+          <div class="tools">
+            <label class="search"><span class="sr">Search trips</span><svg class="ic"><use href="#i-search"/></svg><input class="input" type="search" placeholder="Search trips"></label>
+            <div class="seg" role="group" aria-label="Trip type">
+              <button aria-pressed="true">All</button><button aria-pressed="false">In-land</button><button aria-pressed="false">Convention</button>
+            </div>
+            <button class="btn btn-primary" id="new-trip" aria-expanded="false" aria-controls="composer"><svg class="ic"><use href="#i-plus"/></svg>New trip</button>
+          </div>
+        </div>
+
+        <div class="composer" id="composer">
+          <div>
+            <form class="composer-body" id="composer-form" autocomplete="off">
+              <div class="composer-mark" aria-live="polite">
+                <span class="codetext" id="code-preview">NEW-TRIP</span>
+                <small>Trip code, generated from the title and month. You can edit it later.</small>
+              </div>
+              <div class="composer-form">
+                <div class="seg" role="group" aria-label="Kind of trip">
+                  <button type="button" aria-pressed="true" data-kind="inland"><svg class="ic ic-sm"><use href="#i-car"/></svg>In-land visits</button>
+                  <button type="button" aria-pressed="false" data-kind="convention"><svg class="ic ic-sm"><use href="#i-cal"/></svg>Convention</button>
+                </div>
+                <div class="composer-row">
+                  <div class="field"><label for="c-title" id="c-title-l">Trip title</label><input class="input" id="c-title" placeholder="e.g. Douqué origin trip"></div>
+                  <div class="field"><label for="c-start">First day</label><input class="input num" id="c-start" type="date" value="2027-09-09"></div>
+                  <div class="field"><label for="c-end">Last day</label><input class="input num" id="c-end" type="date" value="2027-09-17"></div>
+                </div>
+                <div class="composer-foot">
+                  <p>People, cars, drivers and visits are added on the trip page, in any order.</p>
+                  <button type="button" class="btn btn-quiet" id="composer-cancel">Cancel</button>
+                  <button type="submit" class="btn btn-primary">Create draft</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-h"><h2>Upcoming</h2><span>1 trip</span></div>
+          <a class="trip-row" href="#trip">
+            <div>
+              <div class="title-row"><h3>Joh Joh</h3><span class="code">JOH-SEP27</span><span class="chip">Draft</span><span class="chip">In-land</span></div>
+              <p class="sub">Thomas Douqué, Joh Johansson &amp; Clients</p>
+              <p class="when tnum" style="margin-top:6px">Thu 9 – Fri 17 Sep 2027 · 9 days</p>
+            </div>
+            <div class="where">
+              <div class="route-mini"><span>Santos<i></i>Franca</span> via Varginha, Carmo de Minas, Patrocínio</div>
+              <div class="route-mini">8 host visits · Jeep Wrangler · Fabricio</div>
+            </div>
+            <div class="right">
+              <div class="people" role="img" aria-label="Travelling: Tom Sullivan, Thomas Douqué, Joh Johansson, Fabricio">
+                <span class="avatar staff">TS</span><span class="avatar guest">TD</span><span class="avatar guest">JJ</span><span class="avatar driver">F</span>
+              </div>
+              <span class="chip chip-red"><span class="dot"></span><span class="dash-todo">3 open before sharing</span></span>
+            </div>
+          </a>
+        </div>
+
+        <div class="section">
+          <div class="section-h"><h2>Completed</h2><span>3 trips</span></div>
+          <div class="past">
+            <table>
+              <thead><tr><th>Code</th><th>Trip</th><th>Dates</th><th>Team</th><th class="r">Meetings</th></tr></thead>
+              <tbody>
+                <tr><td class="code">WOC-SD26</td><td><span class="t">World of Coffee San Diego 2026</span><div class="muted"><span class="chip chip-blue">Convention</span> San Diego</div></td><td class="tnum muted hide-m">Fri 10 – Mon 13 Apr 2026</td><td class="muted hide-m">Tom Sullivan</td><td class="r muted">0 meetings</td></tr>
+                <tr><td class="code">SWISS-SEP25</td><td><span class="t">Swiss Coffee Dinner</span><div class="muted">Basel, 3 nights · 2 notes</div></td><td class="tnum muted hide-m">Mon 29 Sep – Fri 3 Oct 2025</td><td class="muted hide-m">Daniel, Tom, Rasmus</td><td class="r muted">4 meetings</td></tr>
+                <tr><td class="code">FWSS-SEP25</td><td><span class="t">First Watch Supplier Summit</span><div class="muted">Sarasota, FL, 1 night</div></td><td class="tnum muted hide-m">Mon 22 – Tue 23 Sep 2025</td><td class="muted hide-m">Svenn, Tom</td><td class="r muted">5 meetings</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TRIP WORKSPACE ================= -->
+    <section class="screen" id="screen-trip" aria-labelledby="trip-h">
+      <div class="page">
+        <div class="crumbs"><a href="#dashboard">Trips</a><svg class="ic ic-sm"><use href="#i-chev"/></svg><span>JOH-SEP27</span></div>
+
+        <header class="mark">
+          <div>
+            <div class="mark-title"><h1 id="trip-h">Joh Joh</h1><span class="code">JOH-SEP27</span><span class="chip">Draft</span><span class="chip">In-land</span><a class="chip chip-red" href="#ready-h" id="mark-open"><span class="dot"></span><span class="open-n">3</span>&nbsp;open before sharing</a></div>
+            <p class="mark-subject">Thomas Douqué, Joh Johansson &amp; Clients. Roger and Thomas visiting Brazil for farm visits and coffee understanding.</p>
+          </div>
+          <div class="mark-actions">
+            <a class="btn" href="#share"><svg class="ic"><use href="#i-eye"/></svg>Preview as guest</a>
+            <button class="btn btn-primary"><svg class="ic"><use href="#i-share"/></svg>Share itinerary</button>
+          </div>
+          <ol class="route" aria-label="Route">
+            <li><button data-place="Santos">Santos</button></li>
+            <li><button data-place="Varginha">Varginha</button></li>
+            <li><button data-place="Carmo de Minas">Carmo de Minas</button></li>
+            <li><button data-place="Patrocínio">Patrocínio</button></li>
+            <li><button data-place="Franca">Franca</button></li>
+            <li><button data-place="GRU">GRU</button></li>
+          </ol>
+          <dl class="mark-facts">
+            <div><dt>Dates</dt><dd class="plain tnum">9–17 Sep 2027</dd></div>
+            <div><dt>Days</dt><dd>9</dd></div>
+            <div><dt>Buyer</dt><dd class="plain">Douqué</dd></div>
+            <div><dt>Hosts</dt><dd>8</dd></div>
+            <div><dt>Road</dt><dd>1 910 km</dd></div>
+            <div><dt>Seats</dt><dd>4 / 5</dd></div>
+          </dl>
+        </header>
+
+        <div class="work">
+          <div>
+            <div class="work-h">
+              <h2>Schedule</h2>
+              <p class="default-line">Every day: <b>Jeep Wrangler · FDS-3723 · Fabricio</b>, unless marked.</p>
+              <div class="seg" role="group" aria-label="Schedule view"><button aria-pressed="true">Days</button><button aria-pressed="false">Map</button></div>
+              <button class="btn"><svg class="ic"><use href="#i-plus"/></svg>Add visit</button>
+            </div>
+            <div id="days"></div>
+          </div>
+
+          <aside class="dock" aria-label="Trip details">
+            <section class="panel" aria-labelledby="ready-h">
+              <div class="panel-h"><h3 id="ready-h">Before sharing</h3><span class="readiness-count num" id="ready-count">3 open</span></div>
+              <div class="panel-b">
+                <ul class="todo" id="todo">
+                  <li data-todo="driver"><svg class="ic"><use href="#i-alert"/></svg><span>No driver on Sun 12 Sep</span><button class="btn btn-sm" id="assign-open">Assign</button></li>
+                  <li><svg class="ic"><use href="#i-alert"/></svg><span>No hotel for Mon 13, Patrocínio</span><button class="btn btn-sm">Add hotel</button></li>
+                  <li><svg class="ic"><use href="#i-alert"/></svg><span>2 hosts haven’t confirmed</span><button class="btn btn-sm">Remind</button></li>
+                </ul>
+                <p class="todo-note">You can share now. Open items show as “to be confirmed” for guests.</p>
+              </div>
+            </section>
+
+            <section class="panel" aria-labelledby="cost-h">
+              <div class="panel-h"><h3 id="cost-h">Driver costs</h3><span class="cost-total num" id="cost-total"></span></div>
+              <div class="panel-b">
+                <details class="cost-detail">
+                  <summary id="cost-summary">Rates, days and extras</summary>
+                  <table class="costs">
+                    <tbody id="cost-body"></tbody>
+                  </table>
+                </details>
+                <div class="sync"><svg class="ic ic-sm"><use href="#i-sync"/></svg><span>Not yet in sys trip costs</span><button class="btn btn-sm">Sync to sys</button></div>
+              </div>
+            </section>
+
+            <section class="panel" aria-labelledby="fleet-h">
+              <div class="panel-h"><h3 id="fleet-h">Fleet &amp; drivers</h3><button class="btn btn-sm btn-quiet"><svg class="ic ic-sm"><use href="#i-plus"/></svg>Car or rental</button></div>
+              <div class="panel-b">
+                <div class="vehicle">
+                  <div class="vehicle-h"><b>Jeep Wrangler 2019</b><span class="plate">FDS-3723</span><small>5 seats</small></div>
+                  <div class="daystrip" id="jeep-strip" aria-label="Driver per day"></div>
+                  <div class="vehicle-foot" id="assign-row">
+                    <span id="assign-label">Sun 12 driver</span>
+                    <label class="sr" for="sun-driver">Driver for Sunday 12 September</label>
+                    <select class="select select-sm" id="sun-driver">
+                      <option value="">Choose driver</option>
+                      <option value="petter">Petter · external</option>
+                      <option value="fabricio">Fabricio · external</option>
+                      <option value="tom">Tom Sullivan · staff</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="vehicle">
+                  <div class="vehicle-h"><b>LR Discovery 4 2015</b><span class="plate">GEL1691</span><button class="btn btn-sm" style="margin-left:auto">Add to trip</button></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel" aria-labelledby="people-h">
+              <div class="panel-h"><h3 id="people-h">People</h3><button class="btn btn-sm btn-quiet"><svg class="ic ic-sm"><use href="#i-plus"/></svg>Add</button></div>
+              <div class="panel-b">
+                <div class="person"><span class="avatar staff">TS</span><div><b>Tom Sullivan</b><small>Wolthers · trip lead</small></div></div>
+                <div class="person"><span class="avatar guest">TD</span><div><b>Thomas Douqué</b><small>Douqué · buyer</small></div><span class="chip">Lands Thu 14:20</span></div>
+                <div class="person"><span class="avatar guest">JJ</span><div><b>Joh Johansson</b><small>Douqué · buyer</small></div><span class="chip">Lands Thu 14:20</span></div>
+              </div>
+            </section>
+
+            <div class="danger-zone"><p>Cancelling notifies guests, hosts and drivers.</p><button class="btn btn-sm btn-danger">Cancel trip</button></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ON THE ROAD ================= -->
+    <section class="screen" id="screen-road" aria-labelledby="road-h">
+      <div class="stage">
+        <div class="phone">
+          <div class="screenp">
+            <div class="p-top">
+              <div class="row"><span class="codetext">JOH-SEP27</span><small class="tnum">Day 6 of 9</small></div>
+              <p class="dayline" id="road-h">Tuesday 14 Sep · Patrocínio</p>
+            </div>
+            <div class="p-scroll">
+              <div class="next">
+                <div><span class="time">13:30</span><span class="in">in 40 min</span></div>
+                <h3>Cupping at Cooperativa do Planalto</h3>
+                <p>Patrocínio · 18 km · Host: Marcos Ribeiro</p>
+                <div class="acts">
+                  <button class="btn btn-primary"><svg class="ic"><use href="#i-nav"/></svg>Navigate</button>
+                  <button class="btn"><svg class="ic"><use href="#i-phone"/></svg>Call host</button>
+                </div>
+              </div>
+              <div class="p-card">
+                <div class="driver-row">
+                  <span class="avatar driver" style="width:42px;height:42px;font-size:14px">F</span>
+                  <div><b>Fabricio</b><small>Your driver today · Jeep · <span class="num">FDS-3723</span></small></div>
+                  <button class="call" aria-label="Call Fabricio"><svg class="ic"><use href="#i-phone"/></svg></button>
+                </div>
+              </div>
+              <div class="p-card">
+                <h4>Today</h4>
+                <ol class="tl">
+                  <li class="done"><span class="num">08:00</span><div><b>Fazenda Boa Vista</b><small>Visit done · notes added</small></div></li>
+                  <li><span class="num">13:30</span><div><b>Cooperativa do Planalto</b><small>Cupping, 24 lots</small></div></li>
+                  <li><span class="num">19:30</span><div><b>Dinner with host</b><small>Restaurante Cerrado</small></div></li>
+                  <li><span class="num">—</span><div><b>Hotel Dona Beja, Patrocínio</b><small>Night 2 of 2</small></div></li>
+                </ol>
+              </div>
+              <div class="p-card">
+                <h4>Tomorrow, Wed 15</h4>
+                <ol class="tl">
+                  <li><span class="num">08:00</span><div><b>Drive to Franca</b><small>230 km · about 3 h · Fabricio</small></div></li>
+                </ol>
+              </div>
+            </div>
+            <nav class="p-tabs" aria-label="Phone navigation">
+              <a href="#road" aria-current="page"><svg class="ic"><use href="#i-pin"/></svg>Today</a>
+              <a href="#road"><svg class="ic"><use href="#i-cal"/></svg>Schedule</a>
+              <a href="#road"><svg class="ic"><use href="#i-users"/></svg>People</a>
+              <a href="#road"><svg class="ic"><use href="#i-receipt"/></svg>Expense</a>
+            </nav>
+          </div>
+        </div>
+        <div class="stage-note">
+          <h2>On the road</h2>
+          <p>The phone opens on the next stop. Time, place and the two actions you need in a moving car: navigate, call.</p>
+          <p>Driver and car are one tap away. Expenses go straight onto the trip, so receipts never pile up in a pocket.</p>
+          <p><a href="#trip">Back to the trip workspace</a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SHARE VIEW ================= -->
+    <section class="screen" id="screen-share" aria-labelledby="share-h">
+      <div class="share-bar">
+        <div class="in">
+          <a class="btn btn-sm btn-quiet" href="#trip"><svg class="ic ic-sm" style="rotate:180deg"><use href="#i-chev"/></svg>Back to trip</a>
+          <p>Preview as</p>
+          <div class="seg" role="group" aria-label="Preview as" id="aud">
+            <button aria-pressed="true" data-aud="guest"><span class="role">Guest · </span>Thomas</button>
+            <button aria-pressed="false" data-aud="driver"><span class="role">Driver · </span>Fabricio</button>
+            <button aria-pressed="false" data-aud="host"><span class="role">Host · </span>Serra Azul</button>
+          </div>
+        </div>
+      </div>
+      <div class="share">
+        <div class="share-mark">
+          <div class="top"><img src="../../images/wolthers-logo-green.svg" alt="Wolthers &amp; Associates"><span class="chip" style="background:rgb(25 25 23 / .12);color:var(--ink)" id="share-chip">Itinerary</span></div>
+          <h1 class="who" id="share-who">Thomas Douqué’s Brazil itinerary</h1>
+          <span class="code" id="share-h">JOH-SEP27</span>
+          <p class="meta" id="share-meta"><span class="tnum">Thu 9 – Fri 17 Sep 2027</span> · Santos, Sul de Minas, Cerrado, Mogiana</p>
+        </div>
+        <p class="share-intro" id="share-intro"></p>
+        <div class="contact">
+          <span class="avatar staff">TS</span>
+          <div><b>Tom Sullivan</b><small>Your Wolthers contact for this trip</small></div>
+          <button class="btn btn-sm"><svg class="ic ic-sm"><use href="#i-phone"/></svg>WhatsApp</button>
+        </div>
+        <div id="share-days"></div>
+        <div class="host-actions" id="host-actions" hidden>
+          <button class="btn btn-primary"><svg class="ic"><use href="#i-check"/></svg>Confirm visit</button>
+          <button class="btn">Propose another time</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const DRIVERS = { fabricio: { name: 'Fabricio', rate: 450 }, petter: { name: 'Petter', rate: 400 }, tom: { name: 'Tom Sullivan', rate: 0 } };
+
+// one entry per trip day; `driver` is the Jeep's driver that day (null = missing)
+const DAYS = [
+  { dow: 'Thu', d: '09', place: 'Santos', region: 'Arrival', driver: 'fabricio', items: [
+    { t: '14:20', k: 'land', title: 'Thomas & Joh land at GRU', meta: 'AF 454 from Paris · Terminal 3', car: true },
+    { t: '16:00', k: 'car', title: 'Drive GRU to Santos', meta: '92 km · about 1 h 40', car: true },
+    { t: '', k: 'bed', title: 'Mendes Plaza, Santos', meta: '2 nights · 3 rooms' } ] },
+  { dow: 'Fri', d: '10', place: 'Santos', region: 'Port & lab', driver: 'fabricio', items: [
+    { t: '09:00', k: 'cup', title: 'Cupping at the Wolthers lab', meta: 'Santos office · 18 samples' },
+    { t: '14:00', k: 'visit', host: 'Armazém Portuário Santos', meta: 'Warehouse & port tour', car: true } ] },
+  { dow: 'Sat', d: '11', place: 'Varginha', region: 'Sul de Minas', driver: 'fabricio', items: [
+    { t: '07:00', k: 'car', title: 'Drive Santos to Varginha', meta: '410 km · about 5 h 30', car: true },
+    { t: '15:00', k: 'visit', host: 'Armazém Sul de Minas', meta: 'Varginha · dry mill', car: true },
+    { t: '', k: 'bed', title: 'Hotel Fenix, Varginha', meta: '2 nights' } ] },
+  { dow: 'Sun', d: '12', place: 'Carmo de Minas', region: 'Sul de Minas', driver: null, items: [
+    { t: '08:30', k: 'visit', host: 'Fazenda Serra Azul', meta: 'Carmo de Minas · 62 km', car: true, contact: 'Ana Ferreira' },
+    { t: '14:00', k: 'visit', host: 'Cooperativa Vale Verde', meta: 'Três Pontas · cupping', car: true } ] },
+  { dow: 'Mon', d: '13', place: 'Patrocínio', region: 'Cerrado Mineiro', driver: 'fabricio', items: [
+    { t: '07:00', k: 'car', title: 'Drive Varginha to Patrocínio', meta: '380 km · about 5 h', car: true },
+    { t: '16:00', k: 'visit', host: 'Exportadora Cerrado Alto', meta: 'Patrocínio · not confirmed', car: true, unconfirmed: true },
+    { t: '', k: 'bed', title: 'No hotel yet', meta: 'Patrocínio', missing: true } ] },
+  { dow: 'Tue', d: '14', place: 'Patrocínio', region: 'Cerrado Mineiro', driver: 'fabricio', items: [
+    { t: '08:00', k: 'visit', host: 'Fazenda Boa Vista', meta: 'Patrocínio · 25 km', car: true },
+    { t: '13:30', k: 'visit', host: 'Cooperativa do Planalto', meta: 'Cupping, 24 lots · not confirmed', car: true, unconfirmed: true },
+    { t: '', k: 'bed', title: 'Hotel Dona Beja, Patrocínio', meta: '1 night' } ] },
+  { dow: 'Wed', d: '15', place: 'Franca', region: 'Alta Mogiana', driver: 'fabricio', items: [
+    { t: '08:00', k: 'car', title: 'Drive Patrocínio to Franca', meta: '230 km · about 3 h', car: true },
+    { t: '14:00', k: 'visit', host: 'Fazenda Santa Rita', meta: 'Franca · harvest in progress', car: true },
+    { t: '', k: 'bed', title: 'Hotel Dan Inn, Franca', meta: '2 nights' } ] },
+  { dow: 'Thu', d: '16', place: 'Franca', region: 'Alta Mogiana', driver: 'fabricio', items: [
+    { t: '09:00', k: 'visit', host: 'Exportadora Mogiana', meta: 'Franca · lot review', car: true },
+    { t: '19:30', k: 'cup', title: 'Dinner with hosts', meta: 'Franca' } ] },
+  { dow: 'Fri', d: '17', place: 'GRU', region: 'Departure', driver: 'fabricio', items: [
+    { t: '06:00', k: 'car', title: 'Drive Franca to GRU', meta: '400 km · about 5 h', car: true },
+    { t: '21:45', k: 'dep', title: 'AF 457 to Paris', meta: 'Terminal 3 · check-in from 18:45' } ] },
+];
+
+const EXTRAS = [
+  { label: 'Fuel', amount: 1240 },
+  { label: 'Tolls', amount: 386 },
+  { label: 'Overnight allowance', calc: '120 × 7 nights', amount: 840 },
+];
+
+const ICON = { land: 'i-arr', dep: 'i-dep', car: 'i-car', bed: 'i-bed', cup: 'i-cup', visit: 'i-building' };
+const brl = n => 'R$ ' + n.toLocaleString('pt-BR');
+const ic = (id, cls = '') => `<svg class="ic ${cls}"><use href="#${id}"/></svg>`;
+const DEFAULT_DRIVER = 'fabricio';
+const driverName = day => day.driver ? DRIVERS[day.driver].name : null;
+
+function itemHTML(day, it, opts = {}) {
+  const title = it.host
+    ? (opts.links ? `<button class="host-tag" data-place="${day.place}">${it.host}</button>` : `<span class="host-tag">${it.host}</span>`)
+    : `<b>${it.title}</b>`;
+  let side = '';
+  if (it.car && opts.drivers) {
+    if (!day.driver) side = `<span class="chip chip-red">${ic('i-alert', 'ic-sm')}No driver</span>`;
+    else if (day.driver !== DEFAULT_DRIVER) side = `<span class="chip chip-blue">${ic('i-car', 'ic-sm')}${driverName(day)} drives</span>`;
+  }
+  if (it.unconfirmed) side += `<span class="chip chip-amber">Not confirmed</span>`;
+  if (it.missing) side += `<span class="chip chip-red">Add hotel</span>`;
+  if (it.tbc) side += `<span class="chip chip-amber">To be confirmed</span>`;
+  const warn = (it.car && !day.driver && opts.drivers) || it.missing;
+  return `<div class="item${warn ? ' warn' : ''}" data-day="${day.d}">
+    <span class="time">${it.t || ''}</span>
+    <span class="kind ${it.k === 'visit' ? 'visit' : it.k === 'bed' ? 'hotel' : ''}">${ic(ICON[it.k])}</span>
+    <div class="what">${title}<span class="meta">${it.meta}</span></div>
+    <div class="side">${side}</div>
+  </div>`;
+}
+
+function dayHTML(day, i, opts) {
+  return `<article class="day" data-place="${day.place}">
+    <div class="daymark"><span class="dow">${day.dow}</span><span class="dnum">${day.d}</span><small>Day ${i + 1}</small></div>
+    <div>
+      <p class="day-place"><b>${day.place}</b> · ${day.region}</p>
+      <div class="items">${day.items.map(it => itemHTML(day, it, opts)).join('')}</div>
+    </div>
+  </article>`;
+}
+
+function renderDays() {
+  document.getElementById('days').innerHTML = DAYS.map((d, i) => dayHTML(d, i, { drivers: true, links: true })).join('');
+}
+
+function renderStrip() {
+  document.getElementById('jeep-strip').innerHTML = DAYS.map(d => {
+    const name = driverName(d);
+    const cls = !d.driver ? 'cell empty' : d.driver === 'petter' ? 'cell p' : d.driver === 'tom' ? 'cell idle' : 'cell';
+    const label = name ? name[0] + (d.driver === 'tom' ? 'S' : '') : ic('i-alert', 'ic-sm');
+    return `<div><small>${d.dow[0]} ${+d.d}</small><span class="${cls}" title="${d.dow} ${d.d}: ${name || 'no driver'}">${label}</span></div>`;
+  }).join('');
+}
+
+function renderCosts() {
+  const rows = [];
+  rows.push(`<tr class="grp"><td colspan="2">Driver days</td></tr>`);
+  for (const [key, drv] of Object.entries(DRIVERS)) {
+    const days = DAYS.filter(d => d.driver === key).length;
+    if (!days || !drv.rate) continue;
+    rows.push(`<tr><td>${drv.name} <span class="calc"><button class="edit" title="Edit daily rate">${brl(drv.rate)}</button> × ${days}</span></td><td>${brl(drv.rate * days)}</td></tr>`);
+  }
+  rows.push(`<tr class="grp"><td colspan="2">Extras</td></tr>`);
+  for (const x of EXTRAS) rows.push(`<tr><td>${x.label}${x.calc ? ` <span class="calc">${x.calc}</span>` : ''}</td><td>${brl(x.amount)}</td></tr>`);
+  const total = Object.entries(DRIVERS).reduce((s, [k, v]) => s + v.rate * DAYS.filter(d => d.driver === k).length, 0)
+    + EXTRAS.reduce((s, x) => s + x.amount, 0);
+  rows.push(`<tr class="total"><td>Total</td><td>${brl(total)}</td></tr>`);
+  document.getElementById('cost-total').textContent = brl(total);
+  const extras = EXTRAS.reduce((s, x) => s + x.amount, 0);
+  const rates = Object.entries(DRIVERS).map(([k, v]) => [v, DAYS.filter(d => d.driver === k).length]).filter(([v, n]) => n && v.rate);
+  document.getElementById('cost-summary').innerHTML = rates.map(([v, n]) => `${v.name} <span class="tnum">${brl(v.rate)}/day × ${n}</span>`).join(' · ') + ` · extras <span class="tnum">${brl(extras)}</span>`;
+  document.getElementById('cost-body').innerHTML = rows.join('');
+}
+
+// assigning Sunday's driver resolves the first readiness item everywhere at once
+const sunSelect = document.getElementById('sun-driver');
+sunSelect.addEventListener('change', () => {
+  const sun = DAYS.find(d => d.d === '12');
+  sun.driver = sunSelect.value || null;
+  renderDays(); renderStrip(); renderCosts();
+  const li = document.querySelector('[data-todo="driver"]');
+  const done = !!sun.driver;
+  li.classList.toggle('done', done);
+  li.querySelector('use').setAttribute('href', done ? '#i-check' : '#i-alert');
+  li.querySelector('span').textContent = done ? `Sun 12 Sep: ${driverName(sun)} driving` : 'No driver on Sun 12 Sep';
+  li.querySelector('button').hidden = done;
+  const open = document.querySelectorAll('#todo li:not(.done)').length;
+  document.getElementById('ready-count').textContent = open ? `${open} open` : 'Ready';
+  document.querySelector('#mark-open .open-n').textContent = open;
+  document.querySelectorAll('.dash-todo').forEach(el => el.textContent = `${open} open before sharing`);
+  if (done) document.querySelectorAll('.item[data-day="12"]').forEach(el => {
+    el.classList.add('fixed');
+    setTimeout(() => el.classList.remove('fixed'), 1400);
+  });
+});
+document.getElementById('assign-open').addEventListener('click', () => {
+  sunSelect.focus();
+  sunSelect.showPicker?.();
+});
+
+// route stop <-> day rows, both directions
+document.addEventListener('mouseover', e => {
+  const src = e.target.closest('[data-place]');
+  document.querySelectorAll('.route button, .item').forEach(el => el.classList.remove('hl'));
+  if (!src || !src.closest('#screen-trip')) return;
+  const place = src.dataset.place;
+  document.querySelectorAll(`.route button[data-place="${place}"]`).forEach(el => el.classList.add('hl'));
+  if (src.matches('.route button')) document.querySelectorAll(`.day[data-place="${place}"] .item`).forEach(el => el.classList.add('hl'));
+});
+document.addEventListener('click', e => {
+  const stop = e.target.closest('.route button');
+  if (!stop) return;
+  document.querySelector(`.day[data-place="${stop.dataset.place}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+// share view: one trip, three audiences
+const AUD = {
+  guest: { chip: 'Itinerary', who: 'Thomas Douqué’s Brazil itinerary',
+    intro: 'Everything you need for the week: where you sleep, who picks you up and when. Times may shift with the harvest; Tom will message you if they do.',
+    days: () => DAYS.map(d => ({ ...d, items: d.items.map(it => it.missing ? { ...it, title: `Hotel in ${d.place}`, meta: 'Wolthers is booking this', missing: false, tbc: true } : { ...it, unconfirmed: false, tbc: it.unconfirmed, meta: it.meta.replace(' · not confirmed', '') }) })) },
+  driver: { chip: 'Driver schedule', who: 'Fabricio’s driving schedule',
+    intro: 'Jeep Wrangler, FDS-3723. Pick-up times, addresses and passengers for your days. Overnight allowance is paid per night away from Santos.',
+    days: () => DAYS.filter(d => d.driver === 'fabricio').map(d => ({ ...d, items: d.items.filter(it => it.car || it.k === 'bed') })) },
+  host: { chip: 'Visit request', who: 'Visit to Fazenda Serra Azul',
+    intro: 'Sunday 12 September, 08:30. Thomas Douqué and Joh Johansson of Douqué, with Tom Sullivan of Wolthers & Associates. Three guests arriving by car from Varginha.',
+    days: () => DAYS.filter(d => d.d === '12').map(d => ({ ...d, items: d.items.filter(it => it.host === 'Fazenda Serra Azul') })) },
+};
+function renderShare(key) {
+  const a = AUD[key];
+  document.getElementById('share-chip').textContent = a.chip;
+  document.getElementById('share-who').textContent = a.who;
+  document.getElementById('share-intro').textContent = a.intro;
+  document.getElementById('host-actions').hidden = key !== 'host';
+  document.getElementById('share-days').innerHTML = a.days().map((d, i) => dayHTML(d, DAYS.indexOf(DAYS.find(x => x.d === d.d)), { drivers: false })).join('');
+  document.querySelectorAll('#aud button').forEach(b => b.setAttribute('aria-pressed', b.dataset.aud === key));
+}
+document.getElementById('aud').addEventListener('click', e => { const b = e.target.closest('button'); if (b) renderShare(b.dataset.aud); });
+
+// new-trip composer
+const composer = document.getElementById('composer');
+const newBtn = document.getElementById('new-trip');
+const title = document.getElementById('c-title');
+const start = document.getElementById('c-start');
+const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+function updateCode() {
+  const word = (title.value.normalize('NFD').replace(/[^A-Za-z ]/g, '').trim().split(/\s+/)[0] || 'NEW').slice(0, 5).toUpperCase();
+  const dt = start.value ? new Date(start.value + 'T12:00') : null;
+  document.getElementById('code-preview').textContent = dt ? `${word}-${MONTHS[dt.getMonth()]}${String(dt.getFullYear()).slice(2)}` : `${word}-TRIP`;
+}
+function setComposer(open) {
+  composer.classList.toggle('open', open);
+  newBtn.setAttribute('aria-expanded', open);
+  if (open) setTimeout(() => title.focus(), 200);
+}
+newBtn.addEventListener('click', () => setComposer(!composer.classList.contains('open')));
+document.getElementById('composer-cancel').addEventListener('click', () => setComposer(false));
+title.addEventListener('input', updateCode); start.addEventListener('input', updateCode);
+document.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-kind]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const conv = b.dataset.kind === 'convention';
+  document.getElementById('c-title-l').textContent = conv ? 'Event' : 'Trip title';
+  title.placeholder = conv ? 'Search NCA, SCTA, SIC, World of Coffee…' : 'e.g. Douqué origin trip';
+}));
+document.getElementById('composer-form').addEventListener('submit', e => { e.preventDefault(); setComposer(false); location.hash = '#trip'; });
+updateCode();
+
+// tiny hash router
+function route() {
+  const key = (location.hash || '#trip').slice(1);
+  const screen = ['dashboard', 'trip', 'road', 'share'].includes(key) ? key : 'trip';
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 'screen-' + screen));
+  document.querySelectorAll('.strip a').forEach(a => a.getAttribute('href') === '#' + screen ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelector('.rail').hidden = screen === 'road' || screen === 'share';
+  document.getElementById('app').style.gridTemplateColumns = (screen === 'road' || screen === 'share') ? '1fr' : '';
+  document.querySelector('[data-nav="trips"]').setAttribute('aria-current', 'page');
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+
+renderDays(); renderStrip(); renderCosts(); renderShare('guest'); route();
+</script>
+</body>
+</html>
