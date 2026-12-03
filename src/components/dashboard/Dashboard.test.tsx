@@ -72,4 +72,22 @@ describe("Dashboard (cards)", () => {
     expect(cardOf("JOH-SEP26")).toHaveTextContent("Completed");
     expect(cardOf("FWS-AUG26")).toHaveTextContent("Completed");
   });
+
+  it("switches to the table and remembers it", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(document.cookie).toContain("trips_view=table");
+    expect(screen.getByRole("button", { name: "Table" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("New trip").closest("a")).toHaveAttribute("href", "/trips/new");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(document.cookie).toContain("trips_view=cards");
+  });
+
+  it("starts in the saved view", () => {
+    render(<Dashboard current={current} past={past} initialView="table" />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
 });

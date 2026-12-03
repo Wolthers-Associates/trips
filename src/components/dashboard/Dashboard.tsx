@@ -1,18 +1,26 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import type { ViewPref } from "@/lib/prefs";
+import { prefCookie, VIEW_COOKIE, type ViewPref } from "@/lib/prefs";
 import { matchesSearch, type TripCard } from "@/lib/trips/dashboard-model";
 import { plural } from "./bits";
 import CardsView from "./CardsView";
 import NewTripFab from "./NewTripFab";
+import TripTable from "./TripTable";
+import ViewSwitch from "./ViewSwitch";
 
 /** The main page under the app bar: one heading line (search, view switch), then the trips. */
 export default function Dashboard({ current, past, initialView }: { current: TripCard[]; past: TripCard[]; initialView: ViewPref }) {
   const [query, setQuery] = useState("");
+  const [view, setView] = useState(initialView);
   const shownCurrent = current.filter((c) => matchesSearch(c, query));
   const shownPast = past.filter((c) => matchesSearch(c, query));
-  void initialView; // The Table view arrives with the view switch.
+
+  const changeView = (next: ViewPref) => {
+    setView(next);
+    document.cookie = prefCookie(VIEW_COOKIE, next);
+  };
 
   return (
     <>
@@ -34,8 +42,25 @@ export default function Dashboard({ current, past, initialView }: { current: Tri
               className="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
             />
           </label>
+          <ViewSwitch view={view} onChange={changeView} />
+          {/* In Cards view the "+" bar does this job; on phones the floating "+". */}
+          {view === "table" && (
+            <Link
+              href="/trips/new"
+              className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-brand px-3.5 text-[13px] font-semibold text-white hover:bg-brand-deep max-[600px]:hidden"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              New trip
+            </Link>
+          )}
         </div>
-        <CardsView current={shownCurrent} past={shownPast} searching={query.trim() !== ""} />
+        {view === "table" ? (
+          <TripTable current={shownCurrent} past={shownPast} />
+        ) : (
+          <CardsView current={shownCurrent} past={shownPast} searching={query.trim() !== ""} />
+        )}
       </main>
       <NewTripFab />
     </>

@@ -1,0 +1,50 @@
+/* Below 700px every row becomes a small block, so no column is lost. */
+@media (max-width: 700px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    display: none;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "key key stage"
+      "trip trip trip"
+      "dates when when"
+      "route route route"
+      "visits team comm";
+    gap: 7px 12px;
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--t-line);
+    align-items: center;
+  }
+  .row:last-child {
+    border-bottom: 0;
+  }
+  .row > td {
+    padding: 0;
+    border: 0;
+  }
+  .row > td:nth-child(1) { grid-area: key; }
+  .row > td:nth-child(2) { grid-area: trip; }
+  .row > td:nth-child(3) { grid-area: dates; }
+  .row > td:nth-child(4) { grid-area: when; justify-self: end; }
+  .row > td:nth-child(5) { grid-area: route; max-width: none; }
+  .row > td:nth-child(6) { grid-area: visits; }
+  .row > td:nth-child(7) { grid-area: team; }
+  .row > td:nth-child(8) { grid-area: stage; justify-self: end; }
+  .row > td:nth-child(9) { grid-area: comm; }
+  .row > td:nth-child(9)::before {
+    content: "💬 ";
+  }
+  .group {
+    display: block;
+    border-bottom: 1px solid var(--t-line);
+  }
+  .group > td {
+    display: block;
+  }
+}
