@@ -73,6 +73,14 @@ describe("Dashboard (cards)", () => {
     expect(cardOf("FWS-AUG26")).toHaveTextContent("Completed");
   });
 
+  it("keeps the strip wording readable where the fill ends", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    // Dark text on the bare strip, and a white copy clipped to the fill, which screen readers skip.
+    const copies = within(cardOf("SWC-DEC26")).getAllByText("Day 3 of 5 · on the road");
+    expect(copies).toHaveLength(2);
+    expect(copies.filter((c) => c.closest("[aria-hidden='true']"))).toHaveLength(1);
+  });
+
   it("switches to the table and remembers it", () => {
     render(<Dashboard current={current} past={past} initialView="cards" />);
     fireEvent.click(screen.getByRole("button", { name: "Table" }));

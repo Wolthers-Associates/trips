@@ -33,18 +33,23 @@ function KeyChip({ tripKey }: { tripKey: string }) {
   );
 }
 
+const stripText = "absolute inset-y-0 left-0 flex items-center justify-center text-[10.5px] font-semibold uppercase tracking-[0.09em]";
+
+// The wording sits across the fill's edge: dark on the bare strip, and a white
+// copy clipped to the fill, so every letter stays readable in both themes.
 function Strip({ when }: { when: TripCard["when"] }) {
-  const ongoing = when.phase === "ongoing";
+  const text = when.phase === "ongoing" ? `${when.label} · on the road` : when.label;
+  const fill = Math.round(when.fill * 100);
   return (
     <div className="relative h-[22px] bg-strip">
-      <i className="absolute inset-y-0 left-0 bg-strip-fill opacity-90" style={{ width: `${Math.round(when.fill * 100)}%` }} />
-      <b
-        className={`absolute inset-0 flex items-center justify-center text-[10.5px] font-semibold uppercase tracking-[0.09em] ${
-          when.phase === "upcoming" ? "text-strip-ink" : "text-white"
-        }`}
-      >
-        {ongoing ? `${when.label} · on the road` : when.label}
-      </b>
+      <b className={`${stripText} right-0 text-strip-ink`}>{text}</b>
+      {fill > 0 && (
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 overflow-hidden bg-strip-fill" style={{ width: `${fill}%` }}>
+          <b className={`${stripText} text-white`} style={{ width: `${10000 / fill}%` }}>
+            {text}
+          </b>
+        </span>
+      )}
     </div>
   );
 }

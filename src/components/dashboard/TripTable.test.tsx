@@ -50,5 +50,6 @@ describe("TripTable", () => {
   it("shows unplanned trips plainly", () => {
     render(<TripTable current={current} past={past} />);
     expect(rowOf("NRD-JAN27")).toHaveTextContent("Route not planned yet");
+    expect(rowOf("NRD-JAN27")).not.toHaveTextContent("No visits yet");
   });
 });

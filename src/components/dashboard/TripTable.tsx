@@ -63,8 +63,10 @@ function Row({ card, past, onOpen }: { card: TripCard; past: boolean; onOpen: ()
         )}
       </td>
       <td className={td}>
-        {past || card.visits.total === 0 ? (
-          <span className="font-figures">{card.visits.label}</span>
+        {card.visits.total === 0 ? (
+          <span className="text-ink-3" title="No visits yet">—</span>
+        ) : past ? (
+          <span className="whitespace-nowrap font-figures">{card.visits.label}</span>
         ) : (
           <span className="inline-flex items-center gap-1.5">
             <VisitPips visits={card.visits} />
