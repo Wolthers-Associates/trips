@@ -23,6 +23,7 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
     const filterNames: string[] = [];
     let single: "single" | "maybe" | null = null;
     let limit: number | null = null;
+    let range: [number, number] | null = null;
 
     const rows = () => (tables[table] ??= []);
 
@@ -45,7 +46,9 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
         tables[table] = rows().filter((r) => !matched.includes(r));
         return { data: matched, error: null };
       }
-      const limited = limit === null ? matched : matched.slice(0, limit);
+      // Like PostgREST, a read returns at most 1,000 rows.
+      const ranged = range === null ? matched.slice(0, 1000) : matched.slice(range[0], Math.min(range[1] + 1, range[0] + 1000));
+      const limited = limit === null ? ranged : ranged.slice(0, limit);
       if (single) {
         const row = limited[0] ?? null;
         if (!row && single === "single") return { data: null, error: { message: "not found" } };
@@ -82,6 +85,7 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
       },
       order: () => b,
       limit: (n: number) => ((limit = n), b),
+      range: (from: number, to: number) => ((range = [from, to]), b),
       single: () => ((single = "single"), b),
       maybeSingle: () => ((single = "maybe"), b),
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>

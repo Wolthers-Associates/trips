@@ -16,7 +16,7 @@ export function timeToMin(value: string | null): number | null {
   return h * 60 + m;
 }
 
-function toPlace(json: any): Place | null {
+export function toPlace(json: any): Place | null {
   if (!json || typeof json.lat !== "number" || typeof json.lng !== "number") return null;
   return { label: json.label ?? "", lat: json.lat, lng: json.lng, town: json.town ?? null, placeId: json.placeId ?? null };
 }
