@@ -134,7 +134,7 @@ export default function ItineraryPage({ trip, isStaff, children }: { trip: TripV
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
   return (
-    <div className="min-h-screen bg-[#212121] text-white">
+    <div className="min-h-screen bg-[#212121] text-white [color-scheme:light]">
       <header className="sticky top-0 z-40">
         <div className="border-b border-emerald-800/60 bg-emerald-900 py-4 md:py-6">
           <div className="relative mx-auto flex max-w-7xl items-center justify-between px-4">

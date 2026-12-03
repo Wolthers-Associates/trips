@@ -16,7 +16,7 @@ export default function CalendarPage({ trip, isStaff, suggestions = [] }: { trip
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
 
   return (
-    <main className="min-h-screen bg-[#f6f7f5] p-3 text-[#1a1a1a] md:p-6">
+    <main className="min-h-screen bg-[#f6f7f5] p-3 text-[#1a1a1a] [color-scheme:light] md:p-6">
       <div className="overflow-hidden rounded-xl border border-[#e3e3e3] bg-white">
         <CalendarHeader
           trip={trip}

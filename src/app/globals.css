@@ -1,11 +1,155 @@
 @import "tailwindcss";
 
+/*
+ * Named colours. A light or dark class on <html> comes from the trips_theme
+ * cookie (src/app/layout.tsx); without one (Auto) the device decides. The
+ * dark values appear twice, for Dark and for Auto on a dark device;
+ * globals.test.ts keeps the two blocks identical.
+ */
+:root {
+  color-scheme: light;
+  --t-page: #f4f5f4;
+  --t-card: #ffffff;
+  --t-line: #e4e6e4;
+  --t-line-strong: #cfd3d0;
+  --t-ink: #1b1d1c;
+  --t-ink-2: #4a4f4c;
+  --t-ink-3: #7b817d;
+  --t-brand: #2D5A47;
+  --t-brand-deep: #234a3a;
+  --t-brand-tint: #e3ede8;
+  --t-accent: #2D5A47;
+  --t-bar: #2D5A47;
+  --t-on-bar: #f8f5eb;
+  --t-head: #2D5A47;
+  --t-dot: #2D5A47;
+  --t-strip: #dfe8e3;
+  --t-strip-fill: #2D5A47;
+  --t-strip-ink: #1b3a2e;
+  --t-draft: #eceeed;
+  --t-draft-ink: #4a4f4c;
+  --t-sent: #e4ebf5;
+  --t-sent-ink: #2a4a7a;
+  --t-approved: #f3ecdc;
+  --t-approved-ink: #7a5a1c;
+  --t-confirmed: #e3ede8;
+  --t-confirmed-ink: #234a3a;
+  --t-ok: #3d8a62;
+  --t-no: #c0574c;
+  --t-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -16px rgb(0 0 0 / .18);
+  --t-shadow-hover: 0 2px 4px rgb(0 0 0 / .05), 0 18px 36px -18px rgb(0 0 0 / .28);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --t-page: #161716;
+  --t-card: #1f2120;
+  --t-line: #2c2f2d;
+  --t-line-strong: #3a3e3b;
+  --t-ink: #eef0ee;
+  --t-ink-2: #b9bfbb;
+  --t-ink-3: #868d89;
+  --t-brand: #2D5A47;
+  --t-brand-deep: #234a3a;
+  --t-brand-tint: #22352d;
+  --t-accent: #8cc5a9;
+  --t-bar: #15291f;
+  --t-on-bar: #f8f5eb;
+  --t-head: #1d3d30;
+  --t-dot: #6fb390;
+  --t-strip: #253029;
+  --t-strip-fill: #3d7a60;
+  --t-strip-ink: #dfeee6;
+  --t-draft: #2a2d2b;
+  --t-draft-ink: #b9bfbb;
+  --t-sent: #1f2b3d;
+  --t-sent-ink: #a9c2e8;
+  --t-approved: #33291a;
+  --t-approved-ink: #e2c48a;
+  --t-confirmed: #20342b;
+  --t-confirmed-ink: #a6d6bd;
+  --t-ok: #3d8a62;
+  --t-no: #c0574c;
+  --t-shadow: 0 1px 2px rgb(0 0 0 / .3);
+  --t-shadow-hover: 0 18px 36px -18px rgb(0 0 0 / .7);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --t-page: #161716;
+    --t-card: #1f2120;
+    --t-line: #2c2f2d;
+    --t-line-strong: #3a3e3b;
+    --t-ink: #eef0ee;
+    --t-ink-2: #b9bfbb;
+    --t-ink-3: #868d89;
+    --t-brand: #2D5A47;
+    --t-brand-deep: #234a3a;
+    --t-brand-tint: #22352d;
+    --t-accent: #8cc5a9;
+    --t-bar: #15291f;
+    --t-on-bar: #f8f5eb;
+    --t-head: #1d3d30;
+    --t-dot: #6fb390;
+    --t-strip: #253029;
+    --t-strip-fill: #3d7a60;
+    --t-strip-ink: #dfeee6;
+    --t-draft: #2a2d2b;
+    --t-draft-ink: #b9bfbb;
+    --t-sent: #1f2b3d;
+    --t-sent-ink: #a9c2e8;
+    --t-approved: #33291a;
+    --t-approved-ink: #e2c48a;
+    --t-confirmed: #20342b;
+    --t-confirmed-ink: #a6d6bd;
+    --t-ok: #3d8a62;
+    --t-no: #c0574c;
+    --t-shadow: 0 1px 2px rgb(0 0 0 / .3);
+    --t-shadow-hover: 0 18px 36px -18px rgb(0 0 0 / .7);
+  }
+}
+
 @theme {
   --font-sans: var(--font-inter), system-ui, sans-serif;
-  --color-brand: #2D5A47;
+  /* Keys, dates and counts. Not --font-mono: the calendar and New trip use font-mono and keep their font. */
+  --font-figures: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+@theme inline {
+  --color-page: var(--t-page);
+  --color-card: var(--t-card);
+  --color-line: var(--t-line);
+  --color-line-strong: var(--t-line-strong);
+  --color-ink: var(--t-ink);
+  --color-ink-2: var(--t-ink-2);
+  --color-ink-3: var(--t-ink-3);
+  --color-brand: var(--t-brand);
+  --color-brand-deep: var(--t-brand-deep);
+  --color-brand-tint: var(--t-brand-tint);
+  --color-accent: var(--t-accent);
+  --color-bar: var(--t-bar);
+  --color-on-bar: var(--t-on-bar);
+  --color-head: var(--t-head);
+  --color-dot: var(--t-dot);
+  --color-strip: var(--t-strip);
+  --color-strip-fill: var(--t-strip-fill);
+  --color-strip-ink: var(--t-strip-ink);
+  --color-draft: var(--t-draft);
+  --color-draft-ink: var(--t-draft-ink);
+  --color-sent: var(--t-sent);
+  --color-sent-ink: var(--t-sent-ink);
+  --color-approved: var(--t-approved);
+  --color-approved-ink: var(--t-approved-ink);
+  --color-confirmed: var(--t-confirmed);
+  --color-confirmed-ink: var(--t-confirmed-ink);
+  --color-ok: var(--t-ok);
+  --color-no: var(--t-no);
+  --shadow-card: var(--t-shadow);
+  --shadow-card-hover: var(--t-shadow-hover);
 }
 
 body {
-  background: #1a1a1a;
-  color: #f3f3f3;
+  background: var(--t-page);
+  color: var(--t-ink);
 }

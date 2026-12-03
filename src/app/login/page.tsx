@@ -24,7 +24,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
+    <main className="flex min-h-screen items-center justify-center bg-[#1a1a1a] p-6 text-[#f3f3f3] [color-scheme:light]">
       <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#212121] p-8 text-center">
         <h1 className="text-xl font-semibold">Wolthers Trips</h1>
         <p className="mt-2 text-sm text-white/60">Staff sign in with your Wolthers Microsoft account.</p>
