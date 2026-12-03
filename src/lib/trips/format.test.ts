@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDayHeading, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -25,6 +25,18 @@ describe("format", () => {
     expect(formatShortDate("2027-07-09")).toBe("Fri 9 Jul");
     expect(formatClock(450)).toBe("07:30");
     expect(tripDays("2027-07-06", "2027-07-09")).toEqual(["2027-07-06", "2027-07-07", "2027-07-08", "2027-07-09"]);
+  });
+
+  it("formats a trip's date range, with the year once", () => {
+    expect(formatDateRange("2026-12-01", "2026-12-05")).toBe("1 – 5 Dec 2026");
+    expect(formatDateRange("2026-11-28", "2026-12-02")).toBe("28 Nov – 2 Dec 2026");
+    expect(formatDateRange("2026-12-28", "2027-01-03")).toBe("28 Dec 2026 – 3 Jan 2027");
+    expect(formatDateRange("2026-12-04", "2026-12-04")).toBe("4 Dec 2026");
+  });
+
+  it("formats a date range without the year for the table", () => {
+    expect(formatDateRange("2026-12-01", "2026-12-05", false)).toBe("1 – 5 Dec");
+    expect(formatDateRange("2026-12-28", "2027-01-03", false)).toBe("28 Dec – 3 Jan");
   });
 
   it("never shifts the day with the server timezone", () => {

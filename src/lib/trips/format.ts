@@ -25,6 +25,18 @@ export function formatShortDate(day: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** "1 – 5 Dec 2026", "28 Nov – 2 Dec 2026", "28 Dec 2026 – 3 Jan 2027"; without the year for the table. */
+export function formatDateRange(start: string, end: string, withYear = true): string {
+  const a = utcDate(start);
+  const b = utcDate(end);
+  const year = (d: Date) => (withYear ? ` ${d.getUTCFullYear()}` : "");
+  const dayMonth = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  if (start === end) return `${dayMonth(b)}${year(b)}`;
+  if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${dayMonth(a)}${year(a)} – ${dayMonth(b)}${year(b)}`;
+  if (a.getUTCMonth() !== b.getUTCMonth()) return `${dayMonth(a)} – ${dayMonth(b)}${year(b)}`;
+  return `${a.getUTCDate()} – ${dayMonth(b)}${year(b)}`;
+}
+
 export function formatDayHeading(day: string, index: number): string {
   return `Day ${index + 1} · ${formatShortDate(day)}`;
 }
