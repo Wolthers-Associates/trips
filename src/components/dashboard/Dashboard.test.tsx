@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { splitCards } from "@/lib/trips/dashboard-model";
+import { sampleCards } from "@/test/dashboard-fixture";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+
+import Dashboard from "./Dashboard";
+
+const { current, past } = splitCards(sampleCards(new Date("2026-12-03T12:00:00Z")));
+
+const cardOf = (key: string) => screen.getByRole("button", { name: `Copy ${key}` }).closest("article") as HTMLElement;
+
+beforeEach(() => {
+  push.mockReset();
+  document.cookie = "trips_view=; Path=/; Max-Age=0";
+});
+
+describe("Dashboard (cards)", () => {
+  it("shows current and past trips under their headings", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    expect(screen.getByRole("heading", { name: "Current & upcoming" })).toBeInTheDocument();
+    expect(screen.getByText("4 trips")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Past" })).toBeInTheDocument();
+    expect(screen.getByText("2 trips")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")[0]).toHaveTextContent("Swiss buyers · Mogiana");
+  });
+
+  it("filters as you type", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search trips" }), { target: { value: "varginha" } });
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByText("Joh Joh origin trip")).toBeInTheDocument();
+    expect(screen.getByText("1 trip")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Past" })).toBeNull();
+  });
+
+  it("copies the key without opening the trip", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy JOH-DEC26" }));
+    expect(writeText).toHaveBeenCalledWith("JOH-DEC26");
+    expect(await within(cardOf("JOH-DEC26")).findByText("Copied")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("links each card to its calendar", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    expect(screen.getByRole("link", { name: "Joh Joh origin trip" })).toHaveAttribute("href", "/trips/JOH-DEC26/calendar");
+  });
+
+  it("offers to plan an unplanned trip", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    const card = cardOf("NRD-JAN27");
+    expect(card).toHaveTextContent("Route not planned yet");
+    expect(within(card).getByRole("link", { name: "Plan route →" })).toHaveAttribute("href", "/trips/NRD-JAN27/calendar");
+  });
+
+  it("keeps the + bar when nothing is upcoming", () => {
+    render(<Dashboard current={[]} past={past} initialView="cards" />);
+    expect(screen.getByText("No upcoming trips")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: "New trip" }).map((l) => l.getAttribute("href"));
+    expect(links).toContain("/trips/new");
+  });
+
+  it("shows the strip wording", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    expect(cardOf("SWC-DEC26")).toHaveTextContent("Day 3 of 5 · on the road");
+    expect(cardOf("BHC-FEB27")).toHaveTextContent("In 2 months");
+    expect(cardOf("JOH-SEP26")).toHaveTextContent("Completed");
+    expect(cardOf("FWS-AUG26")).toHaveTextContent("Completed");
+  });
+});
