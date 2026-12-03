@@ -1,0 +1,80 @@
+"use client";
+
+import Link from "next/link";
+import { forwardRef } from "react";
+import { initials } from "@/lib/trips/dashboard-model";
+import type { ThemePref } from "@/lib/prefs";
+import { MENU, PROFILE_URL, type MenuId } from "./menu";
+import ThemeSwitch from "./ThemeSwitch";
+
+const ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const linkRow = "flex w-full items-center gap-2.5 px-2.5 py-[9px] text-[13.5px] text-ink-2 hover:text-ink [&>svg]:text-ink-3";
+
+type Props = { current: MenuId; name: string; theme: ThemePref; onTheme: (theme: ThemePref) => void };
+
+// The account panel under the bar. On phones it also carries the menu, since the bar has room only for the current section.
+const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current, name, theme, onTheme }, ref) {
+  return (
+    <div
+      ref={ref}
+      id="account-panel"
+      role="dialog"
+      aria-label="Account"
+      className="absolute right-6 top-[58px] w-[270px] rounded-[14px] border border-line bg-card p-1.5 text-ink shadow-[0_22px_44px_-18px_rgb(0_0_0/.4)] max-[600px]:inset-x-0 max-[600px]:top-14 max-[600px]:max-h-[calc(100vh-56px)] max-[600px]:w-auto max-[600px]:overflow-auto max-[600px]:rounded-none max-[600px]:rounded-b-2xl max-[600px]:border-x-0 max-[600px]:border-t-0 max-[600px]:p-2"
+    >
+      <div className="mb-1 hidden flex-wrap gap-x-[22px] gap-y-1 border-b border-line px-2.5 pb-1.5 pt-0.5 max-[600px]:flex">
+        {MENU.map((m) =>
+          m.href ? (
+            <Link
+              key={m.id}
+              href={m.href}
+              aria-current={m.id === current ? "page" : undefined}
+              className={`px-px py-2.5 text-[15px] ${
+                m.id === current ? "font-semibold text-ink shadow-[inset_0_-2px_0_var(--t-accent)]" : "text-ink-2 hover:text-ink"
+              }`}
+            >
+              {m.label}
+            </Link>
+          ) : (
+            <span key={m.id} aria-disabled="true" title="Coming soon" className="px-px py-2.5 text-[15px] text-ink-3 opacity-60">
+              {m.label}
+            </span>
+          ),
+        )}
+      </div>
+
+      <div className="flex items-center gap-[11px] p-2.5">
+        <span className="grid h-9 w-9 place-items-center rounded-full bg-brand text-xs font-semibold text-white">{initials(name)}</span>
+        <div>
+          <b className="block text-sm font-semibold">{name}</b>
+          <span className="text-xs text-ink-3">Wolthers staff</span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 border-t border-line p-2.5">
+        <div className="text-xs font-medium text-ink-3">Appearance</div>
+        <ThemeSwitch value={theme} onChange={onTheme} />
+      </div>
+
+      <div className="grid border-t border-line pt-1.5">
+        <a href={PROFILE_URL} className={linkRow}>
+          <svg {...ICON} aria-hidden>
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21a8 8 0 0 1 16 0" />
+          </svg>
+          Profile
+        </a>
+        <form method="post" action="/auth/signout">
+          <button type="submit" className={linkRow}>
+            <svg {...ICON} aria-hidden>
+              <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
+            </svg>
+            Sign out
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+});
+
+export default UserPanel;
