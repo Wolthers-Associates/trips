@@ -50,7 +50,7 @@ export async function loadDashboard(): Promise<DashboardTrip[]> {
     readAll((from, to) =>
       admin
         .from("trip_plan_items")
-        .select("id, trip_id, kind, day, town, lat, lng, distance_m, status, title")
+        .select("id, trip_id, kind, day, town, lat, lng, distance_m, status, title, companies(name, fantasy_name)")
         .in("kind", ["visit", "drive", "overnight"])
         .order("id")
         .range(from, to),
@@ -88,6 +88,7 @@ export async function loadDashboard(): Promise<DashboardTrip[]> {
           lng: typeof i.lng === "number" ? i.lng : null,
           distanceM: i.distance_m ?? null,
           status: i.status ?? null,
+          hosts: [i.companies?.fantasy_name?.trim(), i.companies?.name].filter((n, k, all): n is string => !!n && all.indexOf(n) === k),
         }),
       ),
       comments: commentsOf.get(t.id)?.length ?? 0,

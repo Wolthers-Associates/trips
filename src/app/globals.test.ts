@@ -32,4 +32,11 @@ describe("globals.css colour tokens", () => {
   it("gives every light token a dark value", () => {
     expect(names(block(css, ":root.dark"))).toEqual(names(block(css, ":root {")));
   });
+
+  it("keeps today's dark page behind screens that aren't converted yet, whatever the theme", () => {
+    const at = css.indexOf(":root:has([data-pinned])");
+    expect(at).toBeGreaterThan(css.indexOf("@media (prefers-color-scheme: dark)"));
+    expect(block(css, ":root:has([data-pinned])")).toContain("color-scheme: normal");
+    expect(block(css, ":root:has([data-pinned]) body")).toContain("background: #1a1a1a");
+  });
 });

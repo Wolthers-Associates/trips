@@ -18,6 +18,11 @@ describe("ItineraryPage", () => {
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
   });
 
+  it("keeps its current look whatever the theme until it is converted", () => {
+    const { container } = render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
+    expect(container.firstElementChild).toHaveAttribute("data-pinned");
+  });
+
   it("shows notes to staff only", () => {
     const withNote = johJohTrip();
     withNote.items[2].notes = "call João";

@@ -14,6 +14,8 @@ export interface DashboardItem {
   lng: number | null;
   distanceM: number | null;
   status: VisitStatus | null;
+  /** The visited company's trade and legal names (visit titles hold the legal name); empty for other items. */
+  hosts: string[];
 }
 
 export interface DashboardTrip {
@@ -151,7 +153,7 @@ export function toTripCard(trip: DashboardTrip, now: Date): TripCard {
   const when = describeWhen(trip.startDate, trip.endDate, today);
   const route = routeOf(trip.items);
   const client = trip.clients.join(", ");
-  const visitTitles = trip.items.filter((i) => i.kind === "visit").map((i) => i.title);
+  const visitNames = trip.items.filter((i) => i.kind === "visit").flatMap((i) => [i.title, ...i.hosts]);
 
   return {
     key: trip.key,
@@ -171,7 +173,7 @@ export function toTripCard(trip: DashboardTrip, now: Date): TripCard {
     staff: trip.staff.map((name) => ({ name, initials: initials(name) })),
     guests: guestsOf(trip.guests),
     comments: trip.comments,
-    search: normalise([trip.title, trip.key, client, ...route.map((r) => r.town), ...visitTitles].join(" ")),
+    search: normalise([trip.title, trip.key, client, ...route.map((r) => r.town), ...visitNames].join(" ")),
   };
 }
 

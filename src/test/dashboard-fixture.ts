@@ -11,15 +11,15 @@ const TOWNS: Record<string, [number, number]> = {
 
 const overnight = (town: string, day: string): DashboardItem => ({
   kind: "overnight", day, title: `Overnight · ${town}`, town, lat: TOWNS[town]?.[0] ?? null, lng: TOWNS[town]?.[1] ?? null,
-  distanceM: null, status: null,
+  distanceM: null, status: null, hosts: [],
 });
 
 const visit = (title: string, day: string, status: VisitStatus): DashboardItem => ({
-  kind: "visit", day, title, town: null, lat: null, lng: null, distanceM: null, status,
+  kind: "visit", day, title, town: null, lat: null, lng: null, distanceM: null, status, hosts: [],
 });
 
 const drive = (day: string, distanceM: number): DashboardItem => ({
-  kind: "drive", day, title: "Drive", town: null, lat: null, lng: null, distanceM, status: null,
+  kind: "drive", day, title: "Drive", town: null, lat: null, lng: null, distanceM, status: null, hosts: [],
 });
 
 // The agreed Joh Joh trip, as the mockup shows it: 13–18 Dec 2026, Guaxupé → Varginha → Carmo de Minas.

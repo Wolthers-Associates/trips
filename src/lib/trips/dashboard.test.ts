@@ -65,6 +65,15 @@ describe("loadDashboard", () => {
     expect(t.items.find((i) => i.kind === "drive")).toMatchObject({ distanceM: 1000, town: "Guaxupé", lat: -21.3 });
   });
 
+  it("carries the visited company's trade and legal names for search", async () => {
+    const visit = { ...item("t1", "visit"), title: "Coop. Regional de Cafeicultores em Guaxupé Ltda",
+      companies: { name: "Coop. Regional de Cafeicultores em Guaxupé Ltda", fantasy_name: "Cooxupé" } };
+    seed({ trip_plan_items: [visit, item("t1", "drive")] });
+    const [t] = await loadDashboard();
+    expect(t.items.find((i) => i.kind === "visit")?.hosts).toEqual(["Cooxupé", "Coop. Regional de Cafeicultores em Guaxupé Ltda"]);
+    expect(t.items.find((i) => i.kind === "drive")?.hosts).toEqual([]);
+  });
+
   it("counts comments per trip", async () => {
     seed({
       trips: [trip("t1", "JOH-DEC26"), trip("t2", "NRD-JAN27")],

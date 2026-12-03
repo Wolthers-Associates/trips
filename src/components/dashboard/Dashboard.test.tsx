@@ -81,6 +81,20 @@ describe("Dashboard (cards)", () => {
     expect(copies.filter((c) => c.closest("[aria-hidden='true']"))).toHaveLength(1);
   });
 
+  it("lets a click on the time strip open the trip", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    const strip = within(cardOf("JOH-DEC26")).getByText("In 10 days").parentElement as HTMLElement;
+    expect(strip).toHaveClass("pointer-events-none");
+  });
+
+  it("draws visit squares only while they fit on the card", () => {
+    const many = { ...current[1], key: "MANY-DEC26", visits: { total: 15, confirmed: 3, declined: 0, label: "3/15 confirmed" } };
+    render(<Dashboard current={[current[0], many]} past={[]} initialView="cards" />);
+    expect(within(cardOf("SWC-DEC26")).getByTestId("visit-pips")).toBeInTheDocument();
+    expect(within(cardOf("MANY-DEC26")).queryByTestId("visit-pips")).toBeNull();
+    expect(cardOf("MANY-DEC26")).toHaveTextContent("3/15 confirmed");
+  });
+
   it("switches to the table and remembers it", () => {
     render(<Dashboard current={current} past={past} initialView="cards" />);
     fireEvent.click(screen.getByRole("button", { name: "Table" }));

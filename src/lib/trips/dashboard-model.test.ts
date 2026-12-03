@@ -6,10 +6,10 @@ const T = "2026-12-03";
 const NOW = new Date("2026-12-03T12:00:00Z");
 
 const night = (town: string | null, day: string, title = `Overnight · ${town}`): DashboardItem => ({
-  kind: "overnight", day, title, town, lat: -21, lng: -46, distanceM: null, status: null,
+  kind: "overnight", day, title, town, lat: -21, lng: -46, distanceM: null, status: null, hosts: [],
 });
 const visitWith = (status: "confirmed" | "declined" | "proposed"): DashboardItem => ({
-  kind: "visit", day: "2026-12-13", title: "Supplier", town: null, lat: null, lng: null, distanceM: null, status,
+  kind: "visit", day: "2026-12-13", title: "Supplier", town: null, lat: null, lng: null, distanceM: null, status, hosts: [],
 });
 
 describe("describeWhen", () => {
@@ -135,6 +135,14 @@ describe("matchesSearch", () => {
   it("ignores accents and case", () => {
     expect(matchesSearch(card, "guaxupe")).toBe(true);
     expect(matchesSearch(card, "COOXUPE")).toBe(true);
+  });
+
+  it("finds a supplier by its trade name when the visit carries the legal name", () => {
+    const legal = dashboardTrip({
+      items: [{ kind: "visit", day: "2026-12-13", title: "Coop. Regional de Cafeicultores Ltda", town: null, lat: null, lng: null,
+        distanceM: null, status: "proposed", hosts: ["Cooxupé", "Coop. Regional de Cafeicultores Ltda"] }],
+    });
+    expect(matchesSearch(toTripCard(legal, NOW), "cooxupe")).toBe(true);
   });
 
   it("finds the key, and needs every word to match", () => {

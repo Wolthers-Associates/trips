@@ -20,8 +20,12 @@ export function StageChip({ stage }: { stage: TripStage }) {
   );
 }
 
-/** One small square per visit: green confirmed, red declined, grey waiting. */
+/** Beyond this many visits the squares outgrow a card's footer; the words carry the count alone. */
+export const MAX_PIPS = 12;
+
+/** One small square per visit: green confirmed, red declined, grey waiting. Nothing past MAX_PIPS visits. */
 export function VisitPips({ visits }: { visits: TripCard["visits"] }) {
+  if (visits.total > MAX_PIPS) return null;
   const waiting = visits.total - visits.confirmed - visits.declined;
   const pips = [
     ...Array<string>(visits.confirmed).fill("bg-ok"),
@@ -29,7 +33,7 @@ export function VisitPips({ visits }: { visits: TripCard["visits"] }) {
     ...Array<string>(waiting).fill("bg-line-strong"),
   ];
   return (
-    <span className="inline-flex gap-[3px]" aria-hidden>
+    <span className="inline-flex gap-[3px]" aria-hidden data-testid="visit-pips">
       {pips.map((cls, i) => (
         <i key={i} className={`h-[7px] w-[7px] rounded-[2px] ${cls}`} />
       ))}

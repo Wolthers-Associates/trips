@@ -41,7 +41,7 @@ function Strip({ when }: { when: TripCard["when"] }) {
   const text = when.phase === "ongoing" ? `${when.label} · on the road` : when.label;
   const fill = Math.round(when.fill * 100);
   return (
-    <div className="relative h-[22px] bg-strip">
+    <div className="pointer-events-none relative h-[22px] bg-strip">
       <b className={`${stripText} right-0 text-strip-ink`}>{text}</b>
       {fill > 0 && (
         <span aria-hidden="true" className="absolute inset-y-0 left-0 overflow-hidden bg-strip-fill" style={{ width: `${fill}%` }}>

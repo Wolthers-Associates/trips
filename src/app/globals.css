@@ -153,3 +153,18 @@ body {
   background: var(--t-page);
   color: var(--t-ink);
 }
+
+/*
+ * Screens not converted yet carry data-pinned and keep today's look whatever
+ * the theme: the dark page behind them (overscroll, Safari's bars) and the
+ * browser's default light controls and scrollbars. Remove a screen's
+ * data-pinned when its step converts it. Must stay after the theme blocks.
+ */
+:root:has([data-pinned]) {
+  color-scheme: normal;
+}
+
+:root:has([data-pinned]) body {
+  background: #1a1a1a;
+  color: #f3f3f3;
+}
