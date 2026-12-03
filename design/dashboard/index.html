@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trips dashboard: mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bar: #2D5A47; --brand: #2D5A47; --brand-deep: #234a3a; --brand-tint: #e3ede8;
+    --bg: #f4f5f4; --card: #ffffff; --line: #e4e6e4; --line-strong: #cfd3d0;
+    --ink: #1b1d1c; --ink-2: #4a4f4c; --ink-3: #7b817d;
+    --strip: #dfe8e3; --strip-fill: #2D5A47; --strip-ink: #1b3a2e;
+    --sent: #e4ebf5; --sent-ink: #2a4a7a; --appr: #f3ecdc; --appr-ink: #7a5a1c;
+    --conf: #e3ede8; --conf-ink: #234a3a; --draft: #eceeed; --draft-ink: #4a4f4c;
+    --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -16px rgb(0 0 0 / .18);
+    --shadow-hover: 0 2px 4px rgb(0 0 0 / .05), 0 18px 36px -18px rgb(0 0 0 / .28);
+  }
+  body[data-theme="dark"] {
+    --bar: #15291f; --bg: #161716; --card: #1f2120; --line: #2c2f2d; --line-strong: #3a3e3b;
+    --ink: #eef0ee; --ink-2: #b9bfbb; --ink-3: #868d89;
+    --brand-tint: #22352d; --strip: #253029; --strip-fill: #3d7a60; --strip-ink: #dfeee6;
+    --sent: #1f2b3d; --sent-ink: #a9c2e8; --appr: #33291a; --appr-ink: #e2c48a;
+    --conf: #20342b; --conf-ink: #a6d6bd; --draft: #2a2d2b; --draft-ink: #b9bfbb;
+    --shadow: 0 1px 2px rgb(0 0 0 / .3); --shadow-hover: 0 18px 36px -18px rgb(0 0 0 / .7);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14px; transition: background .2s, color .2s; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-feature-settings: "tnum"; }
+  .note { background: #fff8e1; color: #6b5310; border-bottom: 1px solid #efe2b5; font-size: 12.5px; padding: 8px 24px; text-align: center; }
+  body[data-theme="dark"] .note { background: #2b2614; color: #e8d49a; border-color: #3d361d; }
+
+  header.top { display: flex; align-items: center; gap: 16px; padding: 18px 32px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .wordmark { font-weight: 700; letter-spacing: -.01em; font-size: 17px; color: var(--brand); }
+  body[data-theme="dark"] .wordmark { color: #8cc5a9; }
+  .wordmark small { font-weight: 500; font-size: 10px; letter-spacing: .18em; margin-left: 4px; color: var(--ink-3); }
+  .search { flex: 1; max-width: 420px; margin-left: 24px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 9px; color: var(--ink-3); background: var(--bg); font-size: 13px; }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 500; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  .btn-primary { background: var(--brand); color: #fff; border: 0; height: 36px; padding: 0 14px; border-radius: 9px; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-primary:hover { background: var(--brand-deep); }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 22px 32px 60px; }
+  .sec-head { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 14px; }
+  .up-head { align-items: center; margin-top: 0; }
+  .up-head .search { margin-left: 14px; flex: 0 1 320px; height: 36px; background: var(--card); border-color: var(--line); }
+  .up-head .tb-new { margin-left: auto; }
+  .menu { align-items: center; }
+  .menu::before { content: ""; width: 1.5px; height: 22px; background: rgb(248 245 235 / .45); border-radius: 1px; margin-right: 12px; }
+  .appbar-in { gap: 16px; }
+  .crumb { display: none; }
+  .sec-head h2 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  .sec-head span { color: var(--ink-3); font-size: 13px; }
+  .past-head { margin-top: 40px; }
+
+  /* ---------- Cards ---------- */
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 1050px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } header.top { flex-wrap: wrap; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; cursor: pointer; transition: transform .18s, box-shadow .18s, filter .2s, opacity .2s; }
+  .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  .c-head { background: var(--brand); color: #fff; padding: 14px 16px 12px; display: flex; gap: 10px; align-items: flex-start; }
+  body[data-theme="dark"] .c-head { background: #1d3d30; }
+  .c-head h3 { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; flex: 1; }
+  .key { font-size: 11.5px; background: rgb(255 255 255 / .16); border: 1px solid rgb(255 255 255 / .22); padding: 3px 7px; border-radius: 6px; white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
+  .key:hover { background: rgb(255 255 255 / .26); }
+  .strip { position: relative; height: 22px; background: var(--strip); }
+  .strip i { position: absolute; inset: 0 auto 0 0; background: var(--strip-fill); opacity: .9; }
+  .strip b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10.5px; letter-spacing: .09em; font-weight: 600; color: var(--strip-ink); }
+  .strip.ongoing b { color: #fff; mix-blend-mode: normal; }
+  .c-body { padding: 14px 16px 4px; display: grid; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+  .row svg { flex: none; color: var(--ink-3); }
+  .dates { justify-content: space-between; }
+  .dates .d { color: var(--ink); font-weight: 500; }
+  .client { font-weight: 600; color: var(--ink); font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chip { font-size: 11.5px; font-weight: 500; padding: 3px 8px; border-radius: 99px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .s-draft { background: var(--draft); color: var(--draft-ink); } .s-sent { background: var(--sent); color: var(--sent-ink); }
+  .s-appr { background: var(--appr); color: var(--appr-ink); } .s-conf { background: var(--conf); color: var(--conf-ink); }
+  .label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .route { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .route li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+  .route li .dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--brand); justify-self: center; background: var(--card); }
+  body[data-theme="dark"] .route li .dot { border-color: #6fb390; }
+  .route li .n { color: var(--ink-3); font-size: 12px; }
+  .route li .t { color: var(--ink); display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .w { color: var(--ink-2); font-size: 12px; white-space: nowrap; font-feature-settings: "tnum"; cursor: help; }
+  .w.avg { color: var(--ink-3); }
+  .wx { font-size: 11.5px; color: var(--ink-3); margin-left: 2px; white-space: nowrap; }
+  .unplanned { border: 1px dashed var(--line-strong); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--ink-2); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .unplanned a { color: var(--brand); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  body[data-theme="dark"] .unplanned a { color: #8cc5a9; }
+  .people { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .avs { display: flex; }
+  .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; color: #fff; background: var(--brand); border: 2px solid var(--card); margin-left: -6px; }
+  .av:first-child { margin-left: 0; }
+  .av.g { background: #8a8f8c; }
+  .guests { font-size: 12.5px; color: var(--ink-3); text-align: right; }
+  .c-foot { margin-top: 12px; border-top: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: var(--ink-3); }
+  .c-foot .grow { flex: 1; }
+  .visits { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+  .pips { display: inline-flex; gap: 3px; }
+  .pips i { width: 7px; height: 7px; border-radius: 2px; background: var(--line-strong); }
+  .pips i.ok { background: #3d8a62; } .pips i.no { background: #c0574c; }
+  .open { color: var(--brand); font-weight: 600; }
+  body[data-theme="dark"] .open { color: #8cc5a9; }
+  .card.past { filter: grayscale(1); opacity: .72; }
+  .card.past:hover { filter: none; opacity: 1; }
+
+  .lane { position: relative; }
+  .addbar { position: absolute; right: calc(100% + 20px); top: 0; width: 52px; height: var(--card-h, 380px); border: 1.5px dashed var(--line-strong); border-radius: 14px; background: var(--card); color: var(--ink-3); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); transition: transform .18s, border-color .18s, color .18s, background .18s; }
+  .addbar:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-tint); transform: translateY(-2px); }
+  /* Not enough margin outside the content box: the bar steps inside, beside the cards (as the old app did on small screens). */
+  @media (max-width: 1360px) { .lane { display: flex; gap: 16px; align-items: flex-start; } .addbar { position: static; flex: none; width: 40px; } .lane .grid { flex: 1; min-width: 0; } }
+
+  /* ---------- Table ---------- */
+  .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink-3); padding: 11px 14px; border-bottom: 1px solid var(--line); background: var(--bg); white-space: nowrap; cursor: pointer; user-select: none; }
+  th.sorted::after { content: " ↓"; color: var(--ink-2); }
+  td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; color: var(--ink-2); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { cursor: pointer; transition: background .12s; }
+  tbody tr:hover td { background: var(--brand-tint); }
+  .t-key { white-space: nowrap; font-size: 12px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); padding: 3px 7px; border-radius: 6px; }
+  .t-title { color: var(--ink); font-weight: 600; }
+  td.mono { white-space: nowrap; }
+  .t-sub { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+  .mini { display: flex; align-items: center; gap: 8px; min-width: 130px; }
+  .mini .bar { flex: 1; height: 5px; border-radius: 99px; background: var(--strip); overflow: hidden; }
+  .mini .bar i { display: block; height: 100%; background: var(--strip-fill); }
+  .mini span { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .stop { white-space: nowrap; }
+  .t-route { max-width: 300px; line-height: 1.6; }
+  @media (min-width: 701px) { tbody td:nth-child(2) { min-width: 220px; } }
+  tr.past td { color: var(--ink-3); }
+  tr.past .t-title { color: var(--ink-2); font-weight: 500; }
+  .group td { background: var(--bg) !important; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); padding: 8px 14px; cursor: default; }
+  [hidden] { display: none !important; }
+  .remember { font-size: 11.5px; color: var(--ink-3); margin-left: 4px; }
+  /* ---------- App bar (every staff screen) ---------- */
+  .appbar { background: var(--bar); color: #f8f5eb; position: sticky; top: 0; z-index: 20; }
+  .appbar-in { max-width: 1240px; margin: 0 auto; padding: 0 32px; height: 60px; display: flex; align-items: center; gap: 28px; position: relative; }
+  .logo { display: flex; align-items: center; cursor: pointer; } .logo img { height: 30px; display: block; }
+  .menu { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; }
+  /* No pills or filled backgrounds on any button: the chosen one is full colour, bolder, with a 2px line under it. */
+  .menu a { display: inline-flex; align-items: center; height: 60px; padding: 0 10px; color: rgb(248 245 235 / .66); font-size: 13.5px; font-weight: 500; cursor: pointer; }
+  .menu a:hover { color: #fff; }
+  .menu a.on { color: #fff; font-weight: 600; box-shadow: inset 0 -2px 0 #f8f5eb; }
+  .me { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; background: transparent; border: 0; color: rgb(248 245 235 / .85); font: inherit; font-size: 13px; font-weight: 500; padding: 4px 0; cursor: pointer; }
+  .me:hover, .me[aria-expanded="true"] { color: #fff; }
+  .appbar .av, .panel .av { margin: 0; border: 0; background: #f8f5eb; color: #2D5A47; width: 30px; height: 30px; font-size: 11px; }
+  .burger { display: none; }
+  .panel { position: absolute; right: 24px; top: 58px; width: 270px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 22px 44px -18px rgb(0 0 0 / .4); padding: 6px; }
+  .p-menu { display: none; }
+  .p-who { display: flex; gap: 11px; align-items: center; padding: 10px; }
+  .panel .p-who .av { background: var(--brand); color: #fff; width: 36px; height: 36px; font-size: 12px; }
+  .p-who b { display: block; font-size: 14px; font-weight: 600; } .p-who span { font-size: 12px; color: var(--ink-3); }
+  .p-sec { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; }
+  .p-label { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+  .themes { display: flex; gap: 18px; }
+  .themes button { height: 30px; padding: 0 1px; border: 0; background: transparent; color: var(--ink-3); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .themes button:hover { color: var(--ink); }
+  .themes button.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--brand); }
+  body[data-theme="dark"] .themes button.on { box-shadow: inset 0 -2px 0 #8cc5a9; }
+  .p-links { padding: 6px 0 0; gap: 0; }
+  .p-link { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+  .p-link svg { color: var(--ink-3); }
+  .p-link:hover { color: var(--ink); }
+  .p-link.on { color: var(--ink); font-weight: 600; } .p-link.on svg { color: var(--brand); }
+  /* ---------- Toolbar ---------- */
+  .toolbar { display: flex; align-items: center; gap: 12px; margin: 0 0 24px; }
+  .toolbar h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
+  .toolbar .search { margin-left: auto; flex: 0 1 340px; background: var(--card); border-color: var(--line); }
+  .viewtog { display: inline-flex; gap: 4px; margin-left: 4px; }
+  .viewtog button { width: 30px; height: 34px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink-3); opacity: .7; cursor: pointer; }
+  .viewtog button:hover { color: var(--ink); opacity: 1; }
+  .viewtog button.on { color: var(--brand); opacity: 1; box-shadow: inset 0 -2px 0 var(--brand); }
+  body[data-theme="dark"] .viewtog button.on { color: #8cc5a9; box-shadow: inset 0 -2px 0 #8cc5a9; }
+  .tb-new { display: none; }
+  body.view-table .tb-new { display: inline-flex; }
+  .fab { display: none; }
+
+  /* ---------- Phone ---------- */
+  @media (max-width: 600px) {
+    .note { padding: 7px 14px; font-size: 11.5px; }
+    .appbar-in { padding: 0 6px 0 16px; height: 56px; gap: 8px; }
+    .logo img { height: 26px; }
+    .menu, .me { display: none; }
+    .burger { display: grid; place-items: center; margin-left: auto; width: 44px; height: 44px; background: transparent; border: 0; color: #f8f5eb; cursor: pointer; }
+    .panel { left: 0; right: 0; top: 56px; width: auto; border-radius: 0 0 16px 16px; border-width: 0 0 1px; padding: 8px; max-height: calc(100vh - 56px); overflow: auto; }
+    .crumb { display: flex; align-items: center; gap: 12px; color: #f8f5eb; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+    .crumb::before { content: ""; width: 1.5px; height: 22px; background: rgb(248 245 235 / .45); border-radius: 1px; }
+    .p-menu { display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 2px 10px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+    .p-menu .p-link { padding: 10px 1px; font-size: 15px; }
+    .p-menu .p-link.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--brand); }
+    body[data-theme="dark"] .p-menu .p-link.on { box-shadow: inset 0 -2px 0 #8cc5a9; }
+    main { padding: 12px 0 100px; }
+    .toolbar { padding: 0 16px; margin-bottom: 14px; }
+    .toolbar h1 { display: none; }
+    .toolbar .search { flex: 1 1 100%; margin-left: 0; max-width: none; height: 40px; }
+    body.view-table .tb-new { display: none; }
+    .sec-head { padding: 0 16px; }
+    .up-head { flex-wrap: wrap; row-gap: 12px; }
+    .up-head .search { order: -1; flex: 1 1 100%; margin: 0; height: 40px; }
+    .past-head { margin-top: 30px; }
+    .lane { display: block; }
+    .addbar { display: none; }
+    .grid { gap: 10px; }
+    .card { border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; }
+    .card:hover { transform: none; box-shadow: none; }
+    .table-wrap { border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; }
+    .route li .t { flex-wrap: wrap; column-gap: 8px; }
+    .c-head { padding: 13px 16px 11px; }
+    .c-body { padding: 12px 16px 2px; }
+    .c-foot { padding: 11px 16px; gap: 10px; }
+    .fab { display: grid; place-items: center; position: fixed; right: 18px; bottom: 22px; width: 58px; height: 58px; border-radius: 18px; background: var(--brand); color: #fff; border: 0; box-shadow: 0 12px 26px -8px rgb(0 0 0 / .5); z-index: 15; cursor: pointer; }
+  }
+  /* Table on a phone: every row becomes a small block, no column lost. */
+  @media (max-width: 700px) {
+    table, tbody { display: block; }
+    thead { display: none; }
+    tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "key key stage" "trip trip trip" "dates when when" "route route route" "visits team comm"; gap: 7px 12px; padding: 13px 14px; border-bottom: 1px solid var(--line); align-items: center; }
+    tbody tr:last-child { border-bottom: 0; }
+    tbody tr.group { display: block; padding: 0; border-bottom: 1px solid var(--line); }
+    tbody tr.group td { display: block; }
+    td { padding: 0; border: 0; }
+    td:nth-child(1) { grid-area: key; } td:nth-child(2) { grid-area: trip; } td:nth-child(3) { grid-area: dates; }
+    td:nth-child(4) { grid-area: when; justify-self: end; } td:nth-child(5) { grid-area: route; } td:nth-child(6) { grid-area: visits; }
+    td:nth-child(7) { grid-area: team; } td:nth-child(8) { grid-area: stage; justify-self: end; } td:nth-child(9) { grid-area: comm; }
+    tbody tr:not(.group) td:nth-child(9)::before { content: "💬 "; }
+    .t-route { max-width: none; white-space: normal; line-height: 1.6; }
+    .mini { min-width: 0; } .mini .bar { width: 56px; flex: none; }
+    tbody tr:hover td { background: transparent; }
+    tbody tr:not(.group):hover { background: var(--brand-tint); }
+  }
+</style>
+</head>
+<body data-theme="light">
+
+<div class="note">Mockup with <b>sample trips</b>. Your initials (top right) open the user panel with Light / Dark. Search and Cards / Table sit beside "Current &amp; upcoming".</div>
+
+<nav class="appbar">
+  <div class="appbar-in">
+    <a class="logo" title="Trips"><img alt="Wolthers &amp; Associates" src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyBpZD0iTGF5ZXJfMSIgZGF0YS1uYW1lPSJMYXllciAxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1ODIuMTkgMTU1LjkyIj4KICA8ZGVmcz4KICAgIDxzdHlsZT4KICAgICAgLmNscy0xIHsKICAgICAgICBmaWxsOiAjZjhmNWViOwogICAgICB9CiAgICA8L3N0eWxlPgogIDwvZGVmcz4KICA8Zz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTEzOC4wMiwxMDAuNGMuOTkuMDIsMi41Ny4zNCwzLjgyLS40NSwxLjEzLS43MiwyLjIzLTIuNDQsMi4zOC02LjE4LjE3LTQuMDktLjIyLTYuNTEtLjI0LTYuNjYtLjk5LTYuMzEtNC4yNi0xMy4wNy05LjMxLTI3LjI1LTUuMjYtMTQuNzYuOTEtMjYuNCw3Ljc4LTM0LjAzLDEuNjItMS44LjQtNC41My0yLjItNC42MS0yLjYtLjA4LTUuNzEuNzQtOC41MiwyLjIxLTkuMDIsNC43NC0xNy42MywxNy4xLTE3Ljc1LDM2LjU0LDAsLjI0LDAsLjQ5LDAsLjcxLDAsLjI4LDAsLjUtLjAxLjc3LS4xMywyMC45NSw5LjY4LDMzLjc3LDE5LjM2LDM3LjcyLDIuMTEuODYsNC4xNSwxLjIxLDQuNjgsMS4yMloiLz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTE1NC40Miw2Ny4yNGM0LjEsMTEuMzUsMS41NiwyMi42Ny0xLjY4LDMwLjc0LS40NywxLjE3LjQ4LDIuNDMsMS43OCwyLjMzLjA0LDAsNy45OC4xMywxNS4wNi03LjU2LDYuMzMtNi44NywxMC42OS0xNy4wNCwxMC42LTMxLjQ3LDAtLjI2LDAtMS4yNCwwLTEuNDgtLjEzLTIyLjc4LTExLjkxLTM1LjgtMjIuMzgtMzguMjgtMS40MS0uMzMtMi44Ny4zNi0zLjQ2LDEuNjQtNC44MSwxMC42MS01LjcsMjguMDYuMDgsNDQuMDdaIi8+CiAgPC9nPgogIDxnPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMjAuOTIsOTguODFMLS4xMiwyMi43OWwxOC45OC0uMDQsMTIuNjYsNDkuMTgsMTUuMDgtNDkuMjQsMTYuNzktLjA0LDE1LjE1LDQ5LjE3LDEyLjQ1LTQ5LjIzLDE4LjY5LS4wNC0yMC44Niw3Ni4xMS0xOS4xMi4wNC0xNC44NS00OC41OS0xNC42NCw0OC42NS0xOS4yNy4wNFoiLz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTIxMy43LDk4LjM4bC0yMCwuMDQtLjIxLTk0LjM1TDIxMy40OC0uNDdsLjIyLDk4Ljg2WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMjM5LjU2LDM5LjA1bC0xNS42Mi4wMy0uMDQtMTYuNzksMTUuNjItLjAzLS4wNC0xOC4yOSwxOS45OS00LjU3LjA1LDIyLjgxLDIxLjYxLS4wNS4wNCwxNi43OS0yMS42MS4wNS4wOCwzMy43M2MuMDIsNy4xNSwyLjc5LDkuNzgsMTAuNTMsOS43NiwzLjgsMCw2LjcyLS40NSwxMC42Ni0xLjc4bC4wNCwxNi4zNWMtNC4yMywxLjMyLTExLjA5LDIuMzYtMTUuNDcsMi4zNy0xNi45NC4wNC0yNS43MS03LjY4LTI1Ljc1LTIyLjU3bC0uMDgtMzcuODJaIi8+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik0yOTEuMDIsMy44NmwxOS45OS00LjU3LjA2LDI4Ljc5YzUuODMtNC44MywxMi45OC03LjQ3LDIxLjMtNy40OSwxNy42Ny0uMDQsMzAuMSwxMi4zNCwzMC4xNCwzMC4xNmwuMTEsNDcuMy0yMCwuMDQtLjEtNDQuMzhjLS4wMi05LjY0LTYuMTctMTUuOS0xNS44MS0xNS44OC02LjcxLjAxLTEyLjExLDIuNjUtMTUuNiw3LjYzbC4xMiw1Mi43MS0yMCwuMDQtLjIxLTk0LjM1WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNNDE1LjE4LDk5LjM5Yy0yMy4wNy4wNS00MC45Mi0xNy4xNC00MC45Ny0zOS4zMy0uMDUtMjIuMDUsMTctMzkuNDYsMzkuMDQtMzkuNTEsMjEuNjEtLjA1LDM3LjcxLDE3LjQ0LDM3Ljc2LDQwLjh2NS4yNnMtNTYuNjQuMTMtNTYuNjQuMTNjMi44LDkuNDgsMTEuMTMsMTUuODksMjEuNjQsMTUuODcsNi43MS0uMDEsMTIuNy0yLjIyLDE2Ljc4LTYuMTdsMTMuMTcsMTEuOTRjLTkuMzMsNy42MS0xOC42NiwxMC45OS0zMC43OCwxMS4wMlpNMzk0LjIsNTIuNDNsMzcuMjMtLjA4Yy0yLjUtOS4wNS05LjgyLTE1LjMxLTE4LjU3LTE1LjI5LTkuMi4wMi0xNi4xOSw2LjAyLTE4LjY1LDE1LjM3WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNNTIzLjkzLDc1LjM1YzguOTIsNS44MiwxNi42Niw4LjU4LDI0LjY5LDguNTYsOC45MS0uMDIsMTQuNzQtMy4yNCwxNC43My04LjA2LDAtMy45NC0yLjkzLTYuMTMtOS41MS03LjEzbC0xNC42MS0yLjE2Yy0xNS4wNC0yLjMtMjMuMDktOS43My0yMy4xMi0yMi0uMDMtMTQuNzUsMTIuMjEtMjQuMTIsMzEuNjMtMjQuMTYsMTEuMDktLjAyLDIxLjc2LDMuMTYsMzEuMjYsOS40MmwtOS42MSwxMi44N2MtOC4zMy00Ljk1LTE1Ljc4LTcuMjctMjMuNTItNy4yNS03LjMuMDItMTEuOTYsMi45NS0xMS45NSw3LjQ3LDAsNC4wOSwyLjkzLDYuMTMsMTAuMzgsNy4xM2wxNC42LDIuMTZjMTQuOSwyLjE2LDIzLjI0LDkuODgsMjMuMjcsMjEuNy4wMywxNC4zMS0xNC4xMSwyNS4xNC0zMy4yMywyNS4xOS0xMy44Ny4wMy0yNi4yOS0zLjU5LTM0LjkyLTEwLjQzbDkuOS0xMy4zMVoiLz4KICA8L2c+CiAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNNDYwLjY2LDIxLjg5bDE5LjgzLS4wNC4wMiw4LjQ1YzQuNzYtNi41MiwxMS43LTEwLjAxLDIwLjEtMTAuMDMsMy45MS4xNCw2LjIzLjU2LDguMjYsMS43MmwuMDQsMTcuMzdjLTIuOS0xLjMtNi41Mi0yLjAxLTEwLjE0LTItNy42Ny4wMi0xNC40NywzLjk0LTE4LjIxLDExLjMzbC4xMSw0OS4xMi0xOS44My4wNC0uMTctNzUuOTVaIi8+CiAgPGc+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik04OS40MSwxMzMuMDJoNS40NHM5LjI1LDIyLjY1LDkuMjUsMjIuNjVoLTUuMDlzLTIuMzEtNS45NS0yLjMxLTUuOTVsLTkuMzYuMDItMi4zMiw1Ljk3aC00Ljg5czkuMjgtMjIuNjksOS4yOC0yMi42OVpNOTUuMjcsMTQ1Ljk3bC0zLjIzLTguMzUtMy4yNSw4LjM3aDYuNDhaIi8+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik0xMzAuNzMsMTQ4LjY0YzIuNjYsMi4yOSw0Ljk2LDMuMjksNy42OSwzLjI5czQuNjMtMS4xMSw0LjYzLTIuODZjMC0xLjU2LTEuMDQtMi4zMy0zLjczLTIuNzhsLTQuNTEtLjc3Yy0zLjg5LS42NC01LjkzLTIuNzQtNS45NC02LjA0LDAtNC4yNCwzLjQyLTYuODgsOC45My02Ljg5LDMuMywwLDYuODQsMS4xOCw5LjM3LDMuMTVsLTIuNTIsMy41Yy0yLjQzLTEuODQtNC43LTIuNzEtNy4xNy0yLjcxcy00LjE0LDEuMDEtNC4xNCwyLjU3YzAsMS4zOS45MSwyLjEsMy4yNSwyLjQ2bDQuMjguN2M0LjU0LjczLDYuNzgsMi44Nyw2Ljc5LDYuMzcsMCw0LjQ0LTMuNzEsNy4yNy05LjU0LDcuMjgtMy42NiwwLTcuMzMtMS40MS0xMC4wNS0zLjlsMi42OC0zLjM4WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMTc0Ljg2LDE0OC41NWMyLjY2LDIuMjksNC45NiwzLjI5LDcuNjksMy4yOXM0LjYzLTEuMTEsNC42My0yLjg2YzAtMS41Ni0xLjA0LTIuMzMtMy43My0yLjc4bC00LjUxLS43N2MtMy44OS0uNjQtNS45My0yLjc0LTUuOTQtNi4wNCwwLTQuMjQsMy40Mi02Ljg4LDguOTMtNi44OSwzLjMsMCw2Ljg0LDEuMTgsOS4zNywzLjE1bC0yLjUyLDMuNWMtMi40My0xLjg0LTQuNy0yLjcxLTcuMTctMi43MXMtNC4xNCwxLjAxLTQuMTQsMi41N2MwLDEuMzkuOTEsMi4xLDMuMjUsMi40Nmw0LjI4LjdjNC41NC43Myw2Ljc4LDIuODcsNi43OSw2LjM3LDAsNC40NC0zLjcxLDcuMjctOS41NCw3LjI4LTMuNjYsMC03LjMzLTEuNDEtMTAuMDUtMy45bDIuNjgtMy4zOFoiLz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTIyOS4wNiwxNTUuNzVjLTYuNzEuMDEtMTItNS4xMi0xMi4wMS0xMS42N3M1LjI2LTExLjcxLDExLjk2LTExLjcyLDEyLjAzLDUuMTIsMTIuMDUsMTEuNjctNS4yNSwxMS43MS0xMS45OSwxMS43MlpNMjI5LjAxLDEzNi42NmMtNC4wNSwwLTcuMTUsMy4xOS03LjE0LDcuNHMzLjEzLDcuMzgsNy4xOCw3LjM3LDcuMTktMy4yMiw3LjE4LTcuNC0zLjEzLTcuMzgtNy4yMS03LjM3WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMjg1LjA2LDE0OC4zN2wzLjA4LDMuMDRjLTIuMTYsMi41Ni01LjcyLDQuMTktOS4yOSw0LjItNi44NC4wMi0xMi4xLTUuMDYtMTIuMTEtMTEuNjRzNS4yNi0xMS43MSwxMi4wNi0xMS43MmMzLjY2LDAsNy4zMywxLjY0LDkuNDQsNC4yMmwtMy4xNywzLjE1Yy0xLjYyLTItMy44My0zLjA3LTYuMjYtMy4wNi00LjExLDAtNy4yNSwzLjE5LTcuMjQsNy40czMuMTksNy4zMiw3LjQsNy4zMWMyLjQsMCw0LjUtMS4wMSw2LjA4LTIuOVoiLz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTMxNC4xOSwxMzIuNTJoNC43cy4wNSwyMi42Ny4wNSwyMi42N2gtNC43cy0uMDUtMjIuNjctLjA1LTIyLjY3WiIvPgogICAgPHBhdGggY2xhc3M9ImNscy0xIiBkPSJNMzUzLjUsMTMyLjQ0aDUuNDRzOS4yNSwyMi42NSw5LjI1LDIyLjY1aC01LjA5cy0yLjMxLTUuOTUtMi4zMS01Ljk1bC05LjM2LjAyLTIuMzIsNS45N2gtNC44OXM5LjI4LTIyLjY5LDkuMjgtMjIuNjlaTTM1OS4zNiwxNDUuMzhsLTMuMjMtOC4zNS0zLjI1LDguMzdoNi40OFoiLz4KICAgIDxwYXRoIGNsYXNzPSJjbHMtMSIgZD0iTTM4Ny40OSwxMzIuMzZsMTkuOTYtLjA0djQuMTVzLTcuNi4wMi03LjYuMDJsLjA0LDE4LjUzaC00LjdzLS4wNC0xOC41Mi0uMDQtMTguNTJsLTcuNjUuMDJ2LTQuMTVaIi8+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik00MzMuNDEsMTMyLjI2bDE3LjQzLS4wNHY0LjA4cy0xMi43Mi4wMy0xMi43Mi4wM3Y1LjE4czguNC0uMDIsOC40LS4wMnYzLjk1cy04LjM4LjAyLTguMzguMDJ2NS4zOHMxMi44Ny0uMDMsMTIuODctLjAzdjQuMDhzLTE3LjU1LjA0LTE3LjU1LjA0bC0uMDUtMjIuNjhaIi8+CiAgICA8cGF0aCBjbGFzcz0iY2xzLTEiIGQ9Ik00NzguNDIsMTQ3Ljg3YzIuNjYsMi4yOSw0Ljk2LDMuMjksNy42OSwzLjI5czQuNjMtMS4xMSw0LjYzLTIuODZjMC0xLjU2LTEuMDQtMi4zMy0zLjczLTIuNzhsLTQuNTEtLjc3Yy0zLjg5LS42NC01LjkzLTIuNzQtNS45NC02LjA0LDAtNC4yNCwzLjQyLTYuODgsOC45My02Ljg5LDMuMywwLDYuODQsMS4xOCw5LjM3LDMuMTVsLTIuNTIsMy41Yy0yLjQzLTEuODQtNC43LTIuNzEtNy4xNy0yLjcxcy00LjE0LDEuMDEtNC4xNCwyLjU3YzAsMS4zOS45MSwyLjEsMy4yNSwyLjQ2bDQuMjguN2M0LjU0LjczLDYuNzgsMi44Nyw2Ljc5LDYuMzcsMCw0LjQ0LTMuNzEsNy4yNy05LjU0LDcuMjgtMy42NiwwLTcuMzMtMS40MS0xMC4wNS0zLjlsMi42OC0zLjM4WiIvPgogIDwvZz4KPC9zdmc+"></a>
+    <span class="crumb">Trips</span>
+    <ul class="menu"><li><a class="on">Trips</a></li><li><a class="">Fleet</a></li><li><a class="">Companies</a></li><li><a class="">Files</a></li></ul>
+    <button class="me" id="me" aria-expanded="false" aria-controls="panel"><span class="av">DW</span>Daniel<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="panel"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="panel" id="panel" hidden>
+      <div class="p-menu"><a class="p-link on">Trips</a><a class="p-link">Fleet</a><a class="p-link">Companies</a><a class="p-link">Files</a></div>
+      <div class="p-who"><span class="av">DW</span><div><b>Daniel Wolthers</b><span>Wolthers staff</span></div></div>
+      <div class="p-sec"><div class="p-label">Appearance</div>
+        <div class="themes" id="theme">
+          <button data-t="light"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Light</button>
+          <button data-t="dark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>Dark</button>
+          <button data-t="auto" title="Follow this device's setting"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>Auto</button>
+        </div>
+      </div>
+      <div class="p-sec p-links"><a class="p-link"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Profile</a><a class="p-link"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Sign out</a></div>
+    </div>
+  </div>
+</nav>
+
+<main>
+  <!-- ================= CARDS ================= -->
+  <div class="sec-head up-head"><h2>Current &amp; upcoming</h2><span>4 trips</span>
+    <div class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search trips, clients, suppliers…</div>
+    <div class="viewtog" id="view">
+        <button class="on" data-v="cards" title="Cards" aria-label="Cards"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+        <button data-v="table" title="Table" aria-label="Table"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg></button>
+      </div>
+    <button class="btn-primary tb-new"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>New trip</button>
+  </div>
+  <section id="cards">
+    <div class="lane">
+    <button class="addbar" title="New trip" aria-label="New trip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+    <div class="grid">
+
+
+      <!-- Ongoing -->
+      <article class="card">
+        <div class="c-head"><h3>Swiss buyers · Mogiana</h3><span class="key mono">SWC-DEC26 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span></div>
+        <div class="strip ongoing"><i style="width:60%"></i><b>DAY 3 OF 5 · ON THE ROAD</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">1 – 5 Dec 2026</span><span>5 days</span></div>
+          <div class="client">Swiss Coffee Co. <span class="chip s-conf">Confirmed</span></div>
+          <div>
+            <div class="label"><span>Route <span class="wx">· forecast</span></span><span class="mono" style="letter-spacing:0">684 km</span></div>
+            <ul class="route">
+              <li><span class="dot"></span><span class="t">Franca<span class="w" title="Today: high 29°, thunderstorms in the afternoon (80%)">29° ⛈</span></span><span class="n">2 nights</span></li>
+              <li><span class="dot"></span><span class="t">Pedregulho<span class="w" title="Thu 4 Dec: high 28°, showers (50%)">28° 🌦</span></span><span class="n">1 night</span></li>
+              <li><span class="dot"></span><span class="t">São Sebastião do Paraíso<span class="w" title="Fri 5 Dec: high 27°, rain (70%)">27° 🌧</span></span><span class="n">1 night</span></li>
+            </ul>
+          </div>
+          <div class="people"><div class="avs"><span class="av">DW</span><span class="av">RW</span></div><span class="guests">2 guests · Anna, Marc</span></div>
+        </div>
+        <div class="c-foot"><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i></span>5/5 confirmed</span><span class="grow"></span><span>💬 4</span><span class="open">Open →</span></div>
+      </article>
+
+      <!-- Upcoming, sent -->
+      <article class="card">
+        <div class="c-head"><h3>Joh Joh origin trip</h3><span class="key mono">JOH-DEC26 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span></div>
+        <div class="strip"><i style="width:0"></i><b>IN 10 DAYS</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">13 – 18 Dec 2026</span><span>6 days</span></div>
+          <div class="client">Joh Joh <span class="chip s-sent">Sent to client</span></div>
+          <div>
+            <div class="label"><span>Route <span class="wx">· forecast</span></span><span class="mono" style="letter-spacing:0">1,140 km</span></div>
+            <ul class="route">
+              <li><span class="dot"></span><span class="t">Guaxupé<span class="w" title="13–14 Dec: high 27°, partly cloudy (30% rain)">27° ⛅</span></span><span class="n">2 nights</span></li>
+              <li><span class="dot"></span><span class="t">Varginha<span class="w" title="15 Dec: high 26°, showers (50%)">26° 🌦</span></span><span class="n">1 night</span></li>
+              <li><span class="dot"></span><span class="t">Carmo de Minas<span class="w" title="16–17 Dec: high 24°, rain (70%)">24° 🌧</span></span><span class="n">2 nights</span></li>
+            </ul>
+          </div>
+          <div class="people"><div class="avs"><span class="av">DW</span><span class="av">TS</span></div><span class="guests">2 guests · Thomas, Roger</span></div>
+        </div>
+        <div class="c-foot"><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i></i><i></i></span>4/6 confirmed</span><span class="grow"></span><span>💬 3</span><span class="open">Open →</span></div>
+      </article>
+
+      <!-- Draft, not planned -->
+      <article class="card">
+        <div class="c-head"><h3>Nordic Roasters · Sul de Minas</h3><span class="key mono">NRD-JAN27 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span></div>
+        <div class="strip"><i style="width:0"></i><b>IN 6 WEEKS</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">18 – 22 Jan 2027</span><span>5 days</span></div>
+          <div class="client">Nordic Roasters <span class="chip s-draft">Draft</span></div>
+          <div>
+            <div class="label"><span>Route</span></div>
+            <div class="unplanned"><span>Route not planned yet</span><a>Plan route →</a></div>
+          </div>
+          <div class="people"><div class="avs"><span class="av">DW</span></div><span class="guests">3 guests</span></div>
+        </div>
+        <div class="c-foot"><span class="visits"><span class="pips"><i></i><i></i><i></i><i></i><i></i></span>0/5 confirmed</span><span class="grow"></span><span>💬 0</span><span class="open">Open →</span></div>
+      </article>
+
+      <!-- Upcoming, approved -->
+      <article class="card">
+        <div class="c-head"><h3>Blue Harbor · Cerrado Mineiro</h3><span class="key mono">BHC-FEB27 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span></div>
+        <div class="strip"><i style="width:0"></i><b>IN 2 MONTHS</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">8 – 12 Feb 2027</span><span>5 days</span></div>
+          <div class="client">Blue Harbor Coffee <span class="chip s-appr">Approved</span></div>
+          <div>
+            <div class="label"><span>Route <span class="wx">· Feb averages</span></span><span class="mono" style="letter-spacing:0">920 km</span></div>
+            <ul class="route">
+              <li><span class="dot"></span><span class="t">Patrocínio<span class="w avg" title="Too far out for a forecast: typical February high 28°, rainy season">~28° 🌦</span></span><span class="n">2 nights</span></li>
+              <li><span class="dot"></span><span class="t">Monte Carmelo<span class="w avg" title="Too far out for a forecast: typical February high 28°, rainy season">~28° 🌦</span></span><span class="n">1 night</span></li>
+              <li><span class="dot"></span><span class="t">Araguari<span class="w avg" title="Too far out for a forecast: typical February high 29°, rainy season">~29° 🌦</span></span><span class="n">1 night</span></li>
+            </ul>
+          </div>
+          <div class="people"><div class="avs"><span class="av">TS</span><span class="av">SW</span></div><span class="guests">1 guest · Kate</span></div>
+        </div>
+        <div class="c-foot"><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="no"></i><i></i><i></i></span>2/5 · 1 declined</span><span class="grow"></span><span>💬 1</span><span class="open">Open →</span></div>
+      </article>
+    </div>
+    </div>
+
+    <div class="sec-head past-head"><h2>Past</h2><span>2 trips</span></div>
+    <div class="grid">
+      <article class="card past">
+        <div class="c-head"><h3>Joh Joh · Mogiana</h3><span class="key mono">JOH-SEP26</span></div>
+        <div class="strip"><i style="width:100%"></i><b style="color:#fff">COMPLETED</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">14 – 19 Sep 2026</span><span>6 days</span></div>
+          <div class="client">Joh Joh <span class="chip s-conf">Confirmed</span></div>
+          <div><div class="label"><span>Route</span><span class="mono" style="letter-spacing:0">1,020 km</span></div>
+            <ul class="route"><li><span class="dot"></span><span class="t">Franca</span><span class="n">2 nights</span></li><li><span class="dot"></span><span class="t">Guaxupé</span><span class="n">2 nights</span></li><li><span class="dot"></span><span class="t">Poços de Caldas</span><span class="n">1 night</span></li></ul></div>
+          <div class="people"><div class="avs"><span class="av">DW</span><span class="av">TS</span></div><span class="guests">2 guests</span></div>
+        </div>
+        <div class="c-foot"><span class="visits">7 visits</span><span class="grow"></span><span>💬 6</span><span class="open">Open →</span></div>
+      </article>
+      <article class="card past">
+        <div class="c-head"><h3>First Watch Supplier Summit</h3><span class="key mono">FWS-AUG26</span></div>
+        <div class="strip"><i style="width:100%"></i><b style="color:#fff">COMPLETED</b></div>
+        <div class="c-body">
+          <div class="row dates"><span class="d mono">4 – 6 Aug 2026</span><span>3 days</span></div>
+          <div class="client">First Watch <span class="chip s-conf">Confirmed</span></div>
+          <div><div class="label"><span>Route</span><span class="mono" style="letter-spacing:0">310 km</span></div>
+            <ul class="route"><li><span class="dot"></span><span class="t">Santos</span><span class="n">2 nights</span></li></ul></div>
+          <div class="people"><div class="avs"><span class="av">DW</span><span class="av">SW</span><span class="av">RW</span></div><span class="guests">4 guests</span></div>
+        </div>
+        <div class="c-foot"><span class="visits">3 visits</span><span class="grow"></span><span>💬 2</span><span class="open">Open →</span></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= TABLE ================= -->
+  <section id="table" hidden>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Key</th><th>Trip</th><th class="sorted">Dates</th><th>When</th><th>Route</th><th>Visits</th><th>Team</th><th>Stage</th><th>💬</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="t-key mono">SWC-DEC26</span></td>
+            <td><div class="t-title">Swiss buyers · Mogiana</div><div class="t-sub">Swiss Coffee Co. · 2 guests</div></td>
+            <td class="mono">1 – 5 Dec</td>
+            <td><div class="mini"><div class="bar"><i style="width:60%"></i></div><span>Day 3 of 5</span></div></td>
+            <td class="t-route"><span class="stop">Franca <span class="w">29°⛈</span></span> · <span class="stop">Pedregulho <span class="w">28°🌦</span></span> · <span class="stop">S. S. do Paraíso <span class="w">27°🌧</span></span></td>
+            <td><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i></span><span class="mono">5/5</span></span></td>
+            <td><div class="avs"><span class="av">DW</span><span class="av">RW</span></div></td>
+            <td><span class="chip s-conf">Confirmed</span></td>
+            <td class="mono">4</td>
+          </tr>
+          <tr>
+            <td><span class="t-key mono">JOH-DEC26</span></td>
+            <td><div class="t-title">Joh Joh origin trip</div><div class="t-sub">Joh Joh · 2 guests</div></td>
+            <td class="mono">13 – 18 Dec</td>
+            <td><div class="mini"><div class="bar"><i style="width:0"></i></div><span>In 10 days</span></div></td>
+            <td class="t-route"><span class="stop">Guaxupé <span class="w">27°⛅</span></span> · <span class="stop">Varginha <span class="w">26°🌦</span></span> · <span class="stop">Carmo de Minas <span class="w">24°🌧</span></span></td>
+            <td><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="ok"></i><i class="ok"></i><i></i><i></i></span><span class="mono">4/6</span></span></td>
+            <td><div class="avs"><span class="av">DW</span><span class="av">TS</span></div></td>
+            <td><span class="chip s-sent">Sent to client</span></td>
+            <td class="mono">3</td>
+          </tr>
+          <tr>
+            <td><span class="t-key mono">NRD-JAN27</span></td>
+            <td><div class="t-title">Nordic Roasters · Sul de Minas</div><div class="t-sub">Nordic Roasters · 3 guests</div></td>
+            <td class="mono">18 – 22 Jan</td>
+            <td><div class="mini"><div class="bar"><i style="width:0"></i></div><span>In 6 weeks</span></div></td>
+            <td class="t-route" style="color:var(--ink-3);font-style:italic">Route not planned yet</td>
+            <td><span class="visits"><span class="pips"><i></i><i></i><i></i><i></i><i></i></span><span class="mono">0/5</span></span></td>
+            <td><div class="avs"><span class="av">DW</span></div></td>
+            <td><span class="chip s-draft">Draft</span></td>
+            <td class="mono">0</td>
+          </tr>
+          <tr>
+            <td><span class="t-key mono">BHC-FEB27</span></td>
+            <td><div class="t-title">Blue Harbor · Cerrado Mineiro</div><div class="t-sub">Blue Harbor Coffee · 1 guest</div></td>
+            <td class="mono">8 – 12 Feb</td>
+            <td><div class="mini"><div class="bar"><i style="width:0"></i></div><span>In 2 months</span></div></td>
+            <td class="t-route"><span class="stop">Patrocínio <span class="w avg">~28°🌦</span></span> · <span class="stop">Monte Carmelo <span class="w avg">~28°🌦</span></span> · <span class="stop">Araguari <span class="w avg">~29°🌦</span></span></td>
+            <td><span class="visits"><span class="pips"><i class="ok"></i><i class="ok"></i><i class="no"></i><i></i><i></i></span><span class="mono">2/5</span></span></td>
+            <td><div class="avs"><span class="av">TS</span><span class="av">SW</span></div></td>
+            <td><span class="chip s-appr">Approved</span></td>
+            <td class="mono">1</td>
+          </tr>
+          <tr class="group"><td colspan="9">Past · 2</td></tr>
+          <tr class="past">
+            <td><span class="t-key mono">JOH-SEP26</span></td>
+            <td><div class="t-title">Joh Joh · Mogiana</div><div class="t-sub">Joh Joh · 2 guests</div></td>
+            <td class="mono">14 – 19 Sep</td>
+            <td><span style="font-size:12px">Completed</span></td>
+            <td class="t-route">Franca · Guaxupé · Poços de Caldas</td>
+            <td class="mono">7 visits</td>
+            <td><div class="avs"><span class="av">DW</span><span class="av">TS</span></div></td>
+            <td><span class="chip s-conf">Confirmed</span></td>
+            <td class="mono">6</td>
+          </tr>
+          <tr class="past">
+            <td><span class="t-key mono">FWS-AUG26</span></td>
+            <td><div class="t-title">First Watch Supplier Summit</div><div class="t-sub">First Watch · 4 guests</div></td>
+            <td class="mono">4 – 6 Aug</td>
+            <td><span style="font-size:12px">Completed</span></td>
+            <td class="t-route">Santos</td>
+            <td class="mono">3 visits</td>
+            <td><div class="avs"><span class="av">DW</span><span class="av">SW</span><span class="av">RW</span></div></td>
+            <td><span class="chip s-conf">Confirmed</span></td>
+            <td class="mono">2</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<button class="fab" aria-label="New trip"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
+
+<script>
+{
+  const views = { cards: document.getElementById('cards'), table: document.getElementById('table') };
+  const fitBar = () => { const c = document.querySelector('#cards .grid .card'); if (c && c.offsetHeight) document.documentElement.style.setProperty('--card-h', c.offsetHeight + 'px'); };
+  const ro = new ResizeObserver(fitBar); ro.observe(document.querySelector('#cards .grid'));
+  const setView = v => {
+    document.querySelectorAll('#view button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+    Object.entries(views).forEach(([k, el]) => el.hidden = k !== v);
+    document.body.classList.toggle('view-table', v === 'table');
+    fitBar();
+  };
+  document.querySelectorAll('#view button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  const setTheme = t => {
+    document.querySelectorAll('#theme button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+    document.body.dataset.theme = t === 'auto' ? (mq.matches ? 'dark' : 'light') : t;
+  };
+  document.querySelectorAll('#theme button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.t)));
+  const panel = document.getElementById('panel');
+  const openers = [document.getElementById('me'), document.getElementById('burger')];
+  const openPanel = open => { panel.hidden = !open; openers.forEach(o => o.setAttribute('aria-expanded', String(open))); };
+  openers.forEach(o => o.addEventListener('click', e => { e.stopPropagation(); openPanel(panel.hidden); }));
+  document.addEventListener('click', e => { if (!panel.hidden && !panel.contains(e.target)) openPanel(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') openPanel(false); });
+  // Start states for the phone preview: #phone-table, #phone-cards-dark, #phone-menu ...
+  const start = location.hash.slice(1);
+  setTheme(start.includes('dark') ? 'dark' : start ? 'light' : 'auto');
+  if (start.includes('table')) setView('table');
+  if (start.includes('menu')) openPanel(true);
+}
+</script>
+</body>
+</html>

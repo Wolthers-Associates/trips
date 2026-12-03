@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trips main page on a phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* VOICE: a quiet review board. IDEA: phones laid on a desk for review. PICTURE: the phones themselves.
+     COLOUR and TYPE: neutral ground, near-black bezels, Inter. LAYOUT: one row of phones, wrapping. */
+  :root { color-scheme: light dark; --bg: light-dark(#e9ebea, #121312); --ink: light-dark(#1b1d1c, #eef0ee); --ink-3: light-dark(#6c726e, #8d948f); --brand: light-dark(#2D5A47, #8cc5a9); }
+  :root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; overflow-x: clip; }
+  header { max-width: 1320px; margin: 0 auto; padding: 28px max(4vw, 16px) 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+  h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.15; }
+  header p { margin: 0; color: var(--ink-3); font-size: 14px; flex: 1 1 320px; }
+  header a { color: var(--brand); font-weight: 600; text-decoration: none; font-size: 14px; white-space: nowrap; }
+  .row { max-width: none; margin: 0 auto; padding: 18px max(4vw, 16px) 48px; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; }
+  figure { margin: 0; display: grid; gap: 10px; justify-items: center; }
+  figcaption { font-size: 13px; font-weight: 500; color: var(--ink-3); }
+  .phone { width: 402px; padding: 48px 11px 11px; border-radius: 54px; background: #111312; box-shadow: 0 0 0 1.5px #3a3d3b inset, 0 30px 60px -30px rgb(0 0 0 / .5); position: relative; }
+  .phone::before { content: ""; position: absolute; top: 14px; left: 50%; translate: -50% 0; width: 104px; height: 30px; border-radius: 20px; background: #000; z-index: 2; }
+  .phone iframe { display: block; width: 380px; height: 790px; border: 0; border-radius: 6px 6px 44px 44px; background: #fff; }
+  /* On an actual phone the frames would not fit: show the page itself, full width. */
+  @media (max-width: 600px) {
+    .phone { width: 100%; padding: 0; border-radius: 16px; background: none; box-shadow: none; }
+    .phone::before { display: none; }
+    .phone iframe { width: 100%; height: 78vh; border-radius: 16px; border: 1px solid #ccd0cd; }
+    .row { gap: 22px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Trips main page on a phone</h1>
+  <p>The same page at iPhone width (380px). Each phone scrolls and the switches work. Sample trips.</p>
+  <a href="dashboard.html">Desktop version →</a>
+</header>
+<div class="row">
+  <figure><div class="phone"><iframe src="dashboard.html#phone-cards" title="Cards, light"></iframe></div><figcaption>Cards · Light</figcaption></figure>
+  <figure><div class="phone"><iframe src="dashboard.html#phone-table" title="Table, light"></iframe></div><figcaption>Table · Light</figcaption></figure>
+  <figure><div class="phone"><iframe src="dashboard.html#phone-menu" title="Menu open, light"></iframe></div><figcaption>Menu open · Light</figcaption></figure>
+  <figure><div class="phone"><iframe src="dashboard.html#phone-cards-dark" title="Cards, dark"></iframe></div><figcaption>Cards · Dark</figcaption></figure>
+</div>
+</body>
+</html>
