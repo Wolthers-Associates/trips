@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
 import type { TravellerRow } from "./client-access";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/email/sign-in-code", () => ({ sendSignInCodeEmail: vi.fn() }));
 
-import { sendSignInCodeIfOnATrip, type CodeDeps } from "./sign-in-code";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { loginMayHaveCode, sendSignInCodeIfOnATrip, type CodeDeps } from "./sign-in-code";
 
 const row = (email: string): TravellerRow => ({
   trip_id: "t1",
@@ -22,11 +24,31 @@ function deps(rows: TravellerRow[]) {
     ensureUser: vi.fn(async () => void calls.push("ensureUser")),
     mintCode: vi.fn(async () => {
       calls.push("mintCode");
-      return "123456";
+      return { code: "123456", userId: "u1" };
+    }),
+    loginMayHaveCode: vi.fn(async () => {
+      calls.push("loginMayHaveCode");
+      return true;
     }),
     send: vi.fn(async () => void calls.push("send")),
   };
   return { d, calls };
+}
+
+/** The admin client as the login check sees it: one auth user (or a lookup error) and the QC `profiles` table. */
+function adminWith(opts: {
+  user?: { id: string; email_confirmed_at: string | null };
+  userError?: string;
+  profiles?: { id: string }[];
+  profilesError?: string;
+}) {
+  const fake = fakeAdmin({ profiles: opts.profiles ?? [] }, {}, opts.profilesError ? { "profiles:select": opts.profilesError } : {});
+  const getUserById = vi.fn(async () =>
+    opts.userError ? { data: { user: null }, error: { message: opts.userError } } : { data: { user: opts.user ?? null }, error: null },
+  );
+  const client = { ...fake.client, auth: { admin: { getUserById } } };
+  vi.mocked(createAdminClient).mockReturnValue(client as unknown as ReturnType<typeof createAdminClient>);
+  return { getUserById, calls: fake.calls };
 }
 
 describe("sendSignInCodeIfOnATrip", () => {
@@ -57,9 +79,74 @@ describe("sendSignInCodeIfOnATrip", () => {
     expect(d.send).not.toHaveBeenCalled();
   });
 
-  it("creates the login before minting the code", async () => {
+  it("creates the login before minting the code, and checks the login before sending", async () => {
     const { d, calls } = deps([row("roger@johjoh.com")]);
     await sendSignInCodeIfOnATrip("roger@johjoh.com", d);
-    expect(calls).toEqual(["ensureUser", "mintCode", "send"]);
+    expect(calls).toEqual(["ensureUser", "mintCode", "loginMayHaveCode", "send"]);
+    expect(d.loginMayHaveCode).toHaveBeenCalledWith("u1");
+  });
+});
+
+// sys's refuseUnconfirmedLogin, mirrored: someone could sign up a traveller's address with their own
+// password and leave it unconfirmed; a trips code would confirm it and hand them the account.
+describe("sendSignInCodeIfOnATrip, the login check", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function withRealCheck(rows: TravellerRow[]) {
+    const { d } = deps(rows);
+    d.loginMayHaveCode = loginMayHaveCode;
+    return d;
+  }
+
+  it("an existing unconfirmed login gets no code", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    adminWith({ user: { id: "u1", email_confirmed_at: null } });
+    const d = withRealCheck([row("thomas@johjoh.com")]);
+    expect(await sendSignInCodeIfOnATrip("thomas@johjoh.com", d)).toBe(false);
+    expect(d.send).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+    const logged = warn.mock.calls.flat().join(" ");
+    expect(logged).toContain("u1");
+    expect(logged).not.toContain("thomas@johjoh.com");
+  });
+
+  it("an unconfirmed login with a QC profile still gets a code", async () => {
+    adminWith({ user: { id: "u1", email_confirmed_at: null }, profiles: [{ id: "u1" }] });
+    const d = withRealCheck([row("thomas@johjoh.com")]);
+    expect(await sendSignInCodeIfOnATrip("thomas@johjoh.com", d)).toBe(true);
+    expect(d.send).toHaveBeenCalledWith("thomas@johjoh.com", "123456");
+  });
+
+  it("a confirmed login gets a code without looking for a QC profile", async () => {
+    const { calls } = adminWith({ user: { id: "u1", email_confirmed_at: "2026-11-01T10:00:00Z" } });
+    const d = withRealCheck([row("thomas@johjoh.com")]);
+    expect(await sendSignInCodeIfOnATrip("thomas@johjoh.com", d)).toBe(true);
+    expect(d.send).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a failed check sends nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const admin of [
+      { userError: "auth down" },
+      { user: { id: "u1", email_confirmed_at: null }, profilesError: "db down" },
+    ]) {
+      adminWith(admin);
+      const d = withRealCheck([row("thomas@johjoh.com")]);
+      expect(await sendSignInCodeIfOnATrip("thomas@johjoh.com", d)).toBe(false);
+      expect(d.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a check that throws sends nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createAdminClient).mockImplementation(() => {
+      throw new Error("no service key");
+    });
+    const d = withRealCheck([row("thomas@johjoh.com")]);
+    expect(await sendSignInCodeIfOnATrip("thomas@johjoh.com", d)).toBe(false);
+    expect(d.send).not.toHaveBeenCalled();
   });
 });
