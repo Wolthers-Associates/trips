@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { item, johJohTrip } from "@/test/trip-fixture";
@@ -18,9 +20,20 @@ describe("ItineraryPage", () => {
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
   });
 
-  it("keeps its current look whatever the theme until it is converted", () => {
+  it("follows the theme", () => {
     const { container } = render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
-    expect(container.firstElementChild).toHaveAttribute("data-pinned");
+    expect(container.firstElementChild).not.toHaveAttribute("data-pinned");
+  });
+
+  it("takes every colour from the theme tokens, in the page, the comments and the map", () => {
+    const hex = /#[0-9a-fA-F]{3,8}\b/;
+    const palette =
+      /\b(?:bg|text|border|ring|divide|placeholder|fill|stroke|from|to|via|outline|shadow|accent|caret|decoration)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black)\b/;
+    for (const f of ["ItineraryPage.tsx", "CommentsSection.tsx", "RouteMap.tsx"]) {
+      const src = readFileSync(path.join(__dirname, f), "utf8");
+      expect(src.match(hex), `${f} has a hex colour`).toBeNull();
+      expect(src.match(palette), `${f} has a palette colour class`).toBeNull();
+    }
   });
 
   it("shows notes to staff only", () => {
@@ -50,11 +63,11 @@ describe("ItineraryPage", () => {
         johJohTrip({ startDate: "2026-10-27", endDate: "2026-10-27", startPlace, items: [day] });
 
       const { unmount } = render(<ItineraryPage trip={at({ label: "Amsterdam", lat: 52.37, lng: 4.9 })} isStaff={false} />);
-      expect(screen.getByText("Day 1").closest(".bg-amber-600")).not.toBeNull();
+      expect(screen.getByText("Day 1").closest(".bg-it-today")).not.toBeNull();
       unmount();
 
       render(<ItineraryPage trip={at({ label: "Santos", lat: -23.96, lng: -46.33 })} isStaff={false} />);
-      expect(screen.getByText("Day 1").closest(".bg-amber-600")).toBeNull();
+      expect(screen.getByText("Day 1").closest(".bg-it-today")).toBeNull();
     } finally {
       vi.useRealTimers();
     }

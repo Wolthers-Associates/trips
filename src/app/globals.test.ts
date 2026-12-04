@@ -53,6 +53,20 @@ describe("globals.css colour tokens", () => {
   });
 });
 
+describe("trip page colour tokens", () => {
+  it("declares every --t-it-* token in Light, Dark and Auto-dark, and maps it in @theme inline", () => {
+    const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+    const it = (body: string) => names(body).filter((n) => n.startsWith("--t-it-"));
+    const light = it(block(css, ":root {"));
+    expect(light.length).toBeGreaterThan(30);
+    expect(light).toContain("--t-it-page");
+    expect(it(block(css, ":root.dark"))).toEqual(light);
+    expect(it(block(media, ":root:not(.light)"))).toEqual(light);
+    const theme = block(css, "@theme inline");
+    for (const n of light) expect(theme).toContain(`--color-${n.slice(4)}: var(${n});`);
+  });
+});
+
 describe("calendar source colours", () => {
   const dir = path.join(__dirname, "..", "components", "calendar");
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));

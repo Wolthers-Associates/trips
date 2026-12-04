@@ -9,12 +9,14 @@ function Routes({ polylines }: { polylines: string[] }) {
   const geometry = useMapsLibrary("geometry");
   useEffect(() => {
     if (!map || !geometry) return;
+    // The route takes the page's colour for the current theme (--t-it-route in globals.css).
+    const colour = getComputedStyle(document.documentElement).getPropertyValue("--t-it-route").trim() || undefined;
     const lines = polylines.map(
       (encoded) =>
         new google.maps.Polyline({
           map,
           path: geometry.encoding.decodePath(encoded),
-          strokeColor: "#10b981",
+          strokeColor: colour,
           strokeWeight: 4,
           strokeOpacity: 0.9,
         }),

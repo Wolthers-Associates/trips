@@ -13,7 +13,7 @@ function Stars({ value, onChange, size = "text-xl" }: { value: number; onChange?
           type="button"
           disabled={!onChange}
           onClick={() => onChange?.(n)}
-          className={`${size} leading-none ${n <= Math.round(value) ? "text-amber-400" : "text-gray-600"} disabled:cursor-default`}
+          className={`${size} leading-none ${n <= Math.round(value) ? "text-it-gold" : "text-it-star-off"} disabled:cursor-default`}
           aria-label={onChange ? `${n} stars` : undefined}
         >
           ★
@@ -45,30 +45,30 @@ export default function CommentsSection({ tripKey, comments, staffName }: { trip
   }
 
   return (
-    <section className="mx-4 rounded-lg border border-[#2a2a2a] bg-[#1a1a1a] p-4 md:mx-0 md:p-6">
+    <section className="mx-4 rounded-lg border border-it-line bg-it-card p-4 md:mx-0 md:p-6">
       <div className="mb-6 flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-white">Comments &amp; Reviews</h2>
+        <h2 className="text-xl font-semibold text-it-ink">Comments &amp; Reviews</h2>
         {rated.length > 0 && (
           <div className="flex items-center gap-2">
             <Stars value={average} size="text-lg" />
-            <span className="text-sm text-gray-400">({average.toFixed(1)})</span>
+            <span className="text-sm text-it-dim">({average.toFixed(1)})</span>
           </div>
         )}
       </div>
 
-      <form onSubmit={submit} className="space-y-4 rounded-lg border border-emerald-900/50 bg-[#0f1f19] p-4">
-        <h3 className="text-lg font-semibold text-amber-400">Leave a Review</h3>
+      <form onSubmit={submit} className="space-y-4 rounded-lg border border-it-review-line bg-it-review p-4">
+        <h3 className="text-lg font-semibold text-it-gold">Leave a Review</h3>
         {!staffName && (
-          <label className="block text-sm text-gray-300">
+          <label className="block text-sm text-it-ink-2">
             Your name *
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-white" />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 w-full rounded-lg border border-it-line bg-it-field px-3 py-2 text-it-ink" />
           </label>
         )}
-        <div className="text-sm text-gray-300">
+        <div className="text-sm text-it-ink-2">
           Rating
           <Stars value={rating} onChange={setRating} size="text-2xl" />
         </div>
-        <label className="block text-sm text-gray-300">
+        <label className="block text-sm text-it-ink-2">
           Comment *
           <textarea
             value={body}
@@ -76,26 +76,26 @@ export default function CommentsSection({ tripKey, comments, staffName }: { trip
             maxLength={2000}
             rows={3}
             placeholder="Share your thoughts about this trip..."
-            className="mt-1 w-full rounded-lg border border-[#2a2a2a] bg-[#111] px-3 py-2 text-white placeholder:text-gray-500"
+            className="mt-1 w-full rounded-lg border border-it-line bg-it-field px-3 py-2 text-it-ink placeholder:text-it-faint"
           />
         </label>
         <input tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        <button type="submit" disabled={pending} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
+        {error && <p className="text-sm text-it-no">{error}</p>}
+        <button type="submit" disabled={pending} className="rounded-lg bg-it-btn px-4 py-2 text-sm font-medium text-white hover:bg-it-btn-hover disabled:opacity-60">
           {pending ? "Posting…" : "Post"}
         </button>
       </form>
 
       <ul className="mt-6 space-y-4">
         {comments.map((c, i) => (
-          <li key={i} className="border-b border-[#2a2a2a] pb-4 last:border-0">
+          <li key={i} className="border-b border-it-line pb-4 last:border-0">
             <div className="flex items-center gap-3">
-              <span className="font-medium text-white">{c.name}</span>
-              {c.isStaff && <span className="rounded bg-emerald-900/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Wolthers</span>}
+              <span className="font-medium text-it-ink">{c.name}</span>
+              {c.isStaff && <span className="rounded bg-it-badge px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-it-badge-ink">Wolthers</span>}
               {c.rating && <Stars value={c.rating} size="text-sm" />}
-              <span className="ml-auto text-xs text-gray-500">{c.createdAt.slice(0, 10)}</span>
+              <span className="ml-auto text-xs text-it-faint">{c.createdAt.slice(0, 10)}</span>
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-gray-300">{c.body}</p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-it-ink-2">{c.body}</p>
           </li>
         ))}
       </ul>
