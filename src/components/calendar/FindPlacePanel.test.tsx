@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+const addBlockAction = vi.fn();
+const searchPlacesTextAction = vi.fn();
+const updateBlockAction = vi.fn();
+const addVisitAction = vi.fn();
+const setOvernightAction = vi.fn();
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/app/trips/[key]/block-actions", () => ({
+  addBlockAction: (...a: unknown[]) => addBlockAction(...a),
+  updateBlockAction: (...a: unknown[]) => updateBlockAction(...a),
+  searchPlacesTextAction: (...a: unknown[]) => searchPlacesTextAction(...a),
+}));
+vi.mock("@/app/trips/[key]/actions", () => ({
+  addVisitAction: (...a: unknown[]) => addVisitAction(...a),
+  setOvernightAction: (...a: unknown[]) => setOvernightAction(...a),
+}));
+
+import FindPlacePanel, { type FindPurpose } from "./FindPlacePanel";
+
+const hit = { placeId: "p1", name: "Tivoli São Paulo", address: "Al. Santos 1437", lat: -23.5, lng: -46.6, rating: 4.5, ratingCount: 100, town: "São Paulo" };
+
+function renderPanel(purpose: FindPurpose, onDone = vi.fn(), children?: React.ReactNode) {
+  render(<FindPlacePanel tripKey="K" purpose={purpose} adults={2} onDone={onDone} >{children}</FindPlacePanel>);
+  return onDone;
+}
+const add: FindPurpose = { kind: "add", block: "start", day: "2026-12-14", startMin: 300 };
+
+async function type(value: string, ms = 300) {
+  fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+  await act(async () => { vi.advanceTimersByTime(ms); });
+}
+
+describe("FindPlacePanel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    searchPlacesTextAction.mockResolvedValue({ ok: true, value: [hit] });
+    addBlockAction.mockResolvedValue({ ok: true, value: { id: "n1", title: "Pick up · Tivoli São Paulo" } });
+    addVisitAction.mockResolvedValue({ ok: true });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("waits 300 ms and 3 letters before searching", async () => {
+    renderPanel(add);
+    await type("ti");
+    expect(searchPlacesTextAction).not.toHaveBeenCalled();
+    await type("tiv", 299);
+    expect(searchPlacesTextAction).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(searchPlacesTextAction).toHaveBeenCalledTimes(1);
+    expect(searchPlacesTextAction).toHaveBeenCalledWith("K", "tiv", { lodging: true, day: "2026-12-14", afterItemId: undefined });
+    await type("tivo", 100);
+    await type("tivol", 100);
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(searchPlacesTextAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the nearby hotels until you type", () => {
+    renderPanel({ kind: "hotel", day: "2026-12-13", groupId: "g1" }, vi.fn(), <p>Nearby hotel list</p>);
+    expect(screen.getByText("Nearby hotel list")).toBeTruthy();
+    expect(screen.getByRole("heading").textContent).toBe("Hotel for this night · Sun 13 Dec");
+  });
+
+  it("says to type at least 3 letters when there are no children", () => {
+    renderPanel(add);
+    expect(screen.getByText("Type at least 3 letters.")).toBeTruthy();
+    expect(screen.getByRole("heading").textContent).toBe("Start here (pick up) · Mon 14 Dec, 05:00");
+  });
+
+  it("adds a pickup from a hotel result", async () => {
+    const onDone = renderPanel(add);
+    await type("tiv");
+    expect(screen.getByRole("link", { name: "Hotels.com ↗" })).toBeTruthy();
+    expect(screen.getByText("4.5 rating", { exact: false })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
+    expect(addBlockAction).toHaveBeenCalledWith("K", "start", { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo" }, { day: "2026-12-14", startMin: 300 });
+    expect(refresh).toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledWith({ id: "n1", title: "Pick up · Tivoli São Paulo", kind: "start" });
+  });
+
+  it("next destination: a company becomes a visit at arrival", async () => {
+    global.fetch = vi.fn(async () => ({ json: async () => ({ companies: [{ id: "c1", name: "Fazenda Ltda", fantasyName: "Fazenda Sol", city: "Franca", state: "SP", country: "Brazil", address: null }] }) })) as unknown as typeof fetch;
+    const onDone = renderPanel({ kind: "next", afterItemId: "p", afterTitle: "Pick up · Tivoli São Paulo", day: "2026-12-14" });
+    expect(screen.getByRole("heading").textContent).toBe("Next destination after Pick up · Tivoli São Paulo");
+    expect(screen.getByRole("tab", { name: "Company" }).getAttribute("aria-selected")).toBe("true");
+    await type("faz");
+    expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sol/ })); });
+    expect(addVisitAction).toHaveBeenCalledWith("K", "c1", { afterItemId: "p" });
+    expect(onDone).toHaveBeenCalledWith(null);
+  });
+
+  it("shows Google's failure as text", async () => {
+    searchPlacesTextAction.mockResolvedValue({ ok: false, error: "Google search isn't answering. Try again in a minute." });
+    renderPanel(add);
+    await type("tiv");
+    expect(screen.getByText("Google search isn't answering. Try again in a minute.")).toBeTruthy();
+  });
+
+  it("says when nothing is found", async () => {
+    searchPlacesTextAction.mockResolvedValue({ ok: true, value: [] });
+    renderPanel(add);
+    await type("tiv");
+    expect(screen.getByText("Nothing found. Try another name.")).toBeTruthy();
+  });
+
+  it("orders tabs and searches again when the tab changes", async () => {
+    renderPanel(add);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Hotel", "Town or address"]);
+    await type("tiv");
+    fireEvent.click(screen.getByRole("tab", { name: "Town or address" }));
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(searchPlacesTextAction).toHaveBeenLastCalledWith("K", "tiv", { lodging: false, day: "2026-12-14", afterItemId: undefined });
+  });
+
+  it("changes a block's place", async () => {
+    updateBlockAction.mockResolvedValue({ ok: true });
+    const onDone = renderPanel({ kind: "edit-place", itemId: "i1", day: "2026-12-14" });
+    expect(screen.getByRole("heading").textContent).toBe("Change place");
+    await type("tiv");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
+    expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo" } });
+    expect(onDone).toHaveBeenCalledWith(null);
+  });
+});
