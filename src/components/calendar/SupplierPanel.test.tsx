@@ -16,8 +16,8 @@ describe("SupplierPanel", () => {
         <SupplierPanel
           tripKey="JOH-JUL27"
           suggestions={[
-            { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé, MG", bags: 8200, contracts: 3, lastVisit: null },
-            { companyId: "b", name: "Coop", legalName: "Coop", town: null, bags: 100, contracts: 1, lastVisit: null },
+            { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé", state: "MG", bags: 8200, contracts: 3, lastVisit: null },
+            { companyId: "b", name: "Coop", legalName: "Coop", town: null, state: null, bags: 100, contracts: 1, lastVisit: null },
           ]}
           planned={[{ companyId: "a", name: "Cooxupé" }, { companyId: "z", name: "Introduced Farm" }]}
         />
@@ -25,12 +25,13 @@ describe("SupplierPanel", () => {
     );
     expect(screen.getByLabelText("Include Cooxupé")).toBeChecked();
     expect(screen.getByLabelText("Include Coop")).not.toBeChecked();
+    expect(screen.getByText(/Guaxupé, MG/)).toBeInTheDocument();
     expect(screen.getByLabelText("Include Introduced Farm")).toBeChecked();
     expect(screen.getByRole("button", { name: /Plan route with 2 suppliers/ })).toBeInTheDocument();
   });
 
   describe("search", () => {
-    const sug = [{ companyId: "a", name: "CARPEC", legalName: "Cooperativa Agropecuária X", town: null, bags: 10, contracts: 1, lastVisit: null }];
+    const sug = [{ companyId: "a", name: "CARPEC", legalName: "Cooperativa Agropecuária X", town: null, state: null, bags: 10, contracts: 1, lastVisit: null }];
     let fetchMock: ReturnType<typeof vi.fn>;
     beforeEach(() => {
       vi.useFakeTimers();
@@ -66,6 +67,19 @@ describe("SupplierPanel", () => {
       await search([hit({ id: "x", name: "Exportadora X Ltda", fantasyName: "XPORT" })], "xp");
       expect(screen.getByText("XPORT")).toBeInTheDocument();
       expect(screen.getByText(/Exportadora X Ltda/)).toBeInTheDocument();
+    });
+    it("tells branches apart: town and state first, address and country on hover", async () => {
+      await search([hit({ id: "s", name: "COOP. REG. DOS CAFEIC. EM GUAXUPE LTDA", fantasyName: "COOXUPE", city: "Santos", state: "SP", country: "Brazil", address: "Rua XV de Novembro, 95" })], "guaxupe");
+      const row = screen.getByText("COOXUPE").closest("button")!;
+      expect(screen.getByText(/^Santos, SP · COOP\. REG/)).toBeInTheDocument();
+      expect(row.title).toContain("Rua XV de Novembro, 95");
+      expect(row.title).toContain("Santos, SP, Brazil");
+      expect(row.title.split("\n")[0]).toBe("COOXUPE");
+    });
+    it("uses the place for a supplier added from search", async () => {
+      await search([hit({ id: "s", name: "COOP LTDA", fantasyName: "COOXUPE", city: "Santos", state: "SP" })], "coo");
+      fireEvent.click(screen.getByText("COOXUPE"));
+      expect(screen.getByText("Santos, SP · to introduce")).toBeInTheDocument();
     });
     it("offers a new company in sys, also when nothing matches", async () => {
       await search([], "zzz");

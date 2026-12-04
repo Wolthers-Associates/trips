@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyDisplayName, countryKey } from "./display";
+import { companyDisplayName, companyPlace, countryKey } from "./display";
 
 describe("companyDisplayName", () => {
   it("prefers the fantasy name", () => {
@@ -30,5 +30,17 @@ describe("countryKey", () => {
     expect(countryKey("  ")).toBeNull();
     expect(countryKey(null)).toBeNull();
     expect(countryKey(undefined)).toBeNull();
+  });
+});
+
+describe("companyPlace", () => {
+  it("joins city and state", () => expect(companyPlace("Santos", "SP")).toBe("Santos, SP"));
+  it("gives the city alone", () => expect(companyPlace("Santos", null)).toBe("Santos"));
+  it("gives the state alone", () => expect(companyPlace(null, "SP")).toBe("SP"));
+  it("is null with neither", () => expect(companyPlace(null, null)).toBeNull());
+  it("treats blank and whitespace as missing, and trims", () => {
+    expect(companyPlace("  ", "")).toBeNull();
+    expect(companyPlace(" Santos ", "  ")).toBe("Santos");
+    expect(companyPlace(" Santos ", " SP ")).toBe("Santos, SP");
   });
 });

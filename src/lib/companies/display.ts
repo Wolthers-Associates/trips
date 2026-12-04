@@ -11,3 +11,9 @@ export function countryKey(country: string | null | undefined): string | null {
   if (k === "") return null;
   return k === "brasil" || k === "br" ? "brazil" : k;
 }
+
+/** "Santos, SP", "Santos", "SP", or null: the place that tells a company's branches apart. */
+export function companyPlace(city: string | null | undefined, state: string | null | undefined): string | null {
+  const parts = [city?.trim(), state?.trim()].filter((p): p is string => !!p);
+  return parts.length ? parts.join(", ") : null;
+}

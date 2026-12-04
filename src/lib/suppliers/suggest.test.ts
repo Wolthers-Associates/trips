@@ -43,9 +43,10 @@ describe("suggestSuppliers", () => {
     h.admin = fake.client;
     const rows = await suggestSuppliers(["k"], "brazil");
     expect(fake.rpcCalls[0]).toEqual({ fn: "trip_supplier_suggestions", args: { p_client_ids: ["k"], p_country: "brazil" } });
-    expect(rows[0]).toEqual({ companyId: "a", name: "XPORT", legalName: "Exportadora X Ltda", town: "Patrocínio, MG", bags: 8200, contracts: 14, lastVisit: null });
+    expect(rows[0]).toEqual({ companyId: "a", name: "XPORT", legalName: "Exportadora X Ltda", town: "Patrocínio", state: "MG", bags: 8200, contracts: 14, lastVisit: null });
     expect(rows[1].name).toBe("Coop");
-    expect(rows[1].town).toBe("SP");
+    expect(rows[1].town).toBeNull();
+    expect(rows[1].state).toBe("SP");
   });
 
   it("returns nothing without clients", async () => {

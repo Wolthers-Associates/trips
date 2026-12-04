@@ -13,9 +13,9 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 type Props = { searchParams: Promise<{ audience?: string }> };
 
 const SUGGESTIONS: SupplierSuggestion[] = [
-  { companyId: "co-cooxupe", name: "Cooxupé", legalName: "Cooperativa Regional de Cafeicultores em Guaxupé Ltda", town: "Guaxupé", bags: 12400, contracts: 18, lastVisit: "2026-05-12" },
-  { companyId: "co-carpec", name: "Carpec", legalName: "Carmo Coffees Ltda", town: "Carmo de Minas", bags: 3100, contracts: 6, lastVisit: null },
-  { companyId: "co-minasul", name: "Minasul", legalName: "Cooperativa dos Cafeicultores da Zona de Varginha Ltda", town: "Varginha", bags: 8800, contracts: 11, lastVisit: "2025-10-02" },
+  { companyId: "co-cooxupe", name: "Cooxupé", legalName: "Cooperativa Regional de Cafeicultores em Guaxupé Ltda", town: "Guaxupé", state: "MG", bags: 12400, contracts: 18, lastVisit: "2026-05-12" },
+  { companyId: "co-carpec", name: "Carpec", legalName: "Carmo Coffees Ltda", town: "Carmo de Minas", state: "MG", bags: 3100, contracts: 6, lastVisit: null },
+  { companyId: "co-minasul", name: "Minasul", legalName: "Cooperativa dos Cafeicultores da Zona de Varginha Ltda", town: "Varginha", state: "MG", bags: 8800, contracts: 11, lastVisit: "2025-10-02" },
 ];
 
 // Development only: the calendar with sample data, so it can be checked without signing in or a database.

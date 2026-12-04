@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { planTripAction } from "@/app/trips/[key]/actions";
-import { companyDisplayName } from "@/lib/companies/display";
+import { companyDisplayName, companyPlace } from "@/lib/companies/display";
 import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
@@ -12,7 +12,7 @@ import SupplierHover from "./SupplierHover";
 
 type Host = { name: string; role: string | null };
 
-type Row = { companyId: string; name: string; detail: string };
+type Row = { companyId: string; name: string; detail: string; title?: string };
 
 function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
   // DndCalendar draws the copy that follows the pointer (DragOverlay); the row stays put, dimmed.
@@ -20,6 +20,7 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
   return (
     <div
       id={`supplier-row-${row.companyId}`}
+      title={row.title}
       ref={setNodeRef}
       className={`mt-1.5 flex items-start gap-2 rounded-md border border-cal-line ${highlighted ? "bg-brand-tint" : "bg-cal-card"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""}`}
     >
@@ -89,7 +90,8 @@ export default function SupplierPanel({
     ...suggestions.map((s) => ({
       companyId: s.companyId,
       name: s.name,
-      detail: [s.town, `${s.bags.toLocaleString("en-US")} bags`, s.lastVisit ? `last visited ${s.lastVisit.slice(0, 4)}` : "never visited"]
+      title: [s.name, s.legalName !== s.name ? s.legalName : null, companyPlace(s.town, s.state)].filter(Boolean).join("\n"),
+      detail: [companyPlace(s.town, s.state), `${s.bags.toLocaleString("en-US")} bags`, s.lastVisit ? `last visited ${s.lastVisit.slice(0, 4)}` : "never visited"]
         .filter(Boolean)
         .join(" · "),
     })),
@@ -135,22 +137,25 @@ export default function SupplierPanel({
           {hits.map((h) => {
             const display = companyDisplayName(h.name, h.fantasyName);
             const legal = display !== h.name ? h.name : null;
+            const place = companyPlace(h.city, h.state);
+            const sub = [place, legal].filter(Boolean).join(" · ");
+            const tip = [display, legal, h.address?.trim(), [place, h.country?.trim()].filter(Boolean).join(", ")].filter(Boolean).join("\n");
             const listed = rows.some((r) => r.companyId === h.id);
             return (
               <li key={h.id}>
                 <button
-                  className="flex w-full items-baseline justify-between gap-2 px-2 py-1.5 text-left hover:bg-cal-chip"
+                  title={tip}
+                  className="flex w-full items-start justify-between gap-2 px-2 py-1.5 text-left hover:bg-cal-chip"
                   onClick={() => {
                     if (listed) return goTo(h.id);
-                    setExtra([...extra, { companyId: h.id, name: display, detail: [h.city, "to introduce"].filter(Boolean).join(" · ") }]);
+                    setExtra([...extra, { companyId: h.id, name: display, detail: [companyPlace(h.city, h.state), "to introduce"].filter(Boolean).join(" · ") }]);
                     setSelected([...selected, h.id]);
                     setQuery("");
                   }}
                 >
-                  <span className="min-w-0 truncate">
-                    <span>{display}</span>
-                    {legal && <span className="text-cal-ink-3"> · {legal}</span>}
-                    {h.city && <span className="text-cal-ink-3"> · {h.city}</span>}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{display}</span>
+                    {sub && <span className="block truncate text-[11px] text-cal-ink-3">{sub}</span>}
                   </span>
                   {listed && <span className="shrink-0 text-[11px] text-accent">in the list ↑</span>}
                 </button>

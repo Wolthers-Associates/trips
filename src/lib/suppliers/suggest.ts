@@ -7,6 +7,7 @@ export interface SupplierSuggestion {
   name: string;
   legalName: string;
   town: string | null;
+  state: string | null;
   bags: number;
   contracts: number;
   lastVisit: string | null;
@@ -25,7 +26,8 @@ export async function suggestSuppliers(clientIds: string[], country: string | nu
     companyId: r.company_id,
     name: companyDisplayName(r.name, r.fantasy_name),
     legalName: r.name,
-    town: r.city && r.state ? `${r.city}, ${r.state}` : (r.city ?? r.state ?? null),
+    town: r.city ?? null,
+    state: r.state ?? null,
     bags: Number(r.bags ?? 0),
     contracts: Number(r.contracts ?? 0),
     lastVisit: r.last_visit ?? null,
