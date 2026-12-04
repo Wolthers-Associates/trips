@@ -4,7 +4,7 @@ import CalendarPage from "@/components/calendar/CalendarPage";
 import { getViewer } from "@/lib/auth/viewer";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
-import { suggestSuppliers } from "@/lib/suppliers/suggest";
+import { suggestSuppliers, tripCountry } from "@/lib/suppliers/suggest";
 
 type Props = { params: Promise<{ key: string }> };
 
@@ -20,6 +20,7 @@ export default async function TripCalendarPage({ params }: Props) {
   const trip = await loadTripView(resolved.tripId, viewer);
   const isStaff = viewer.kind === "staff";
   // Commercial data: only fetched, and only sent to the page, for staff.
-  const suggestions = isStaff ? await suggestSuppliers(trip.clients.map((c) => c.id)) : [];
+  const visitCompanyIds = [...new Set(trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.companyId as string))];
+  const suggestions = isStaff ? await suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : [];
   return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} />;
 }

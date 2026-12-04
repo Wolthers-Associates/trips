@@ -14,8 +14,8 @@ describe("SupplierPanel", () => {
         <SupplierPanel
           tripKey="JOH-JUL27"
           suggestions={[
-            { companyId: "a", name: "Cooxupé", town: "Guaxupé, MG", bags: 8200, contracts: 3, lastVisit: null },
-            { companyId: "b", name: "Coop", town: null, bags: 100, contracts: 1, lastVisit: null },
+            { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé, MG", bags: 8200, contracts: 3, lastVisit: null },
+            { companyId: "b", name: "Coop", legalName: "Coop", town: null, bags: 100, contracts: 1, lastVisit: null },
           ]}
           planned={[{ companyId: "a", name: "Cooxupé" }, { companyId: "z", name: "Introduced Farm" }]}
         />
