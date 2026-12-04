@@ -12,6 +12,19 @@ const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable]";
 
 const HOURS = Array.from({ length: GRID.toHour - GRID.fromHour }, (_, i) => GRID.fromHour + i);
 
+// How far into its lane a raised drive starts, so the block under it keeps its title.
+const RAISED_INSET = 0.45;
+
+// Paint order, bottom to top: drives, then the other blocks, then raised drives.
+// A drive leaves when one block ends and can run into the next, so drawn last it
+// would hide that block's title; a raised drive (one with a warning) is drawn
+// last but only over the right of its lane, so its first line and the block's
+// title both show.
+function paintOrder(items: PlanItem[], raised: (item: PlanItem) => boolean): PlanItem[] {
+  const tier = (i: PlanItem) => (i.kind !== "drive" ? 1 : raised(i) ? 2 : 0);
+  return items.map((item, n) => ({ item, n })).sort((a, b) => tier(a.item) - tier(b.item) || a.n - b.n).map((x) => x.item);
+}
+
 function dayRoute(items: PlanItem[]): string {
   const towns = items.filter((i) => (i.kind === "visit" || isPlaceKind(i.kind)) && i.place?.town).map((i) => i.place!.town!);
   const unique = towns.filter((t, i) => towns.indexOf(t) === i);
@@ -32,11 +45,12 @@ const BedIcon = () => (
 // 1024px wide all three reserve the same scrollbar gutter, so the day names and
 // the hotel row line up with the hours whether or not those scroll, and the
 // container is at least as wide as the grid, so none of the three scrolls
-// sideways on its own.
+// sideways on its own. `raised` picks the drives drawn over the blocks, inset.
 export default function WeekGrid({
   trip,
   pxPerHour = GRID.pxPerHour,
   bodyRef,
+  raised = () => false,
   renderBlock,
   renderColumn,
   renderOvernight,
@@ -44,6 +58,7 @@ export default function WeekGrid({
   trip: TripView;
   pxPerHour?: number;
   bodyRef?: React.Ref<HTMLDivElement>;
+  raised?: (item: PlanItem) => boolean;
   renderBlock?: BlockRenderer;
   renderColumn?: ColumnRenderer;
   renderOvernight?: OvernightRenderer;
@@ -78,22 +93,20 @@ export default function WeekGrid({
             </div>
 
             {days.map((day) => {
-              const blocks = trip.items
-                .filter((i) => i.day === day && i.kind !== "overnight" && i.startMin != null)
-                .map((item) => {
-                  const { top, height: h } = blockBox(item.startMin!, item.endMin ?? item.startMin! + 30, { pxPerHour });
-                  const lane = laneBox(groupIndex.get(item.groupId) ?? 0, lanes);
-                  const box: React.CSSProperties = {
-                    position: "absolute",
-                    top,
-                    height: h,
-                    left: `calc(${lane.leftPct}% + 3px)`,
-                    width: `calc(${lane.widthPct}% - 6px)`,
-                  };
-                  return (
-                    <div key={item.id}>{renderBlock ? renderBlock(item, box) : <PlanBlock item={item} style={box} />}</div>
-                  );
-                });
+              const dayItems = trip.items.filter((i) => i.day === day && i.kind !== "overnight" && i.startMin != null);
+              const blocks = paintOrder(dayItems, raised).map((item) => {
+                const { top, height: h } = blockBox(item.startMin!, item.endMin ?? item.startMin! + 30, { pxPerHour });
+                const lane = laneBox(groupIndex.get(item.groupId) ?? 0, lanes);
+                const inset = item.kind === "drive" && raised(item) ? lane.widthPct * RAISED_INSET : 0;
+                const box: React.CSSProperties = {
+                  position: "absolute",
+                  top,
+                  height: h,
+                  left: `calc(${lane.leftPct + inset}% + 3px)`,
+                  width: `calc(${lane.widthPct - inset}% - 6px)`,
+                };
+                return <div key={item.id}>{renderBlock ? renderBlock(item, box) : <PlanBlock item={item} style={box} />}</div>;
+              });
               const column = (
                 <div
                   className="relative border-l border-cal-line"

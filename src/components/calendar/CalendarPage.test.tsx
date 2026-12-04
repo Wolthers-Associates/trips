@@ -95,6 +95,30 @@ describe("CalendarPage", () => {
     expect(screen.queryByText(/min short/)).toBeNull();
   });
 
+  describe("drives and the blocks they run into", () => {
+    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const blockOf = (text: string) => screen.getByText(text).closest("[data-block]") as HTMLElement;
+
+    it("paints a drive under the blocks, for staff and for others", () => {
+      const staff = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      expect(before(blockOf("(Fernão Dias)"), blockOf("Farm visit"))).toBe(true);
+      expect(blockOf("(Fernão Dias)").style.left).toBe("calc(0% + 3px)");
+      staff.unmount();
+      render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+      expect(before(screen.getByText("(Fernão Dias)"), screen.getByText("Farm visit"))).toBe(true);
+    });
+
+    it("paints a drive with a warning over the block it runs into, inset to the right", () => {
+      const t = johJohTrip();
+      t.items = t.items.map((i) => (i.title === "Exporter" ? { ...i, startMin: 765, endMin: 945 } : i));
+      render(<CalendarPage trip={t} isStaff bar={bar} />);
+      const warned = blockOf("30 min short");
+      expect(before(blockOf("Exporter"), warned)).toBe(true);
+      expect(warned.style.left).toBe("calc(45% + 3px)");
+      expect(warned.style.width).toBe("calc(55% - 6px)");
+    });
+  });
+
   it("Choose hotel opens the hotel view in the drawer and ← Suppliers returns", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     expect(screen.queryByRole("button", { name: "← Suppliers" })).toBeNull();

@@ -22,6 +22,9 @@ describe("dropMinutes", () => {
     expect(dropMinutes("item", { startMin: 600, deltaY: 40 }, 40)).toBe(660);
   });
   it("places a dropped supplier by its offset from the column top", () => {
-    expect(dropMinutes("supplier", { offsetTop: 80 }, 40)).toBe(480);
+    expect(dropMinutes("supplier", { offsetTop: 80 }, 40)).toBe(420);
+  });
+  it("starts the day at 05:00, so an early pickup can be placed", () => {
+    expect(dropMinutes("supplier", { offsetTop: 0 }, 48)).toBe(300);
   });
 });

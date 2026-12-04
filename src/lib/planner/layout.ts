@@ -1,6 +1,7 @@
 // Calendar geometry: minutes since midnight → pixels on the week grid.
 
-export const GRID = { fromHour: 6, toHour: 21, pxPerHour: 48 };
+// From 05:00, so an early pickup (RIC's Monday in São Paulo) is drawn where it is.
+export const GRID = { fromHour: 5, toHour: 21, pxPerHour: 48 };
 
 export function blockBox(
   startMin: number,
@@ -26,7 +27,7 @@ export function minutesAt(offsetPx: number, opts: { fromHour?: number; pxPerHour
   return from + offsetPx / scale;
 }
 
-// The pixels per hour that make the whole 06–21 day fit `available` px of
+// The pixels per hour that make the whole 05–21 day fit `available` px of
 // height, never squeezed below 28px per hour.
 export function fitPxPerHour(available: number): number {
   return Math.max(28, available / (GRID.toHour - GRID.fromHour));

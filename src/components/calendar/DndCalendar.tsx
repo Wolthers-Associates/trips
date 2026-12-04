@@ -252,6 +252,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
             trip={trip}
             pxPerHour={pxPerHour}
             bodyRef={bodyRef}
+            raised={(i) => warnings.has(i.id)}
             renderBlock={(item, box) => {
               const block = (
                 <DraggableBlock

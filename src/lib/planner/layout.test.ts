@@ -2,14 +2,19 @@ import { describe, expect, it } from "vitest";
 import { blockBox, fitPxPerHour, laneBox, minutesAt } from "./layout";
 
 describe("blockBox", () => {
-  it("positions a block on the 06:00–21:00 grid at 48px per hour", () => {
-    expect(blockBox(420, 750)).toEqual({ top: 48, height: 264 });
+  it("positions a block on the 05:00–21:00 grid at 48px per hour", () => {
+    expect(blockBox(420, 750)).toEqual({ top: 96, height: 264 });
+  });
+
+  it("draws a 05:00 pickup at 05:00, not at 06:00", () => {
+    expect(blockBox(300, 315)).toEqual({ top: 0, height: 18 });
+    expect(blockBox(300, 360)).toEqual({ top: 0, height: 48 });
   });
 
   it("clips blocks to the visible window and keeps a minimum height", () => {
-    expect(blockBox(300, 400)).toEqual({ top: 0, height: 32 });
-    expect(blockBox(1250, 1400)).toEqual({ top: 712, height: 18 });
-    expect(blockBox(600, 605)).toEqual({ top: 192, height: 18 });
+    expect(blockBox(240, 400)).toEqual({ top: 0, height: 80 });
+    expect(blockBox(1250, 1400)).toEqual({ top: 760, height: 18 });
+    expect(blockBox(600, 605)).toEqual({ top: 240, height: 18 });
   });
 });
 
@@ -22,11 +27,11 @@ describe("laneBox", () => {
 
 describe("measured scale", () => {
   it("fits the hours to the space, never below 28px per hour", () => {
-    expect(fitPxPerHour(900)).toBe(60);
+    expect(fitPxPerHour(960)).toBe(60);
     expect(fitPxPerHour(300)).toBe(28);
   });
   it("uses a custom scale for boxes and minutes", () => {
-    expect(blockBox(480, 540, { pxPerHour: 40 })).toEqual({ top: 80, height: 40 });
-    expect(minutesAt(80, { pxPerHour: 40 })).toBe(480);
+    expect(blockBox(480, 540, { pxPerHour: 40 })).toEqual({ top: 120, height: 40 });
+    expect(minutesAt(80, { pxPerHour: 40 })).toBe(420);
   });
 });
