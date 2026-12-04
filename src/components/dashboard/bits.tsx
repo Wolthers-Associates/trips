@@ -1,4 +1,5 @@
 import { STAGE_LABEL } from "@/components/calendar/CalendarHeader";
+import type { Audience } from "@/components/shell/menu";
 import type { TripCard } from "@/lib/trips/dashboard-model";
 import type { TripStage } from "@/lib/trips/types";
 
@@ -56,5 +57,8 @@ export function Avatars({ staff }: { staff: TripCard["staff"] }) {
     </span>
   );
 }
+
+/** Where a card or row leads: a client opens the trip page, staff the calendar. */
+export const tripHref = (key: string, audience: Audience) => (audience === "client" ? `/trips/${key}` : `/trips/${key}/calendar`);
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

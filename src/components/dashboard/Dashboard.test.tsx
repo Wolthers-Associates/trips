@@ -112,4 +112,24 @@ describe("Dashboard (cards)", () => {
     render(<Dashboard current={current} past={past} initialView="table" />);
     expect(screen.getByRole("table")).toBeInTheDocument();
   });
+
+  it("a client gets no + bar, no + New trip and no Plan route", () => {
+    const { unmount } = render(<Dashboard current={current} past={past} initialView="cards" audience="client" />);
+    expect(screen.queryByRole("link", { name: "New trip" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Plan route →" })).toBeNull();
+    expect(cardOf("NRD-JAN27")).toHaveTextContent("Route not planned yet");
+    unmount();
+    render(<Dashboard current={current} past={past} initialView="table" audience="client" />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.queryByText("New trip")).toBeNull();
+    expect(screen.queryByRole("link", { name: /New trip/ })).toBeNull();
+  });
+
+  it("a client's card opens the trip page, staff's opens the calendar", () => {
+    const { unmount } = render(<Dashboard current={current} past={past} initialView="cards" audience="client" />);
+    expect(screen.getByRole("link", { name: "Joh Joh origin trip" })).toHaveAttribute("href", "/trips/JOH-DEC26");
+    unmount();
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    expect(screen.getByRole("link", { name: "Joh Joh origin trip" })).toHaveAttribute("href", "/trips/JOH-DEC26/calendar");
+  });
 });

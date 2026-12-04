@@ -70,4 +70,17 @@ describe("AppBar", () => {
     expect(signOut.closest("form")).toHaveAttribute("method", "post");
     expect(signOut.closest("form")).toHaveAttribute("action", "/auth/signout");
   });
+
+  it("a client sees only Trips in the menu, their email in the panel, and no Profile link", () => {
+    render(<AppBar current="trips" name="Thomas Johansson" email="thomas@johjoh.com" audience="client" theme="auto" />);
+    expect(screen.getByRole("link", { name: "Trips" })).toBeInTheDocument();
+    for (const label of ["Fleet", "Companies", "Files"]) expect(screen.queryByText(label)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Thomas/ }));
+    const panel = screen.getByRole("dialog", { name: "Account" });
+    expect(panel).toHaveTextContent("Thomas Johansson");
+    expect(panel).toHaveTextContent("thomas@johjoh.com");
+    expect(panel).not.toHaveTextContent("Wolthers staff");
+    expect(screen.queryByRole("link", { name: "Profile" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  });
 });

@@ -52,4 +52,11 @@ describe("TripTable", () => {
     expect(rowOf("NRD-JAN27")).toHaveTextContent("Route not planned yet");
     expect(rowOf("NRD-JAN27")).not.toHaveTextContent("No visits yet");
   });
+
+  it("a client's row opens the trip page", () => {
+    render(<TripTable current={current} past={past} audience="client" />);
+    fireEvent.click(rowOf("JOH-DEC26"));
+    expect(push).toHaveBeenCalledWith("/trips/JOH-DEC26");
+    expect(screen.getByRole("link", { name: "Joh Joh origin trip" })).toHaveAttribute("href", "/trips/JOH-DEC26");
+  });
 });

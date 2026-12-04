@@ -1,3 +1,4 @@
+import type { Audience } from "@/components/shell/menu";
 import type { TripCard } from "@/lib/trips/dashboard-model";
 import AddTripBar from "./AddTripBar";
 import { plural } from "./bits";
@@ -5,7 +6,18 @@ import TripCardView from "./TripCardView";
 
 const grid = "grid grid-cols-3 gap-5 max-[1050px]:grid-cols-2 max-[700px]:grid-cols-1 max-[600px]:gap-2.5";
 
-export default function CardsView({ current, past, searching }: { current: TripCard[]; past: TripCard[]; searching: boolean }) {
+export default function CardsView({
+  current,
+  past,
+  searching,
+  audience = "staff",
+}: {
+  current: TripCard[];
+  past: TripCard[];
+  searching: boolean;
+  audience?: Audience;
+}) {
+  const staff = audience === "staff";
   return (
     <section>
       {/* The "+" bar hangs off the first card (or the empty box), so it always matches its height. */}
@@ -13,7 +25,7 @@ export default function CardsView({ current, past, searching }: { current: TripC
         <div className={grid}>
           {current.length === 0 ? (
             <div className="relative col-span-full">
-              <AddTripBar />
+              {staff && <AddTripBar />}
               <div className="rounded-[14px] border border-dashed border-line bg-card px-6 py-10 text-center text-sm text-ink-3 max-[600px]:rounded-none max-[600px]:border-x-0">
                 {searching ? "No upcoming trips match your search" : "No upcoming trips"}
               </div>
@@ -22,11 +34,11 @@ export default function CardsView({ current, past, searching }: { current: TripC
             current.map((card, i) =>
               i === 0 ? (
                 <div key={card.key} className="relative">
-                  <AddTripBar />
-                  <TripCardView card={card} />
+                  {staff && <AddTripBar />}
+                  <TripCardView card={card} audience={audience} />
                 </div>
               ) : (
-                <TripCardView key={card.key} card={card} />
+                <TripCardView key={card.key} card={card} audience={audience} />
               ),
             )
           )}
@@ -41,7 +53,7 @@ export default function CardsView({ current, past, searching }: { current: TripC
           </div>
           <div className={grid}>
             {past.map((card) => (
-              <TripCardView key={card.key} card={card} past />
+              <TripCardView key={card.key} card={card} past audience={audience} />
             ))}
           </div>
         </>

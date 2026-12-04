@@ -10,4 +10,11 @@ export const MENU: { id: MenuId; label: string; href: string | null }[] = [
   { id: "files", label: "Files", href: null },
 ];
 
+export type Audience = "staff" | "client";
+
+/** A client's menu is Trips only: fleet, companies and files are staff tools. */
+export function menuFor(audience: Audience) {
+  return audience === "client" ? MENU.filter((m) => m.id === "trips") : MENU;
+}
+
 export const PROFILE_URL = "https://sys.wolthers.com/settings";

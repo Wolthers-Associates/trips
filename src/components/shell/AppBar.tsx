@@ -5,13 +5,25 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ThemePref } from "@/lib/prefs";
 import { initials } from "@/lib/trips/dashboard-model";
-import { MENU, type MenuId } from "./menu";
+import { menuFor, type Audience, type MenuId, MENU } from "./menu";
 import UserPanel from "./UserPanel";
 
 const separator = "h-[22px] w-[1.5px] flex-none rounded-[1px] bg-on-bar/45";
 
 /** The green bar on every staff screen: logo, menu, and the account panel behind the initials (☰ on phones). */
-export default function AppBar({ current, name, theme: initialTheme }: { current: MenuId; name: string; theme: ThemePref }) {
+export default function AppBar({
+  current,
+  name,
+  theme: initialTheme,
+  audience = "staff",
+  email,
+}: {
+  current: MenuId;
+  name: string;
+  theme: ThemePref;
+  audience?: Audience;
+  email?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
   const panel = useRef<HTMLDivElement>(null);
@@ -51,7 +63,7 @@ export default function AppBar({ current, name, theme: initialTheme }: { current
         <span className="hidden text-[17px] font-semibold tracking-[-0.01em] max-[600px]:block">{currentLabel}</span>
 
         <ul className="m-0 flex list-none gap-1 p-0 max-[600px]:hidden">
-          {MENU.map((m) => {
+          {menuFor(audience).map((m) => {
             const on = m.id === current;
             const look = "inline-flex h-[60px] items-center px-2.5 text-[13.5px]";
             return (
@@ -106,7 +118,7 @@ export default function AppBar({ current, name, theme: initialTheme }: { current
           </button>
         </div>
 
-        {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} />}
+        {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} audience={audience} email={email} />}
       </div>
     </nav>
   );

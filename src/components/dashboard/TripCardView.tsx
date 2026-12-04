@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import type { TripCard } from "@/lib/trips/dashboard-model";
 import { formatKm } from "@/lib/trips/format";
-import { Avatars, plural, StageChip, VisitPips } from "./bits";
+import type { Audience } from "@/components/shell/menu";
+import { Avatars, plural, StageChip, tripHref, VisitPips } from "./bits";
 
 // Copies the key without opening the trip: it sits above the card's stretched link.
 function KeyChip({ tripKey }: { tripKey: string }) {
@@ -54,15 +55,16 @@ function Strip({ when }: { when: TripCard["when"] }) {
   );
 }
 
-function Route({ card }: { card: TripCard }) {
-  const calendar = `/trips/${card.key}/calendar`;
+function Route({ card, audience }: { card: TripCard; audience: Audience }) {
   if (!card.planned) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-[10px] border border-dashed border-line-strong px-3 py-2.5 text-[12.5px] text-ink-2">
         <span>Route not planned yet</span>
-        <Link href={calendar} className="relative z-10 whitespace-nowrap font-semibold text-accent">
-          Plan route →
-        </Link>
+        {audience === "staff" && (
+          <Link href={tripHref(card.key, audience)} className="relative z-10 whitespace-nowrap font-semibold text-accent">
+            Plan route →
+          </Link>
+        )}
       </div>
     );
   }
@@ -81,7 +83,7 @@ function Route({ card }: { card: TripCard }) {
 }
 
 /** One trip, laid out like the old app's card: header, time strip, dates, client, route, people, footer. */
-export default function TripCardView({ card, past = false }: { card: TripCard; past?: boolean }) {
+export default function TripCardView({ card, past = false, audience = "staff" }: { card: TripCard; past?: boolean; audience?: Audience }) {
   return (
     <article
       className={`relative flex h-full flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-card transition duration-200 hover:-translate-y-0.5 hover:shadow-card-hover max-[600px]:rounded-none max-[600px]:border-x-0 max-[600px]:shadow-none max-[600px]:hover:translate-y-0 max-[600px]:hover:shadow-none ${
@@ -90,7 +92,7 @@ export default function TripCardView({ card, past = false }: { card: TripCard; p
     >
       <div className="flex items-start gap-2.5 bg-head px-4 pb-3 pt-3.5 text-white">
         <h3 className="m-0 flex-1 text-[15.5px] font-semibold leading-tight tracking-[-0.01em]">
-          <Link href={`/trips/${card.key}/calendar`} className="after:absolute after:inset-0 after:content-['']">
+          <Link href={tripHref(card.key, audience)} className="after:absolute after:inset-0 after:content-['']">
             {card.title}
           </Link>
         </h3>
@@ -112,7 +114,7 @@ export default function TripCardView({ card, past = false }: { card: TripCard; p
             <span>Route</span>
             {card.driveM > 0 && <span className="font-figures tracking-normal">{formatKm(card.driveM)}</span>}
           </div>
-          <Route card={card} />
+          <Route card={card} audience={audience} />
         </div>
         <div className="flex items-center justify-between gap-2">
           <Avatars staff={card.staff} />

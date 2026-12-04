@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { sortCards, type SortColumn, type TripCard } from "@/lib/trips/dashboard-model";
-import { Avatars, StageChip, VisitPips } from "./bits";
+import type { Audience } from "@/components/shell/menu";
+import { Avatars, StageChip, tripHref, VisitPips } from "./bits";
 import styles from "./TripTable.module.css";
 
 const COLUMNS: { id: SortColumn; label: string; aria?: string }[] = [
@@ -23,8 +24,8 @@ type Sort = { column: SortColumn; dir: "asc" | "desc"; touched: boolean };
 
 const td = "border-b border-line px-3.5 py-3 align-middle text-[13px]";
 
-function Row({ card, past, onOpen }: { card: TripCard; past: boolean; onOpen: () => void }) {
-  const href = `/trips/${card.key}/calendar`;
+function Row({ card, past, audience, onOpen }: { card: TripCard; past: boolean; audience: Audience; onOpen: () => void }) {
+  const href = tripHref(card.key, audience);
   return (
     <tr
       className={`${styles.row} group cursor-pointer transition-colors hover:bg-brand-tint ${past ? "text-ink-3" : "text-ink-2"}`}
@@ -88,7 +89,7 @@ function Row({ card, past, onOpen }: { card: TripCard; past: boolean; onOpen: ()
 }
 
 /** The table view: upcoming trips first (the page heading names them), then a "Past" group. */
-export default function TripTable({ current, past }: { current: TripCard[]; past: TripCard[] }) {
+export default function TripTable({ current, past, audience = "staff" }: { current: TripCard[]; past: TripCard[]; audience?: Audience }) {
   const router = useRouter();
   const [sort, setSort] = useState<Sort>({ column: "dates", dir: "asc", touched: false });
   // Until a header is clicked, keep the page's order: dates ascending for current trips, the most recent past trip first.
@@ -121,7 +122,7 @@ export default function TripTable({ current, past }: { current: TripCard[]; past
         </thead>
         <tbody>
           {order(current).map((card) => (
-            <Row key={card.key} card={card} past={false} onOpen={() => router.push(`/trips/${card.key}/calendar`)} />
+            <Row key={card.key} card={card} past={false} audience={audience} onOpen={() => router.push(tripHref(card.key, audience))} />
           ))}
           {past.length > 0 && (
             <tr className={styles.group}>
@@ -131,7 +132,7 @@ export default function TripTable({ current, past }: { current: TripCard[]; past
             </tr>
           )}
           {order(past).map((card) => (
-            <Row key={card.key} card={card} past onOpen={() => router.push(`/trips/${card.key}/calendar`)} />
+            <Row key={card.key} card={card} past audience={audience} onOpen={() => router.push(tripHref(card.key, audience))} />
           ))}
         </tbody>
       </table>

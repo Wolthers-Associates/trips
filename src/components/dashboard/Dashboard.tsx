@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { prefCookie, VIEW_COOKIE, type ViewPref } from "@/lib/prefs";
 import { matchesSearch, type TripCard } from "@/lib/trips/dashboard-model";
+import type { Audience } from "@/components/shell/menu";
 import { plural } from "./bits";
 import CardsView from "./CardsView";
 import NewTripFab from "./NewTripFab";
@@ -11,7 +12,17 @@ import TripTable from "./TripTable";
 import ViewSwitch from "./ViewSwitch";
 
 /** The main page under the app bar: one heading line (search, view switch), then the trips. */
-export default function Dashboard({ current, past, initialView }: { current: TripCard[]; past: TripCard[]; initialView: ViewPref }) {
+export default function Dashboard({
+  current,
+  past,
+  initialView,
+  audience = "staff",
+}: {
+  current: TripCard[];
+  past: TripCard[];
+  initialView: ViewPref;
+  audience?: Audience;
+}) {
   const [query, setQuery] = useState("");
   const [view, setView] = useState(initialView);
   const shownCurrent = current.filter((c) => matchesSearch(c, query));
@@ -44,7 +55,7 @@ export default function Dashboard({ current, past, initialView }: { current: Tri
           </label>
           <ViewSwitch view={view} onChange={changeView} />
           {/* In Cards view the "+" bar does this job; on phones the floating "+". */}
-          {view === "table" && (
+          {view === "table" && audience === "staff" && (
             <Link
               href="/trips/new"
               className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-brand px-3.5 text-[13px] font-semibold text-white hover:bg-brand-deep max-[600px]:hidden"
@@ -57,12 +68,12 @@ export default function Dashboard({ current, past, initialView }: { current: Tri
           )}
         </div>
         {view === "table" ? (
-          <TripTable current={shownCurrent} past={shownPast} />
+          <TripTable current={shownCurrent} past={shownPast} audience={audience} />
         ) : (
-          <CardsView current={shownCurrent} past={shownPast} searching={query.trim() !== ""} />
+          <CardsView current={shownCurrent} past={shownPast} searching={query.trim() !== ""} audience={audience} />
         )}
       </main>
-      <NewTripFab />
+      {audience === "staff" && <NewTripFab />}
     </>
   );
 }
