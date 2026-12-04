@@ -80,6 +80,18 @@ describe("requestSignInCode", () => {
     expect(console.error).toHaveBeenCalled();
   });
 
+  it.each([
+    ["no @", "roger"],
+    ["too long", `${"a".repeat(245)}@johjoh.com`],
+    ["not a string", 42],
+    ["null", null],
+  ])("a non-email (%s) schedules nothing and still answers at 600ms", async (_, input) => {
+    send.mockClear();
+    await answerTime(input as unknown as string);
+    expect(jobs).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("a second request for the same email within 30s sends nothing", async () => {
     send.mockClear();
     send.mockResolvedValue(true);
