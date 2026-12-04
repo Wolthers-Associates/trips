@@ -10,7 +10,7 @@ import type { TripStage } from "@/lib/trips/types";
 // state and error, shown beside it.
 
 // Capped, so a long message can't push the rest of the one-line header off the card.
-function ErrorText({ text }: { text: string }) {
+export function ErrorText({ text }: { text: string }) {
   return (
     <span title={text} className="max-w-48 truncate text-red-600">
       {text}

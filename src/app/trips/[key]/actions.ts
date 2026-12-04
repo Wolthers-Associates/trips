@@ -207,6 +207,19 @@ export async function renameTripKeyAction(key: string, newKey: string): Promise<
   });
 }
 
+export async function renameTripAction(key: string, title: string): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const name = title.trim();
+    if (!name) throw new Error("EMPTY_TITLE");
+    if (name.length > 120) throw new Error("LONG_TITLE");
+    const { tripId } = await tripForKey(key);
+    await createAdminClient().from("trips").update({ title: name }).eq("id", tripId);
+    await touchPlan(tripId);
+    await revalidateTrip(tripId);
+  });
+}
+
 export async function setVisitLocationAction(itemId: string, locationId: string): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();

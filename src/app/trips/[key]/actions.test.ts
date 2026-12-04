@@ -14,12 +14,12 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { moveItemAction, renameTripKeyAction, setVisitHostAction } from "./actions";
+import { moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction } from "./actions";
 
 function seed() {
   const fake = fakeAdmin({
     trips: [
-      { id: "t1", access_code: "JOH-JUL27", start_date: "2027-07-06", end_date: "2027-07-09" },
+      { id: "t1", access_code: "JOH-JUL27", title: "Old", start_date: "2027-07-06", end_date: "2027-07-09" },
       { id: "t2", access_code: "SCTA-2025", start_date: "2025-09-29", end_date: "2025-10-03" },
     ],
     trip_key_aliases: [],
@@ -64,6 +64,26 @@ describe("calendar actions", () => {
   it("refuses a key another trip already uses", async () => {
     seed();
     expect(await renameTripKeyAction("JOH-JUL27", "SCTA-2025")).toEqual({ ok: false, error: "Another trip already uses that key." });
+  });
+
+  it("renames a trip and marks it changed", async () => {
+    const fake = seed();
+    expect(await renameTripAction("JOH-JUL27", "  New name  ")).toEqual({ ok: true });
+    expect(fake.tables.trips[0].title).toBe("New name");
+    expect(fake.tables.trips[0].plan_updated_at).toBeTruthy();
+  });
+
+  it("refuses an empty or too long name", async () => {
+    const fake = seed();
+    expect(await renameTripAction("JOH-JUL27", "   ")).toEqual({ ok: false, error: "Give the trip a name." });
+    expect(await renameTripAction("JOH-JUL27", "x".repeat(121))).toEqual({ ok: false, error: "Keep the name under 120 characters." });
+    expect(fake.tables.trips[0].title).toBe("Old");
+  });
+
+  it("rename is staff only", async () => {
+    seed();
+    h.staff = false;
+    expect(await renameTripAction("JOH-JUL27", "New")).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
   });
 
   it("sets, refuses and clears a visit's host", async () => {

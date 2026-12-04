@@ -31,6 +31,8 @@ export const MESSAGES: Record<string, string> = {
   BAD_TIMES: "The end time must be after the start time.",
   DRIVE_IS_CALCULATED: "Drives are calculated from the plan and can't be deleted.",
   PLACES_FAILED: "Google search isn't answering. Try again in a minute.",
+  EMPTY_TITLE: "Give the trip a name.",
+  LONG_TITLE: "Keep the name under 120 characters.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
 };
 

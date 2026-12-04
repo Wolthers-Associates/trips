@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatDuration, formatKm, formatShortDate, STAGE_LABEL } from "@/lib/trips/format";
 import type { TripView } from "@/lib/trips/types";
 import { RenameKey, StageSelect } from "./StageControl";
+import { RenameTrip } from "./TripControls";
 
 // Defined beside the other trip formatting, so the dashboard can use it
 // without pulling in the calendar's staff controls and their server actions.
@@ -22,7 +23,7 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
       <Link href="/" className="flex-none whitespace-nowrap border-r border-cal-line py-1 pr-2.5 text-[13px] font-medium text-accent hover:underline">
         ← Trips
       </Link>
-      <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate">{trip.title}</h1>
+      <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate">{isStaff ? <RenameTrip tripKey={trip.key} title={trip.title} /> : trip.title}</h1>
       <span className="flex-none rounded-md bg-cal-chip px-2 py-0.5 font-mono text-xs text-accent">{trip.key}</span>
       {isStaff ? (
         <StageSelect tripKey={trip.key} stage={trip.stage} />

@@ -41,6 +41,7 @@ describe("CalendarPage", () => {
     expect(within(line).getByRole("link", { name: "← Trips" })).toBeInTheDocument();
     expect(within(line).getByRole("combobox", { name: /^Stage/ })).toHaveValue("draft");
     expect(within(line).getByRole("button", { name: "Rename key" })).toBeInTheDocument();
+    expect(within(line).getByRole("button", { name: "Rename trip" })).toBeInTheDocument();
     expect(within(line).getByRole("button", { name: "Email overview" })).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: /^Stage/ })).toHaveLength(1);
     expect(screen.queryByText("Rename trip key")).toBeNull();
@@ -52,6 +53,7 @@ describe("CalendarPage", () => {
     expect(within(line).getByText("Draft")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Stage/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Rename key" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rename trip" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Email overview" })).toBeNull();
     expect(within(line).getByRole("link", { name: "Itinerary view" })).toHaveAttribute("href", "/trips/JOH-JUL27");
   });
