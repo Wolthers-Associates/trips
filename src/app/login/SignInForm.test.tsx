@@ -173,6 +173,33 @@ describe("SignInForm", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  function usernameField() {
+    const field = document.querySelector('input[autocomplete="username"]') as HTMLInputElement | null;
+    expect(field).not.toBeNull();
+    expect(field!.name).toBe("username");
+    expect(field!.value).toBe("thomas@johjoh.com");
+    expect(field!.readOnly).toBe(true);
+    expect(field!.tabIndex).toBe(-1);
+    return field!;
+  }
+
+  it("the password step carries the email for password managers, out of the keyboard's way", async () => {
+    await typeAndContinue(" Thomas@JohJoh.com ");
+    await screen.findByLabelText("Password");
+    usernameField();
+    expect(screen.getByText(/thomas@johjoh\.com/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
+  });
+
+  it("Choose a password carries the email for password managers too", async () => {
+    auth.verifyOtp.mockResolvedValue({ error: null });
+    const user = await toCodeStep();
+    await user.type(screen.getByLabelText("6-digit code"), "482913");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByLabelText("New password");
+    usernameField();
+  });
+
   it("Change goes back to the start with the email kept", async () => {
     const user = await typeAndContinue("thomas@johjoh.com");
     await user.click(await screen.findByRole("button", { name: "Change" }));

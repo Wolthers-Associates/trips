@@ -145,6 +145,19 @@ export function SignInForm() {
       </button>
     </p>
   );
+  // Lets password managers pair the password with the email. Read-only, out of the tab order and hidden from screen readers.
+  const username = (
+    <input
+      type="email"
+      name="username"
+      autoComplete="username"
+      value={email}
+      readOnly
+      tabIndex={-1}
+      aria-hidden="true"
+      className="sr-only"
+    />
+  );
   const problem = error && (
     <p role="alert" className="mt-2 text-[13px] text-no">
       {error}
@@ -189,6 +202,7 @@ export function SignInForm() {
       {step === "password" && (
         <>
           {who}
+          {username}
           <label htmlFor="password" className="sr-only">
             Password
           </label>
@@ -253,6 +267,7 @@ export function SignInForm() {
         <>
           <p className="mb-1 text-center text-[17px] font-semibold text-ink">Choose a password</p>
           <p className="mb-3.5 text-center text-[13px] text-ink-3">Next time, sign in with your email and this.</p>
+          {username}
           <label htmlFor="new-password" className="sr-only">
             New password
           </label>
