@@ -47,6 +47,28 @@ describe("loadTripView", () => {
     expect(trip.travellers[0]).toMatchObject({ name: "Roger", companyName: "Joh Joh" });
   });
 
+  it("shows companies by their fantasy name, and keeps the stored title when the company is gone", async () => {
+    h.admin = fakeAdmin({
+      trips: [{ id: "t1", access_code: "K", title: "T", description: null, trip_type: "client_visit", start_date: "2027-07-06", end_date: "2027-07-09", stage: "draft", start_place: null, end_place: null, plan_updated_at: null, last_sent_at: null }],
+      trip_clients: [{ trip_id: "t1", company_id: "k", companies: { name: "Goodme Coffee Ltd", fantasy_name: "Goodme" } }],
+      trip_people: [
+        { id: "p2", trip_id: "t1", role: "traveller", sort: 1, guest_name: "Roger", guest_email: null, user_profiles: null, contacts: null, companies: { name: "Goodme Coffee Ltd", fantasy_name: "Goodme" } },
+      ],
+      trip_groups: [],
+      trip_plan_items: [
+        { id: "i1", trip_id: "t1", group_id: null, day: "2027-07-06", kind: "visit", starts_at: "09:00:00", ends_at: "10:00:00", title: "Cooperativa Agropecuária de Carmo do Paranaíba", company_id: "c1", companies: { name: "Cooperativa Agropecuária de Carmo do Paranaíba", fantasy_name: "CARPEC" }, sort: 0 },
+        { id: "i2", trip_id: "t1", group_id: null, day: "2027-07-06", kind: "visit", starts_at: "11:00:00", ends_at: "12:00:00", title: "Old Farm", company_id: null, companies: null, sort: 1 },
+        { id: "i3", trip_id: "t1", group_id: null, day: "2027-07-06", kind: "visit", starts_at: "13:00:00", ends_at: "14:00:00", title: "Blank Ltda", company_id: "c3", companies: { name: "Blank Ltda", fantasy_name: "  " }, sort: 2 },
+      ],
+    }).client;
+    const trip = await loadTripView("t1", { kind: "public" });
+    expect(trip.items.find((i) => i.companyId === "c1")!.title).toBe("CARPEC");
+    expect(trip.items.find((i) => i.companyId === null)!.title).toBe("Old Farm");
+    expect(trip.items.find((i) => i.companyId === "c3")!.title).toBe("Blank Ltda");
+    expect(trip.clients[0].name).toBe("Goodme");
+    expect(trip.travellers[0].companyName).toBe("Goodme");
+  });
+
   it("a signed-in client gets no staff-only fields", async () => {
     seed();
     const trip = await loadTripView("t1", { kind: "client", userId: "u", email: "thomas@johjoh.com" });

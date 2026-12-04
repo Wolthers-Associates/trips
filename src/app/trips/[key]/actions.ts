@@ -6,6 +6,7 @@ import { addComment, type CommentInput } from "@/lib/trips/comments";
 import { renderOverviewEmail } from "@/lib/email/overview";
 import { overviewUrls, sendOverview } from "@/lib/email/send";
 import { loadTripView, timeToMin } from "@/lib/trips/load";
+import { companyDisplayName } from "@/lib/companies/display";
 import { locateCompany } from "@/lib/geo/locate";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
@@ -165,7 +166,8 @@ async function addVisit(key: string, companyId: string, day: string, startMin: n
     id: c.id, name: c.name, fantasyName: c.fantasy_name, city: c.city || null, state: c.state, country: c.country,
     address: c.address, lat: c.latitude != null ? Number(c.latitude) : null, lng: c.longitude != null ? Number(c.longitude) : null,
   });
-  if (!located) return `${c.name} has no address or city in sys yet.`;
+  const displayName = companyDisplayName(c.name, c.fantasy_name);
+  if (!located) return `${displayName} has no address or city in sys yet.`;
 
   const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", tripId).single();
   if (!dates || day < dates.start_date || day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");
@@ -174,7 +176,7 @@ async function addVisit(key: string, companyId: string, day: string, startMin: n
   await admin.from("trip_plan_items").insert({
     trip_id: tripId, group_id: groupId, day, kind: "visit",
     starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + DEFAULT_VISIT_MIN)),
-    title: c.name, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
+    title: displayName, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
     location_precision: located.precision, status: "proposed",
   });
   await Promise.all(daysAround([day], dates.end_date).map((d) => replanDay(tripId, groupId, d)));

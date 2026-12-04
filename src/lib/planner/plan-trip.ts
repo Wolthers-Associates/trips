@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { companyDisplayName } from "@/lib/companies/display";
 import type { CompanyHit } from "@/lib/companies/search";
 import { locateCompany, type Located } from "@/lib/geo/locate";
 import { computeDurationMatrix, type LatLng } from "@/lib/routing/google";
@@ -116,11 +117,11 @@ export async function planTrip(args: {
   const companies = (companyRows ?? []).map(toHit);
   const located = await Promise.all(companies.map((c) => locateCompany(c)));
 
-  const unlocated = companies.filter((_, i) => !located[i]).map((c) => ({ companyId: c.id, name: c.name }));
+  const unlocated = companies.filter((_, i) => !located[i]).map((c) => ({ companyId: c.id, name: companyDisplayName(c.name, c.fantasyName) }));
   const stops = companies.flatMap((c, i) => {
     const at = located[i];
     if (!at) return [];
-    return [{ id: c.id, label: c.name, town: at.town, lat: at.lat, lng: at.lng, visitMin: DEFAULT_VISIT_MIN, companyId: c.id, precision: at.precision }];
+    return [{ id: c.id, label: companyDisplayName(c.name, c.fantasyName), town: at.town, lat: at.lat, lng: at.lng, visitMin: DEFAULT_VISIT_MIN, companyId: c.id, precision: at.precision }];
   });
 
   const matrix = await durations([start, ...stops, end]);

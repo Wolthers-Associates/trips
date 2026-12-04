@@ -1,12 +1,14 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Viewer } from "@/lib/auth/viewer";
+import { companyDisplayName } from "@/lib/companies/display";
 import type { Place, PlanItem, TripView } from "./types";
 
 // Explicit column lists: a new commercial column never reaches the page by default.
+// From `companies` only the two name columns are embedded.
 const TRIP_COLUMNS =
   "id, access_code, title, description, trip_type, start_date, end_date, stage, start_place, end_place, plan_updated_at, last_sent_at";
 const ITEM_COLUMNS =
-  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort";
+  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort, companies(name, fantasy_name)";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -30,7 +32,7 @@ function toItem(row: any, isStaff: boolean): PlanItem {
     kind: row.kind,
     startMin: timeToMin(row.starts_at),
     endMin: timeToMin(row.ends_at),
-    title: row.title,
+    title: row.companies ? companyDisplayName(row.companies.name, row.companies.fantasy_name) || row.title : row.title,
     subtitle: row.subtitle ?? null,
     companyId: row.company_id ?? null,
     place: hasPoint
@@ -55,10 +57,10 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
 
   const [tripRes, clientsRes, peopleRes, groupsRes, itemsRes] = await Promise.all([
     admin.from("trips").select(TRIP_COLUMNS).eq("id", tripId).single(),
-    admin.from("trip_clients").select("company_id, companies(name)").eq("trip_id", tripId),
+    admin.from("trip_clients").select("company_id, companies(name, fantasy_name)").eq("trip_id", tripId),
     admin
       .from("trip_people")
-      .select("id, role, sort, guest_name, guest_email, user_profiles(full_name, email), contacts(name, email), companies(name)")
+      .select("id, role, sort, guest_name, guest_email, user_profiles(full_name, email), contacts(name, email), companies(name, fantasy_name)")
       .eq("trip_id", tripId)
       .order("sort"),
     admin.from("trip_groups").select("id, name, sort").eq("trip_id", tripId).order("sort"),
@@ -89,13 +91,13 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
     changedSinceSent: !!t.last_sent_at && !!t.plan_updated_at && Date.parse(t.plan_updated_at) > Date.parse(t.last_sent_at),
     startPlace: toPlace(t.start_place),
     endPlace: toPlace(t.end_place),
-    clients: (clientsRes.data ?? []).map((c: any) => ({ id: c.company_id, name: c.companies?.name ?? "" })),
+    clients: (clientsRes.data ?? []).map((c: any) => ({ id: c.company_id, name: c.companies ? companyDisplayName(c.companies.name, c.companies.fantasy_name) : "" })),
     staff: people
       .filter((p) => p.role === "staff")
       .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p) })),
     travellers: people
       .filter((p) => p.role === "traveller")
-      .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p), companyName: p.companies?.name ?? null })),
+      .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p), companyName: p.companies ? companyDisplayName(p.companies.name, p.companies.fantasy_name) : null })),
     groups: (groupsRes.data ?? []).map((g: any) => ({ id: g.id, name: g.name })),
     items: (itemsRes.data ?? []).map((row: any) => toItem(row, isStaff)),
   };
