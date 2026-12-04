@@ -30,32 +30,42 @@ function byTrip(rows: any[]): Map<string, any[]> {
   return map;
 }
 
-/** Every trip, with what the main page shows. Explicit columns only: no commercial data. */
-export async function loadDashboard(): Promise<DashboardTrip[]> {
+/**
+ * Every trip, or only those whose ids are in `only`, with what the main page shows.
+ * Explicit columns only: no commercial data.
+ */
+export async function loadDashboard(only?: string[]): Promise<DashboardTrip[]> {
+  if (only && only.length === 0) return [];
   const admin = createAdminClient();
+  // Typed loosely: the query builder's generics are too deep to carry through a helper.
+  const limit = (q: any, column: string): any => (only ? q.in(column, only) : q);
   const [trips, clients, people, items, comments] = await Promise.all([
     readAll((from, to) =>
-      admin.from("trips").select("id, access_code, title, start_date, end_date, stage, start_place").order("id").range(from, to),
+      limit(admin.from("trips").select("id, access_code, title, start_date, end_date, stage, start_place"), "id").order("id").range(from, to),
     ),
     readAll((from, to) =>
-      admin.from("trip_clients").select("trip_id, company_id, companies(name, fantasy_name)").order("trip_id").order("company_id").range(from, to),
+      limit(admin.from("trip_clients").select("trip_id, company_id, companies(name, fantasy_name)"), "trip_id").order("trip_id").order("company_id").range(from, to),
     ),
     readAll((from, to) =>
-      admin
-        .from("trip_people")
-        .select("id, trip_id, role, sort, guest_name, user_profiles(full_name), contacts(name)")
+      limit(
+        admin.from("trip_people").select("id, trip_id, role, sort, guest_name, user_profiles(full_name), contacts(name)"),
+        "trip_id",
+      )
         .order("id")
         .range(from, to),
     ),
     readAll((from, to) =>
-      admin
-        .from("trip_plan_items")
-        .select("id, trip_id, kind, day, town, lat, lng, distance_m, status, title, companies(name, fantasy_name)")
+      limit(
+        admin
+          .from("trip_plan_items")
+          .select("id, trip_id, kind, day, town, lat, lng, distance_m, status, title, companies(name, fantasy_name)"),
+        "trip_id",
+      )
         .in("kind", ["visit", "drive", "overnight"])
         .order("id")
         .range(from, to),
     ),
-    readAll((from, to) => admin.from("trip_comments").select("id, trip_id").order("id").range(from, to)),
+    readAll((from, to) => limit(admin.from("trip_comments").select("id, trip_id"), "trip_id").order("id").range(from, to)),
   ]);
 
   const clientsOf = byTrip(clients);

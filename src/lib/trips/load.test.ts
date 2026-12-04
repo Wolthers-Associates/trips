@@ -47,6 +47,15 @@ describe("loadTripView", () => {
     expect(trip.travellers[0]).toMatchObject({ name: "Roger", companyName: "Joh Joh" });
   });
 
+  it("a signed-in client gets no staff-only fields", async () => {
+    seed();
+    const trip = await loadTripView("t1", { kind: "client", userId: "u", email: "thomas@johjoh.com" });
+    expect(trip.items[0].notes).toBeNull();
+    expect(trip.items[0].statusNote).toBeNull();
+    expect(trip.staff[0].email).toBeNull();
+    expect(trip.travellers[0].email).toBeNull();
+  });
+
   it("keeps staff-only fields for staff and converts times", async () => {
     seed();
     const trip = await loadTripView("t1", { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" });

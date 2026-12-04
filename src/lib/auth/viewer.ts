@@ -1,14 +1,19 @@
+import { normaliseEmail } from "@/lib/auth/client-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-export type Viewer = { kind: "staff"; profileId: string; name: string; email: string } | { kind: "public" };
+export type Viewer =
+  | { kind: "staff"; profileId: string; name: string; email: string }
+  | { kind: "client"; userId: string; email: string }
+  | { kind: "public" };
 export type StaffViewer = Extract<Viewer, { kind: "staff" }>;
 
 const PUBLIC: Viewer = { kind: "public" };
 
 // Staff are signed-in users whose sys profile is internal, approved
 // (status active; sys creates new sign-ins as pending) and not deactivated. Anyone else,
-// signed in or not, sees a trip the way a client with the link does.
+// signed out is public; anyone signed in who isn't staff is a client (who may be on no trip yet).
+// Either way they see a trip the way a visitor with the link does.
 export async function getViewer(): Promise<Viewer> {
   const supabase = await createClient();
   const {
@@ -21,7 +26,9 @@ export async function getViewer(): Promise<Viewer> {
     .select("full_name, email, user_type, status, is_active")
     .eq("id", user.id)
     .maybeSingle();
-  if (profile?.user_type !== "internal" || profile.status !== "active" || profile.is_active === false) return PUBLIC;
+  if (profile?.user_type !== "internal" || profile.status !== "active" || profile.is_active === false) {
+    return { kind: "client", userId: user.id, email: normaliseEmail(user.email ?? "") };
+  }
 
   return {
     kind: "staff",

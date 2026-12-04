@@ -84,6 +84,33 @@ describe("loadDashboard", () => {
     expect(trips.find((t) => t.key === "NRD-JAN27")?.comments).toBe(0);
   });
 
+  it("loads only the given trips", async () => {
+    seed({
+      trips: [trip("t1", "JOH-DEC26"), trip("t2", "NRD-JAN27")],
+      trip_clients: [
+        { trip_id: "t1", company_id: "c1", companies: { name: "Joh Joh" } },
+        { trip_id: "t2", company_id: "c2", companies: { name: "Nordic" } },
+      ],
+      trip_people: [
+        { id: "p1", trip_id: "t1", role: "traveller", sort: 0, guest_name: "Kate", user_profiles: null, contacts: null },
+        { id: "p2", trip_id: "t2", role: "traveller", sort: 0, guest_name: "Lars", user_profiles: null, contacts: null },
+      ],
+      trip_plan_items: [item("t1", "visit"), item("t2", "visit")],
+      trip_comments: [{ id: "c1", trip_id: "t1" }, { id: "c2", trip_id: "t2" }],
+    });
+    const trips = await loadDashboard(["t1"]);
+    expect(trips.map((t) => t.key)).toEqual(["JOH-DEC26"]);
+    expect(trips[0]).toMatchObject({ clients: ["Joh Joh"], guests: ["Kate"], comments: 1 });
+    expect(trips[0].items).toHaveLength(1);
+  });
+
+  it("loads nothing for an empty list", async () => {
+    const { client, calls } = fakeAdmin({ trips: [trip("t1", "JOH-DEC26")] }, {}, {});
+    h.admin = client;
+    expect(await loadDashboard([])).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
   it("throws when a read fails", async () => {
     seed({}, { "trips:select": "boom" });
     await expect(loadDashboard()).rejects.toThrow();
