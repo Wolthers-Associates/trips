@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -38,5 +38,36 @@ describe("globals.css colour tokens", () => {
     expect(at).toBeGreaterThan(css.indexOf("@media (prefers-color-scheme: dark)"));
     expect(block(css, ":root:has([data-pinned])")).toContain("color-scheme: normal");
     expect(block(css, ":root:has([data-pinned]) body")).toContain("background: #1a1a1a");
+  });
+
+  it("declares every calendar token in Light, Dark and Auto-dark, and maps it in @theme inline", () => {
+    const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+    const cal = (body: string) => names(body).filter((n) => n.startsWith("--t-cal-"));
+    const light = cal(block(css, ":root {"));
+    expect(light.length).toBe(23);
+    expect(light).toContain("--t-cal-hl");
+    expect(cal(block(css, ":root.dark"))).toEqual(light);
+    expect(cal(block(media, ":root:not(.light)"))).toEqual(light);
+    const theme = block(css, "@theme inline");
+    for (const n of light) expect(theme).toContain(`--color-${n.slice(4)}: var(${n});`);
+  });
+});
+
+describe("calendar source colours", () => {
+  const dir = path.join(__dirname, "..", "components", "calendar");
+  const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+
+  it("has no hex colour or bg-white outside the email's own background", () => {
+    const hits: string[] = [];
+    for (const f of files) {
+      let src = readFileSync(path.join(dir, f), "utf8");
+      if (f === "EmailOverviewDialog.tsx") src = src.replaceAll("bg-[#f4f4f4]", "");
+      for (const m of src.matchAll(/#[0-9a-fA-F]{3,6}\b|bg-white/g)) hits.push(`${f}: ${m[0]}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("does not pin CalendarPage to one look", () => {
+    expect(readFileSync(path.join(dir, "CalendarPage.tsx"), "utf8")).not.toContain("data-pinned");
   });
 });

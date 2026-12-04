@@ -12,10 +12,10 @@ import WeekGrid from "./WeekGrid";
 
 const swatch = "h-[9px] w-[9px] flex-none rounded-[2px] border";
 const LEGEND: { label: string; swatch: string }[] = [
-  { label: "Visit, confirmed", swatch: `${swatch} border-[#c9cfcb] bg-[#e3eee8]` },
-  { label: "Visit, awaiting supplier", swatch: `${swatch} border-dashed border-[#2D5A47]` },
-  { label: "Drive", swatch: `${swatch} border-[#c9cfcb] bg-[#f1f1f1]` },
-  { label: "Meal", swatch: `${swatch} border-[#c9cfcb] bg-[#fdf3e1]` },
+  { label: "Visit, confirmed", swatch: `${swatch} border-cal-swatch-line bg-cal-visit` },
+  { label: "Visit, awaiting supplier", swatch: `${swatch} border-dashed border-accent` },
+  { label: "Drive", swatch: `${swatch} border-cal-swatch-line bg-cal-drive` },
+  { label: "Meal", swatch: `${swatch} border-cal-swatch-line bg-cal-meal` },
 ];
 
 // Clients and link visitors: the same calendar, read-only, without the side panel.
@@ -48,18 +48,18 @@ export default function CalendarPage({
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
 
   return (
-    <div data-pinned className="flex min-h-screen flex-col bg-[#f6f7f5] text-[#1a1a1a] lg:h-dvh lg:min-h-0 lg:overflow-hidden">
+    <div className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden">
       {/* Alone in a fragment: an element the server page made, rendered among these
           siblings, makes React warn for a missing key in development. */}
       <>{bar}</>
       <main className="flex flex-1 flex-col p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
-        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[#e3e3e3] bg-white lg:min-h-0 lg:rounded-b-none lg:border-b-0">
+        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-cal-border bg-cal-card lg:min-h-0 lg:rounded-b-none lg:border-b-0">
           <CalendarHeader
             trip={trip}
             isStaff={isStaff}
             actions={
               isStaff && (
-                <button onClick={() => setEmailOpen(true)} className="rounded-lg bg-[#2D5A47] px-3 py-1.5 text-[13px] font-semibold text-white">
+                <button onClick={() => setEmailOpen(true)} className="rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white">
                   Email overview
                 </button>
               )
@@ -72,7 +72,7 @@ export default function CalendarPage({
       </main>
       <ul
         aria-label="Legend"
-        className="m-0 flex min-h-6 flex-none list-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#e3e3e3] bg-white px-4 py-1 text-[10.5px] text-[#555] lg:h-6 lg:flex-nowrap lg:overflow-x-auto lg:py-0"
+        className="m-0 flex min-h-6 flex-none list-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-cal-border bg-cal-card px-4 py-1 text-[10.5px] text-cal-ink-2 lg:h-6 lg:flex-nowrap lg:overflow-x-auto lg:py-0"
       >
         {LEGEND.map((l) => (
           <li key={l.label} className="inline-flex items-center gap-[5px] whitespace-nowrap">

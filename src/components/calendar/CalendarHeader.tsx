@@ -18,26 +18,26 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
   const dates = `${formatShortDate(trip.startDate)} – ${formatShortDate(trip.endDate)}${km > 0 ? ` · ${formatKm(km)} · ${formatDuration(minutes)} driving` : ""}`;
 
   return (
-    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#eee] px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap">
-      <Link href="/" className="flex-none whitespace-nowrap border-r border-[#eee] py-1 pr-2.5 text-[13px] font-medium text-[#2D5A47] hover:underline">
+    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-cal-line px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap">
+      <Link href="/" className="flex-none whitespace-nowrap border-r border-cal-line py-1 pr-2.5 text-[13px] font-medium text-accent hover:underline">
         ← Trips
       </Link>
       <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate">{trip.title}</h1>
-      <span className="flex-none rounded-md bg-[#f2f4f1] px-2 py-0.5 font-mono text-xs text-[#2D5A47]">{trip.key}</span>
+      <span className="flex-none rounded-md bg-cal-chip px-2 py-0.5 font-mono text-xs text-accent">{trip.key}</span>
       {isStaff ? (
         <StageSelect tripKey={trip.key} stage={trip.stage} />
       ) : (
-        <span className="flex-none whitespace-nowrap rounded-full border border-[#ddd] px-2 py-0.5 text-[11px] text-[#555]">{STAGE_LABEL[trip.stage]}</span>
+        <span className="flex-none whitespace-nowrap rounded-full border border-cal-field-line px-2 py-0.5 text-[11px] text-cal-ink-2">{STAGE_LABEL[trip.stage]}</span>
       )}
       {trip.changedSinceSent && (
-        <span className="flex-none whitespace-nowrap rounded-full bg-[#fdf3e1] px-2 py-0.5 text-[11px] text-[#6b5320]">Changed since sent</span>
+        <span className="flex-none whitespace-nowrap rounded-full bg-cal-meal px-2 py-0.5 text-[11px] text-cal-meal-ink">Changed since sent</span>
       )}
-      <span title={dates} className="text-xs text-[#777] lg:min-w-6 lg:shrink-[10] lg:truncate">
+      <span title={dates} className="text-xs text-cal-ink-3 lg:min-w-6 lg:shrink-[10] lg:truncate">
         {dates}
       </span>
       <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap">
         {isStaff && <RenameKey tripKey={trip.key} />}
-        <Link href={`/trips/${trip.key}`} className="text-[13px] text-[#2D5A47] hover:underline">
+        <Link href={`/trips/${trip.key}`} className="text-[13px] text-accent hover:underline">
           Itinerary view
         </Link>
         {actions}

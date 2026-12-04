@@ -21,12 +21,12 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
     <div
       id={`supplier-row-${row.companyId}`}
       ref={setNodeRef}
-      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""}`}
+      className={`mt-1.5 flex items-start gap-2 rounded-md border border-cal-line ${highlighted ? "bg-brand-tint" : "bg-cal-card"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""}`}
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} className="min-w-0 flex-1 cursor-grab">
         <p className="truncate text-xs font-semibold">{row.name}</p>
-        <p className="truncate text-[11px] text-[#777]">{row.detail}</p>
+        <p className="truncate text-[11px] text-cal-ink-3">{row.detail}</p>
       </div>
     </div>
   );
@@ -115,10 +115,10 @@ export default function SupplierPanel({
   }
 
   return (
-    <div className="rounded-xl border border-[#e3e3e3] bg-[#fafafa] p-3">
+    <div className="rounded-xl border border-cal-border bg-cal-panel p-3">
       <h3 className="text-xs font-semibold">Suggested suppliers</h3>
-      <p className="text-[11px] text-[#777]">Ranked by bags shipped to this client, from sys contracts</p>
-      {rows.length === 0 && <p className="mt-2 text-[11px] text-[#777]">No contracts found for this client in the last 3 years.</p>}
+      <p className="text-[11px] text-cal-ink-3">Ranked by bags shipped to this client, from sys contracts</p>
+      {rows.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
       {rows.map((r) => (
         <SupplierHover key={r.companyId} companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
           <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
@@ -128,10 +128,10 @@ export default function SupplierPanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="+ Add a supplier"
-        className="mt-2 w-full rounded-md border border-dashed border-[#2D5A47] bg-white px-2 py-1.5 text-xs placeholder:text-[#2D5A47]"
+        className="mt-2 w-full rounded-md border border-dashed border-accent bg-cal-card px-2 py-1.5 text-xs placeholder:text-accent"
       />
       {hits && (
-        <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-[#eee] bg-white text-xs">
+        <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
           {hits.map((h) => {
             const display = companyDisplayName(h.name, h.fantasyName);
             const legal = display !== h.name ? h.name : null;
@@ -139,7 +139,7 @@ export default function SupplierPanel({
             return (
               <li key={h.id}>
                 <button
-                  className="flex w-full items-baseline justify-between gap-2 px-2 py-1.5 text-left hover:bg-[#f2f4f1]"
+                  className="flex w-full items-baseline justify-between gap-2 px-2 py-1.5 text-left hover:bg-cal-chip"
                   onClick={() => {
                     if (listed) return goTo(h.id);
                     setExtra([...extra, { companyId: h.id, name: display, detail: [h.city, "to introduce"].filter(Boolean).join(" · ") }]);
@@ -149,16 +149,16 @@ export default function SupplierPanel({
                 >
                   <span className="min-w-0 truncate">
                     <span>{display}</span>
-                    {legal && <span className="text-[#777]"> · {legal}</span>}
-                    {h.city && <span className="text-[#777]"> · {h.city}</span>}
+                    {legal && <span className="text-cal-ink-3"> · {legal}</span>}
+                    {h.city && <span className="text-cal-ink-3"> · {h.city}</span>}
                   </span>
-                  {listed && <span className="shrink-0 text-[11px] text-[#2D5A47]">in the list ↑</span>}
+                  {listed && <span className="shrink-0 text-[11px] text-accent">in the list ↑</span>}
                 </button>
               </li>
             );
           })}
           <li>
-            <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-[#2D5A47] hover:bg-[#f2f4f1]">
+            <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-accent hover:bg-cal-chip">
               + New company in sys ↗
             </a>
           </li>
@@ -167,12 +167,12 @@ export default function SupplierPanel({
       <button
         onClick={plan}
         disabled={pending || selected.length === 0}
-        className="mt-3 w-full rounded-md bg-[#2D5A47] py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+        className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-50"
       >
         {pending ? "Planning route…" : `Plan route with ${selected.length} supplier${selected.length === 1 ? "" : "s"}`}
       </button>
       {report.length > 0 && (
-        <ul className="mt-2 space-y-1 text-[11px] text-[#7a2f29]">
+        <ul className="mt-2 space-y-1 text-[11px] text-cal-error-ink">
           {report.map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}

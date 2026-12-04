@@ -4,11 +4,11 @@ import type { PlanItem } from "@/lib/trips/types";
 
 // Soft fills, no left accent bar (agreed calendar mockup v3).
 export function blockClass(item: PlanItem): string {
-  if (item.kind === "drive") return "bg-[#f1f1f1] text-[#555]";
-  if (item.kind === "meal") return "bg-[#fdf3e1] text-[#6b5320]";
-  if (item.kind === "visit" && item.status === "proposed") return "bg-white border border-dashed border-[#2D5A47] text-[#1a1a1a]";
-  if (item.kind === "visit" && item.status === "declined") return "bg-[#f4e4e2] text-[#7a2f29] line-through";
-  return "bg-[#e3eee8] text-[#1a1a1a]";
+  if (item.kind === "drive") return "bg-cal-drive text-cal-ink-2";
+  if (item.kind === "meal") return "bg-cal-meal text-cal-meal-ink";
+  if (item.kind === "visit" && item.status === "proposed") return "bg-cal-card border border-dashed border-accent text-cal-ink";
+  if (item.kind === "visit" && item.status === "declined") return "bg-cal-error text-cal-error-ink line-through";
+  return "bg-cal-visit text-cal-visit-ink";
 }
 
 const VISIT_STATUS = { confirmed: "Confirmed", proposed: "Awaiting supplier", declined: "Declined" } as const;

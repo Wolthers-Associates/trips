@@ -30,9 +30,9 @@ export function dropMinutes(
 function OvernightSlot({ day, overnight, onChoose }: { day: string; overnight: PlanItem | undefined; onChoose: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
   return (
-    <div ref={setNodeRef} className={`-m-1 rounded p-1 ${isOver ? "bg-[#e3eee8]" : ""}`}>
+    <div ref={setNodeRef} className={`-m-1 rounded p-1 ${isOver ? "bg-cal-visit" : ""}`}>
       <button onClick={onChoose} className="text-left text-[11px] hover:underline">
-        {overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : <span className="text-[#2D5A47]">Choose hotel</span>}
+        {overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : <span className="text-accent">Choose hotel</span>}
       </button>
     </div>
   );
@@ -56,7 +56,7 @@ function DraggableBlock({ item, box, onOpen }: { item: PlanItem; box: React.CSSP
 function DroppableColumn({ day, children }: { day: string; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day:${day}` });
   return (
-    <div ref={setNodeRef} className={isOver ? "bg-[#f2f7f4]" : ""}>
+    <div ref={setNodeRef} className={isOver ? "bg-cal-drop" : ""}>
       {children}
     </div>
   );
@@ -127,7 +127,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
     <DndContext id="trip-calendar" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
       <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div className={`flex min-w-0 flex-1 flex-col lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
-          {error && <p className="mb-2 rounded-md bg-[#f4e4e2] px-3 py-2 text-xs text-[#7a2f29]">{error}</p>}
+          {error && <p className="mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink">{error}</p>}
           <WeekGrid
             trip={trip}
             pxPerHour={pxPerHour}
@@ -176,7 +176,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
       {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>
-          <div className="flex h-full items-center rounded-md border border-[#2D5A47] bg-white px-2 text-xs font-semibold shadow-lg">
+          <div className="flex h-full items-center rounded-md border border-accent bg-cal-card px-2 text-xs font-semibold shadow-lg">
             <span className="truncate">{panelDrag}</span>
           </div>
         </DragOverlay>

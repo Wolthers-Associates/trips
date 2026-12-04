@@ -25,7 +25,7 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
 
   return (
     <span className="inline-flex flex-none items-center gap-2 text-xs">
-      <label className="inline-flex items-center gap-1.5 text-[#555]">
+      <label className="inline-flex items-center gap-1.5 text-cal-ink-2">
         Stage
         <select
           value={stage}
@@ -38,7 +38,7 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
               router.refresh();
             })
           }
-          className="rounded-full border border-[#ddd] bg-white px-1.5 py-0.5 text-xs text-[#1a1a1a]"
+          className="rounded-full border border-cal-field-line bg-cal-card px-1.5 py-0.5 text-xs text-cal-ink"
         >
           {(Object.keys(STAGE_LABEL) as TripStage[]).map((s) => (
             <option key={s} value={s}>{STAGE_LABEL[s]}</option>
@@ -76,13 +76,13 @@ export function RenameKey({ tripKey }: { tripKey: string }) {
             value={key}
             onChange={(e) => setKey(e.target.value.toUpperCase())}
             aria-label="New trip key"
-            className="w-32 rounded-md border border-[#ddd] px-1.5 py-1 font-mono"
+            className="w-32 rounded-md border border-cal-field-line px-1.5 py-1 font-mono"
           />
-          <button disabled={pending} className="rounded-md bg-[#2D5A47] px-2 py-1 text-white disabled:opacity-60">Save key</button>
-          <span className="text-[#777]">Old links keep working.</span>
+          <button disabled={pending} className="rounded-md bg-brand px-2 py-1 text-white disabled:opacity-60">Save key</button>
+          <span className="text-cal-ink-3">Old links keep working.</span>
         </form>
       ) : (
-        <button type="button" onClick={() => setEditing(true)} className="text-[13px] text-[#2D5A47] hover:underline">
+        <button type="button" onClick={() => setEditing(true)} className="text-[13px] text-accent hover:underline">
           Rename key
         </button>
       )}

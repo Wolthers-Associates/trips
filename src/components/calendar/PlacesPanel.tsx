@@ -20,11 +20,11 @@ function PlaceRow({ place, hotelsUrl, onPick }: { place: RankedPlace; hotelsUrl:
   return (
     <div
       ref={setNodeRef}
-      className={`mt-1.5 flex items-stretch rounded-md border border-[#eee] bg-white hover:border-[#2D5A47] ${isDragging ? "opacity-40" : ""}`}
+      className={`mt-1.5 flex items-stretch rounded-md border border-cal-line bg-cal-card hover:border-accent ${isDragging ? "opacity-40" : ""}`}
     >
       <button {...listeners} {...attributes} onClick={onPick} className="min-w-0 flex-1 px-2 py-1.5 text-left">
         <p className="truncate text-xs font-semibold">{place.name}</p>
-        <p className="truncate text-[11px] text-[#777]">{detail(place)}</p>
+        <p className="truncate text-[11px] text-cal-ink-3">{detail(place)}</p>
       </button>
       {hotelsUrl && (
         <a
@@ -32,7 +32,7 @@ function PlaceRow({ place, hotelsUrl, onPick }: { place: RankedPlace; hotelsUrl:
           target="_blank"
           rel="noreferrer"
           onPointerDown={(e) => e.stopPropagation()}
-          className="flex flex-none items-center px-2 text-[11px] text-[#2D5A47] hover:underline [@media(hover:none)]:py-2"
+          className="flex flex-none items-center px-2 text-[11px] text-accent hover:underline [@media(hover:none)]:py-2"
         >
           Hotels.com ↗
         </a>
@@ -72,17 +72,17 @@ export default function PlacesPanel({ tripKey, target, town, adults, onClose }: 
   }
 
   return (
-    <div className={`rounded-xl border border-[#e3e3e3] bg-[#fafafa] p-3 ${pending ? "opacity-60" : ""}`}>
+    <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 ${pending ? "opacity-60" : ""}`}>
       <div className="flex items-start">
         <h3 className="text-xs font-semibold">
           {target.kind === "hotel" ? "Hotels" : "Lunch"} · {formatShortDate(target.day)}
         </h3>
-        <button onClick={onClose} className="ml-auto text-[11px] text-[#777]">Close</button>
+        <button onClick={onClose} className="ml-auto text-[11px] text-cal-ink-3">Close</button>
       </div>
-      {target.kind === "hotel" && <p className="text-[11px] text-[#777]">Click, or drag onto the night</p>}
-      {places === null && <p className="mt-2 text-[11px] text-[#777]">Looking nearby…</p>}
-      {error && <p className="mt-2 text-[11px] text-[#7a2f29]">{error}</p>}
-      {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-[#777]">Nothing found nearby. Plan a visit on this day first.</p>}
+      {target.kind === "hotel" && <p className="text-[11px] text-cal-ink-3">Click, or drag onto the night</p>}
+      {places === null && <p className="mt-2 text-[11px] text-cal-ink-3">Looking nearby…</p>}
+      {error && <p className="mt-2 text-[11px] text-cal-error-ink">{error}</p>}
+      {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">Nothing found nearby. Plan a visit on this day first.</p>}
       {places?.map((p) => (
         <PlaceRow
           key={p.placeId}

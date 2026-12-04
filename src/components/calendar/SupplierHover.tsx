@@ -121,7 +121,7 @@ export default function SupplierHover({
           data-supplier-info=""
           aria-label="Supplier details"
           onClick={() => (pos ? close() : place())}
-          className="absolute right-1 top-1 hidden h-6 w-6 place-items-center rounded-full text-xs text-[#2D5A47] [@media(hover:none)]:grid"
+          className="absolute right-1 top-1 hidden h-6 w-6 place-items-center rounded-full text-xs text-accent [@media(hover:none)]:grid"
         >
           ⓘ
         </button>

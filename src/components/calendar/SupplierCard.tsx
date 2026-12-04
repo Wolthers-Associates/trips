@@ -66,7 +66,7 @@ const initials = (name: string) =>
 function Figure({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[11px] text-[#737373]">{label}</div>
+      <div className="text-[11px] text-cal-ink-3">{label}</div>
       <div className="text-[13px] font-semibold">{value}</div>
     </div>
   );
@@ -87,20 +87,20 @@ export default function SupplierCard({
   const sub = data ? [data.legalName !== data.name ? data.legalName : null, data.town].filter(Boolean).join(" · ") : "";
 
   return (
-    <div className="w-full rounded-xl border border-[#e3e3e3] bg-white p-3.5 text-[#1a1a1a]">
+    <div className="w-full rounded-xl border border-cal-border bg-cal-card p-3.5 text-cal-ink">
       {data && <div className="text-sm font-semibold">{data.name}</div>}
-      {sub && <div className="text-[11px] text-[#737373]">{sub}</div>}
-      <div className="mt-2 flex items-center gap-2 rounded-lg bg-[#eef5f1] px-2 py-1.5">
+      {sub && <div className="text-[11px] text-cal-ink-3">{sub}</div>}
+      <div className="mt-2 flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5">
         {host ? (
           <>
-            <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-[#2D5A47] text-[10px] font-semibold text-white">{initials(host.name)}</span>
+            <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-brand text-[10px] font-semibold text-white">{initials(host.name)}</span>
             <div className="min-w-0">
-              <div className="text-[11px] text-[#737373]">Hosted by</div>
+              <div className="text-[11px] text-cal-ink-3">Hosted by</div>
               <div className="text-[12.5px] font-semibold">{host.name}{host.role ? ` (${host.role})` : ""}</div>
             </div>
           </>
         ) : (
-          <div className="text-[12.5px] text-[#555]">No host chosen yet</div>
+          <div className="text-[12.5px] text-cal-ink-2">No host chosen yet</div>
         )}
       </div>
       {data ? (
@@ -111,9 +111,9 @@ export default function SupplierCard({
           <Figure label="Last visit" value={lastVisitLabel(data.lastVisit)} />
         </div>
       ) : (
-        <p className="mt-2.5 text-[11px] text-[#737373]">{stats === "loading" ? "Loading…" : "Couldn't load the numbers."}</p>
+        <p className="mt-2.5 text-[11px] text-cal-ink-3">{stats === "loading" ? "Loading…" : "Couldn't load the numbers."}</p>
       )}
-      <div className="mt-2.5 border-t border-[#eee] pt-2 text-[11px] text-[#737373]">Staff only · from sys contracts</div>
+      <div className="mt-2.5 border-t border-cal-line pt-2 text-[11px] text-cal-ink-3">Staff only · from sys contracts</div>
     </div>
   );
 }

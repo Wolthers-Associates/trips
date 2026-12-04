@@ -60,9 +60,9 @@ export default function WeekGrid({
         <div className={`grid ${FIXED_PART}`} style={template}>
           <div />
           {days.map((day) => (
-            <div key={day} className="border-b border-l border-[#eee] px-2 py-2 text-xs font-semibold">
+            <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
               {formatShortDate(day)}
-              <span className="block font-normal text-[#777]">{dayRoute(trip.items.filter((i) => i.day === day))}</span>
+              <span className="block font-normal text-cal-ink-3">{dayRoute(trip.items.filter((i) => i.day === day))}</span>
             </div>
           ))}
         </div>
@@ -71,7 +71,7 @@ export default function WeekGrid({
           <div className="grid" style={template}>
             <div className="relative" style={{ height }}>
               {HOURS.map((h) => (
-                <div key={h} className="-translate-y-1.5 pr-1.5 text-right text-[10px] text-[#999] lg:first:translate-y-0" style={{ height: pxPerHour }}>
+                <div key={h} className="-translate-y-1.5 pr-1.5 text-right text-[10px] text-cal-faint lg:first:translate-y-0" style={{ height: pxPerHour }}>
                   {String(h).padStart(2, "0")}
                 </div>
               ))}
@@ -96,10 +96,10 @@ export default function WeekGrid({
                 });
               const column = (
                 <div
-                  className="relative border-l border-[#eee]"
+                  className="relative border-l border-cal-line"
                   style={{
                     height,
-                    backgroundImage: `repeating-linear-gradient(#fff 0 ${pxPerHour - 1}px, #f2f2f2 ${pxPerHour - 1}px ${pxPerHour}px)`,
+                    backgroundImage: `repeating-linear-gradient(var(--t-cal-card) 0 ${pxPerHour - 1}px, var(--t-cal-hour) ${pxPerHour - 1}px ${pxPerHour}px)`,
                   }}
                 >
                   {blocks}
@@ -111,13 +111,13 @@ export default function WeekGrid({
         </div>
 
         <div className={`grid ${FIXED_PART}`} style={template}>
-          <div className="flex items-center justify-center border-t border-[#eee] text-[#999]">
+          <div className="flex items-center justify-center border-t border-cal-line text-cal-faint">
             <BedIcon />
           </div>
           {days.map((day) => {
             const overnight = trip.items.find((i) => i.day === day && i.kind === "overnight");
             return (
-              <div key={day} className="border-l border-t border-[#eee] px-2 py-2 text-[11px] text-[#555]">
+              <div key={day} className="border-l border-t border-cal-line px-2 py-2 text-[11px] text-cal-ink-2">
                 {renderOvernight ? renderOvernight(day, overnight) : overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : ""}
               </div>
             );
