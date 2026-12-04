@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
 import { minutesAt } from "@/lib/planner/layout";
@@ -72,8 +72,18 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [bodyRef, pxPerHour] = useHourScale();
+  // A supplier or hotel dragged out of the side panel, which clips what leaves it
+  // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
+  const [panelDrag, setPanelDrag] = useState<string | null>(null);
+
+  function onDragStart({ active }: DragStartEvent) {
+    const id = String(active.id);
+    if (id.startsWith("supplier:")) setPanelDrag(String(active.data.current?.name ?? ""));
+    else if (id.startsWith("hotel:")) setPanelDrag((active.data.current?.place as RankedPlace | undefined)?.name ?? "");
+  }
 
   function onDragEnd({ active, over, delta }: DragEndEvent) {
+    setPanelDrag(null);
     if (!over || typeof over.id !== "string") return;
     if (over.id.startsWith("night:") && String(active.id).startsWith("hotel:")) {
       const place = active.data.current?.place as RankedPlace | undefined;
@@ -105,9 +115,9 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   }
 
   return (
-    <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-      <div className="flex flex-col gap-3 p-3 lg:flex-row">
-        <div className={`min-w-0 flex-1 ${pending ? "opacity-70" : ""}`}>
+    <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
+      <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+        <div className={`flex min-w-0 flex-1 flex-col lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
           {error && <p className="mb-2 rounded-md bg-[#f4e4e2] px-3 py-2 text-xs text-[#7a2f29]">{error}</p>}
           <WeekGrid
             trip={trip}
@@ -126,7 +136,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
             )}
           />
         </div>
-        <aside className="flex w-full flex-col gap-3 lg:w-64">
+        <aside className="flex w-full flex-col gap-3 lg:w-[268px] lg:flex-none lg:overflow-y-auto lg:pb-3 lg:*:shrink-0">
           {placeTarget && <PlacesPanel tripKey={trip.key} target={placeTarget} onClose={() => setPlaceTarget(null)} />}
           <SupplierPanel
             tripKey={trip.key}
@@ -137,6 +147,13 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
         </aside>
       </div>
       {open && <VisitPopover item={open} onClose={() => setOpen(null)} />}
+      {panelDrag !== null && (
+        <DragOverlay dropAnimation={null}>
+          <div className="flex h-full items-center rounded-md border border-[#2D5A47] bg-white px-2 text-xs font-semibold shadow-lg">
+            <span className="truncate">{panelDrag}</span>
+          </div>
+        </DragOverlay>
+      )}
     </DndContext>
   );
 }

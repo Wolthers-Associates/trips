@@ -1,3 +1,5 @@
+import type { TripStage } from "./types";
+
 // Trip dates are plain YYYY-MM-DD strings. Everything here works in UTC so a
 // server in another timezone never moves a visit to the wrong day.
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -55,3 +57,11 @@ export function tripDays(startDate: string, endDate: string): string[] {
   }
   return days;
 }
+
+/** How a trip's stage reads, on the calendar and the dashboard. */
+export const STAGE_LABEL: Record<TripStage, string> = {
+  draft: "Draft",
+  sent: "Sent to client",
+  approved: "Approved",
+  confirmed: "Confirmed",
+};

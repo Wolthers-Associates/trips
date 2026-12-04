@@ -1,33 +1,41 @@
 import Link from "next/link";
-import { formatDuration, formatKm, formatShortDate } from "@/lib/trips/format";
-import type { TripStage, TripView } from "@/lib/trips/types";
+import { formatDuration, formatKm, formatShortDate, STAGE_LABEL } from "@/lib/trips/format";
+import type { TripView } from "@/lib/trips/types";
+import { RenameKey, StageSelect } from "./StageControl";
 
-export const STAGE_LABEL: Record<TripStage, string> = {
-  draft: "Draft",
-  sent: "Sent to client",
-  approved: "Approved",
-  confirmed: "Confirmed",
-};
+// Defined beside the other trip formatting, so the dashboard can use it
+// without pulling in the calendar's staff controls and their server actions.
+export { STAGE_LABEL };
 
-export default function CalendarHeader({ trip, actions }: { trip: TripView; actions?: React.ReactNode }) {
+// One line from 1024px wide: the title and the dates give way (ellipsis)
+// before anything wraps. Only the open key form may push it onto a second line.
+export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripView; isStaff: boolean; actions?: React.ReactNode }) {
   const drives = trip.items.filter((i) => i.kind === "drive");
   const km = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
   const minutes = drives.reduce((s, i) => s + (i.durationS ?? 0), 0) / 60;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#eee] px-4 py-3">
-      <h1 className="text-base font-semibold">{trip.title}</h1>
-      <span className="rounded-md bg-[#f2f4f1] px-2 py-0.5 font-mono text-xs text-[#2D5A47]">{trip.key}</span>
-      <span className="rounded-full border border-[#ddd] px-2 py-0.5 text-[11px] text-[#555]">{STAGE_LABEL[trip.stage]}</span>
-      {trip.changedSinceSent && (
-        <span className="rounded-full bg-[#fdf3e1] px-2 py-0.5 text-[11px] text-[#6b5320]">Changed since sent</span>
+    <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#eee] px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap">
+      <Link href="/" className="flex-none whitespace-nowrap border-r border-[#eee] py-1 pr-2.5 text-[13px] font-medium text-[#2D5A47] hover:underline">
+        ← Trips
+      </Link>
+      <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate">{trip.title}</h1>
+      <span className="flex-none rounded-md bg-[#f2f4f1] px-2 py-0.5 font-mono text-xs text-[#2D5A47]">{trip.key}</span>
+      {isStaff ? (
+        <StageSelect tripKey={trip.key} stage={trip.stage} />
+      ) : (
+        <span className="flex-none whitespace-nowrap rounded-full border border-[#ddd] px-2 py-0.5 text-[11px] text-[#555]">{STAGE_LABEL[trip.stage]}</span>
       )}
-      <span className="text-xs text-[#777]">
+      {trip.changedSinceSent && (
+        <span className="flex-none whitespace-nowrap rounded-full bg-[#fdf3e1] px-2 py-0.5 text-[11px] text-[#6b5320]">Changed since sent</span>
+      )}
+      <span className="text-xs text-[#777] lg:min-w-0 lg:truncate">
         {formatShortDate(trip.startDate)} – {formatShortDate(trip.endDate)}
         {km > 0 && ` · ${formatKm(km)} · ${formatDuration(minutes)} driving`}
       </span>
-      <div className="ml-auto flex items-center gap-3">
-        <Link href={`/trips/${trip.key}`} className="text-sm text-[#2D5A47] hover:underline">
+      <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap">
+        {isStaff && <RenameKey tripKey={trip.key} />}
+        <Link href={`/trips/${trip.key}`} className="text-[13px] text-[#2D5A47] hover:underline">
           Itinerary view
         </Link>
         {actions}

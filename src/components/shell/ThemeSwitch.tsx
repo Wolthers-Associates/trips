@@ -12,7 +12,7 @@ export function applyTheme(theme: ThemePref): void {
 
 const ICON = { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
-const OPTIONS: { value: ThemePref; label: string; title?: string; icon: React.ReactNode }[] = [
+export const THEME_OPTIONS: { value: ThemePref; label: string; title?: string; icon: React.ReactNode }[] = [
   {
     value: "light",
     label: "Light",
@@ -49,7 +49,7 @@ const OPTIONS: { value: ThemePref; label: string; title?: string; icon: React.Re
 export default function ThemeSwitch({ value, onChange }: { value: ThemePref; onChange: (theme: ThemePref) => void }) {
   return (
     <div className="flex gap-[18px]">
-      {OPTIONS.map((o) => {
+      {THEME_OPTIONS.map((o) => {
         const on = o.value === value;
         return (
           <button

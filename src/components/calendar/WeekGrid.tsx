@@ -7,6 +7,9 @@ export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.
 export type ColumnRenderer = (day: string, children: React.ReactNode) => React.ReactNode;
 export type OvernightRenderer = (day: string, overnight: PlanItem | undefined) => React.ReactNode;
 
+// The day names and the hotel row never scroll; they only keep the gutter.
+const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable]";
+
 const HOURS = Array.from({ length: GRID.toHour - GRID.fromHour }, (_, i) => GRID.fromHour + i);
 
 function dayRoute(items: PlanItem[]): string {
@@ -25,7 +28,11 @@ const BedIcon = () => (
 // overnight row under each day. Editing wraps columns and blocks via the
 // render props; without them the grid is read-only. Three stacked grids share
 // one column template inside one horizontal scroller; the middle one (the
-// hours) is `bodyRef` and scrolls vertically when the hours don't fit.
+// hours) is `bodyRef` and scrolls vertically when the hours don't fit. From
+// 1024px wide all three reserve the same scrollbar gutter, so the day names and
+// the hotel row line up with the hours whether or not those scroll, and the
+// container is at least as wide as the grid, so none of the three scrolls
+// sideways on its own.
 export default function WeekGrid({
   trip,
   pxPerHour = GRID.pxPerHour,
@@ -49,8 +56,8 @@ export default function WeekGrid({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-x-auto">
-      <div className="flex min-h-0 min-w-[720px] flex-1 flex-col">
-        <div className="grid" style={template}>
+      <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min">
+        <div className={`grid ${FIXED_PART}`} style={template}>
           <div />
           {days.map((day) => (
             <div key={day} className="border-b border-l border-[#eee] px-2 py-2 text-xs font-semibold">
@@ -60,11 +67,11 @@ export default function WeekGrid({
           ))}
         </div>
 
-        <div ref={bodyRef} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        <div ref={bodyRef} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:[scrollbar-gutter:stable]">
           <div className="grid" style={template}>
             <div className="relative" style={{ height }}>
               {HOURS.map((h) => (
-                <div key={h} className="-translate-y-1.5 pr-1.5 text-right text-[10px] text-[#999]" style={{ height: pxPerHour }}>
+                <div key={h} className="-translate-y-1.5 pr-1.5 text-right text-[10px] text-[#999] lg:first:translate-y-0" style={{ height: pxPerHour }}>
                   {String(h).padStart(2, "0")}
                 </div>
               ))}
@@ -103,7 +110,7 @@ export default function WeekGrid({
           </div>
         </div>
 
-        <div className="grid" style={template}>
+        <div className={`grid ${FIXED_PART}`} style={template}>
           <div className="flex items-center justify-center border-t border-[#eee] text-[#999]">
             <BedIcon />
           </div>

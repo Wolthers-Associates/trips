@@ -27,7 +27,7 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
   }, [item.companyId]);
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-80 rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl" role="dialog" aria-label={`Visit ${item.title}`}>
+    <div className="fixed bottom-4 right-4 z-40 w-80 rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
       <div className="flex items-start">
         <div>
           <p className="font-semibold">{item.title}</p>

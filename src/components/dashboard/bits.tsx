@@ -1,6 +1,6 @@
-import { STAGE_LABEL } from "@/components/calendar/CalendarHeader";
 import type { Audience } from "@/components/shell/menu";
 import type { TripCard } from "@/lib/trips/dashboard-model";
+import { STAGE_LABEL } from "@/lib/trips/format";
 import type { TripStage } from "@/lib/trips/types";
 
 const STAGE_CLASS: Record<TripStage, string> = {

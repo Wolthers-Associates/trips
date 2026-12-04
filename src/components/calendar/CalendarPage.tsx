@@ -6,37 +6,79 @@ import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { TripView } from "@/lib/trips/types";
 import CalendarHeader from "./CalendarHeader";
 import DndCalendar from "./DndCalendar";
-import StageControl from "./StageControl";
 import EmailOverviewDialog from "./EmailOverviewDialog";
+import { useHourScale } from "./useHourScale";
 import WeekGrid from "./WeekGrid";
 
-export default function CalendarPage({ trip, isStaff, suggestions = [] }: { trip: TripView; isStaff: boolean; suggestions?: SupplierSuggestion[] }) {
+const swatch = "h-[9px] w-[9px] flex-none rounded-[2px] border";
+const LEGEND: { label: string; swatch: string }[] = [
+  { label: "Visit, confirmed", swatch: `${swatch} border-[#c9cfcb] bg-[#e3eee8]` },
+  { label: "Visit, awaiting supplier", swatch: `${swatch} border-dashed border-[#2D5A47]` },
+  { label: "Drive", swatch: `${swatch} border-[#c9cfcb] bg-[#f1f1f1]` },
+  { label: "Meal", swatch: `${swatch} border-[#c9cfcb] bg-[#fdf3e1]` },
+];
+
+// Clients and link visitors: the same calendar, read-only, without the side panel.
+function ReadOnlyCalendar({ trip }: { trip: TripView }) {
+  const [bodyRef, pxPerHour] = useHourScale();
+  return (
+    <div className="p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
+      <WeekGrid trip={trip} pxPerHour={pxPerHour} bodyRef={bodyRef} />
+    </div>
+  );
+}
+
+// From 1024px wide the page is exactly the window's height and nothing scrolls
+// it: bar, header line, calendar (which takes what's left), legend. Each level
+// down to WeekGrid passes that height on (flex-1 / min-h-0 / h-full). Narrower,
+// the page scrolls as before.
+export default function CalendarPage({
+  trip,
+  isStaff,
+  suggestions = [],
+  bar,
+}: {
+  trip: TripView;
+  isStaff: boolean;
+  suggestions?: SupplierSuggestion[];
+  bar: React.ReactNode;
+}) {
   const [emailOpen, setEmailOpen] = useState(false);
   const travellerEmails = trip.travellers.flatMap((t) => (t.email ? [t.email] : []));
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
 
   return (
-    <main data-pinned className="min-h-screen bg-[#f6f7f5] p-3 text-[#1a1a1a] md:p-6">
-      <div className="overflow-hidden rounded-xl border border-[#e3e3e3] bg-white">
-        <CalendarHeader
-          trip={trip}
-          actions={
-            isStaff && (
-              <button onClick={() => setEmailOpen(true)} className="rounded-lg bg-[#2D5A47] px-3 py-1.5 text-sm font-semibold text-white">
-                Email overview
-              </button>
-            )
-          }
-        />
-        {isStaff && <StageControl tripKey={trip.key} stage={trip.stage} />}
-        {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} /> : <WeekGrid trip={trip} />}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-4 text-[11px] text-[#666]">
-        <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#e3eee8] align-[-1px]" />Visit, confirmed</span>
-        <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-[#2D5A47] align-[-1px]" />Visit, awaiting supplier</span>
-        <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#f1f1f1] align-[-1px]" />Drive</span>
-        <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#fdf3e1] align-[-1px]" />Meal</span>
-      </div>
+    <div data-pinned className="flex min-h-screen flex-col bg-[#f6f7f5] text-[#1a1a1a] lg:h-dvh lg:min-h-0 lg:overflow-hidden">
+      {bar}
+      <main className="flex flex-1 flex-col p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
+        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[#e3e3e3] bg-white lg:min-h-0 lg:rounded-b-none lg:border-b-0">
+          <CalendarHeader
+            trip={trip}
+            isStaff={isStaff}
+            actions={
+              isStaff && (
+                <button onClick={() => setEmailOpen(true)} className="rounded-lg bg-[#2D5A47] px-3 py-1.5 text-[13px] font-semibold text-white">
+                  Email overview
+                </button>
+              )
+            }
+          />
+          <div className="flex min-h-0 flex-1 flex-col">
+            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} /> : <ReadOnlyCalendar trip={trip} />}
+          </div>
+        </div>
+      </main>
+      <ul
+        aria-label="Legend"
+        className="m-0 flex h-6 flex-none list-none items-center gap-4 overflow-x-auto whitespace-nowrap border-t border-[#e3e3e3] bg-white px-4 text-[10.5px] text-[#555]"
+      >
+        {LEGEND.map((l) => (
+          <li key={l.label} className="inline-flex items-center gap-[5px]">
+            <span aria-hidden className={l.swatch} />
+            {l.label}
+          </li>
+        ))}
+      </ul>
       {emailOpen && (
         <EmailOverviewDialog
           tripKey={trip.key}
@@ -45,6 +87,6 @@ export default function CalendarPage({ trip, isStaff, suggestions = [] }: { trip
           onClose={() => setEmailOpen(false)}
         />
       )}
-    </main>
+    </div>
   );
 }

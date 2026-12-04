@@ -1,0 +1,63 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { johJohTrip } from "@/test/trip-fixture";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/app/trips/[key]/actions", () => ({
+  addVisitAction: vi.fn(),
+  moveItemAction: vi.fn(),
+  setOvernightAction: vi.fn(),
+  planTripAction: vi.fn(),
+  renameTripKeyAction: vi.fn(),
+  setStageAction: vi.fn(),
+  setVisitStatusAction: vi.fn(),
+  setVisitLocationAction: vi.fn(),
+  setMealPlaceAction: vi.fn(),
+  suggestPlacesAction: vi.fn(),
+}));
+
+import CalendarPage from "./CalendarPage";
+
+const bar = <nav aria-label="Main">The bar</nav>;
+const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).parentElement!;
+
+describe("CalendarPage", () => {
+  it("links back to the trips list", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+    expect(screen.getByRole("link", { name: "← Trips" })).toHaveAttribute("href", "/");
+  });
+
+  it("puts Stage and Rename key in the header line for staff, with no stage row of its own", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    const line = headerLine();
+    expect(within(line).getByRole("link", { name: "← Trips" })).toBeInTheDocument();
+    expect(within(line).getByRole("combobox", { name: /^Stage/ })).toHaveValue("draft");
+    expect(within(line).getByRole("button", { name: "Rename key" })).toBeInTheDocument();
+    expect(within(line).getByRole("button", { name: "Email overview" })).toBeInTheDocument();
+    expect(screen.getAllByRole("combobox", { name: /^Stage/ })).toHaveLength(1);
+    expect(screen.queryByText("Rename trip key")).toBeNull();
+  });
+
+  it("shows others the stage as a label, without staff controls", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+    const line = headerLine();
+    expect(within(line).getByText("Draft")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Stage/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rename key" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Email overview" })).toBeNull();
+    expect(within(line).getByRole("link", { name: "Itinerary view" })).toHaveAttribute("href", "/trips/JOH-JUL27");
+  });
+
+  it("shows the legend with the four kinds", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+    const legend = screen.getByRole("list", { name: "Legend" });
+    for (const label of ["Visit, confirmed", "Visit, awaiting supplier", "Drive", "Meal"]) {
+      expect(within(legend).getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  it("renders the bar it's given", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("The bar");
+  });
+});
