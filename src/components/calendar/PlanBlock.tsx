@@ -1,11 +1,14 @@
 import { driveDetail } from "@/lib/trips/describe";
 import { formatClock } from "@/lib/trips/format";
-import type { PlanItem } from "@/lib/trips/types";
+import { PLACE_KINDS, type PlaceKind, type PlanItem } from "@/lib/trips/types";
+
+const isPlace = (item: PlanItem) => PLACE_KINDS.includes(item.kind as PlaceKind);
 
 // Soft fills, no left accent bar (agreed calendar mockup v3).
 export function blockClass(item: PlanItem): string {
   if (item.kind === "drive") return "bg-cal-drive text-cal-ink-2";
   if (item.kind === "meal") return "bg-cal-meal text-cal-meal-ink";
+  if (isPlace(item)) return "bg-cal-card border border-cal-swatch-line text-cal-ink";
   if (item.kind === "visit" && item.status === "proposed") return "bg-cal-card border border-dashed border-accent text-cal-ink";
   if (item.kind === "visit" && item.status === "declined") return "bg-cal-error text-cal-error-ink line-through";
   return "bg-cal-visit text-cal-visit-ink";
@@ -25,7 +28,7 @@ export default function PlanBlock({ item, className = "", style }: { item: PlanI
       ) : (
         <>
           <p className="font-semibold">{item.title}</p>
-          {item.kind === "visit" && item.place?.town && <p>{item.place.town}</p>}
+          {(item.kind === "visit" || isPlace(item)) && item.place?.town && <p>{item.place.town}</p>}
           {range && <p>{range}</p>}
           {item.kind === "visit" && item.status && <p>{VISIT_STATUS[item.status]}</p>}
         </>

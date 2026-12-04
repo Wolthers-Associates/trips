@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { johJohTrip } from "@/test/trip-fixture";
-import PlanBlock from "./PlanBlock";
+import { item, johJohTrip } from "@/test/trip-fixture";
+import PlanBlock, { blockClass } from "./PlanBlock";
 
 const trip = johJohTrip();
 
@@ -27,5 +27,13 @@ describe("PlanBlock", () => {
     render(<PlanBlock item={trip.items[0]} />);
     expect(screen.getByText("Drive 5h 30 · 440 km")).toBeInTheDocument();
     expect(screen.getByText("(Imigrantes, Bandeirantes, Anhanguera)")).toBeInTheDocument();
+  });
+
+  it("gives pickup, stop and drop-off the same plain card, and a pickup its town", () => {
+    for (const kind of ["start", "stop", "finish"] as const) {
+      expect(blockClass(item({ kind }))).toBe("bg-cal-card border border-cal-swatch-line text-cal-ink");
+    }
+    render(<PlanBlock item={item({ kind: "start", title: "Pick up · Tivoli", place: { label: "Tivoli", lat: 0, lng: 0, town: "São Paulo" } })} />);
+    expect(screen.getByText("São Paulo")).toBeInTheDocument();
   });
 });

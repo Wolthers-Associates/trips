@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { johJohTrip } from "@/test/trip-fixture";
+import { item, johJohTrip } from "@/test/trip-fixture";
 import { makeDefaultIntro, renderOverviewEmail } from "./overview";
 
 const opts = { intro: "Hi", onlineUrl: "https://trips.wolthers.com/trips/JOH-JUL27", mapUrl: "https://trips.wolthers.com/trips/JOH-JUL27/map.png" };
@@ -64,5 +64,15 @@ describe("renderOverviewEmail", () => {
     const { html, text } = renderOverviewEmail(trip, opts);
     expect(text).toContain("Patrocínio (2h) · Hosted by João Silva");
     expect(html).toContain("Patrocínio (2h) · Hosted by João Silva");
+  });
+
+  it("lists a pickup with its town unless the title already has it", () => {
+    const place = (town: string) => ({ label: town, lat: 0, lng: 0, town });
+    const a = johJohTrip({ items: [item({ kind: "start", startMin: 300, endMin: 315, title: "Pick up · Hotel Unique", place: place("São Paulo") })] });
+    expect(renderOverviewEmail(a, opts).text).toContain("05:00 Pick up · Hotel Unique, São Paulo");
+    const b = johJohTrip({ items: [item({ kind: "start", startMin: 300, endMin: 315, title: "Pick up · Tivoli São Paulo", place: place("São Paulo") })] });
+    const text = renderOverviewEmail(b, opts).text;
+    expect(text).toContain("05:00 Pick up · Tivoli São Paulo");
+    expect(text).not.toContain("Tivoli São Paulo, São Paulo");
   });
 });

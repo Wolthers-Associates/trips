@@ -16,6 +16,7 @@ const LEGEND: { label: string; swatch: string }[] = [
   { label: "Visit, awaiting supplier", swatch: `${swatch} border-dashed border-accent` },
   { label: "Drive", swatch: `${swatch} border-cal-swatch-line bg-cal-drive` },
   { label: "Meal", swatch: `${swatch} border-cal-swatch-line bg-cal-meal` },
+  { label: "Pick up, stop, drop off", swatch: `${swatch} border-cal-swatch-line bg-cal-card` },
 ];
 
 // Clients and link visitors: the same calendar, read-only, without the side panel.

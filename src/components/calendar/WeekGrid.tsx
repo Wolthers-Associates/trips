@@ -1,6 +1,6 @@
 import { blockBox, GRID, laneBox } from "@/lib/planner/layout";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
-import type { PlanItem, TripView } from "@/lib/trips/types";
+import { PLACE_KINDS, type PlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlanBlock from "./PlanBlock";
 
 export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.ReactNode;
@@ -13,7 +13,7 @@ const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable]";
 const HOURS = Array.from({ length: GRID.toHour - GRID.fromHour }, (_, i) => GRID.fromHour + i);
 
 function dayRoute(items: PlanItem[]): string {
-  const towns = items.filter((i) => i.kind === "visit" && i.place?.town).map((i) => i.place!.town!);
+  const towns = items.filter((i) => (i.kind === "visit" || PLACE_KINDS.includes(i.kind as PlaceKind)) && i.place?.town).map((i) => i.place!.town!);
   const unique = towns.filter((t, i) => towns.indexOf(t) === i);
   return unique.length > 1 ? `${unique[0]} → ${unique[unique.length - 1]}` : (unique[0] ?? "");
 }

@@ -49,6 +49,9 @@ function lines(item: PlanItem): Line[] {
         .join(" · ");
       return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
     }
+    case "start":
+    case "stop":
+    case "finish":
     case "overnight": {
       const town = item.place?.town;
       return [{ time, text: town && !item.title.includes(town) ? `${item.title}, ${town}` : item.title }];

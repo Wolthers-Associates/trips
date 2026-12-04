@@ -193,4 +193,34 @@ describe("ItineraryPage", () => {
       expect(client.container.querySelector("[data-day]")!.parentElement!.innerHTML).toBe(visitorMain);
     });
   });
+
+  it("shows a pickup, a stop and a drop-off as rows with their town", () => {
+    const place = (town: string) => ({ label: town, lat: -23, lng: -46, town });
+    const trip = johJohTrip({
+      items: [
+        item({ kind: "finish", startMin: 900, endMin: 915, title: "Drop off · Guarulhos airport (GRU)", place: place("Guarulhos") }),
+        item({ kind: "start", startMin: 300, endMin: 315, title: "Pick up · Tivoli São Paulo", place: place("São Paulo") }),
+        item({ kind: "stop", startMin: 600, endMin: 630, title: "Varginha", place: place("Varginha") }),
+      ],
+    });
+    const { container } = render(<ItineraryPage trip={trip} isStaff={false} />);
+    const text = container.textContent ?? "";
+    const titles = ["Pick up · Tivoli São Paulo", "Varginha", "Drop off · Guarulhos airport (GRU)"];
+    const at = titles.map((t) => text.indexOf(t));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at[0]).toBeLessThan(at[1]);
+    expect(at[1]).toBeLessThan(at[2]);
+    expect(screen.getByText("São Paulo")).toBeInTheDocument();
+    expect(screen.getByText("Guarulhos")).toBeInTheDocument();
+    expect(screen.getAllByText("Varginha")).toHaveLength(2);
+    expect(screen.getByText(/No visits/)).toBeInTheDocument();
+  });
+
+  it("never shows a stop's notes to a visitor", () => {
+    const trip = johJohTrip({
+      items: [item({ kind: "stop", startMin: 600, endMin: 630, title: "Varginha", notes: "gate code 1234", place: { label: "V", lat: 0, lng: 0, town: "Varginha" } })],
+    });
+    render(<ItineraryPage trip={trip} isStaff={false} />);
+    expect(screen.queryByText("gate code 1234")).toBeNull();
+  });
 });

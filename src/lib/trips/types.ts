@@ -1,5 +1,7 @@
 export type TripStage = "draft" | "sent" | "approved" | "confirmed";
-export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other";
+export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other" | "start" | "finish" | "stop";
+export const PLACE_KINDS = ["start", "stop", "finish"] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
 export type VisitStatus = "proposed" | "confirmed" | "declined";
 export type LocationPrecision = "address" | "city" | "pin" | "place";
 
