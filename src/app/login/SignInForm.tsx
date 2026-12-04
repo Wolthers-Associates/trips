@@ -115,10 +115,12 @@ export function SignInForm() {
         return;
       }
       const { error } = await auth.updateUser({ password: secret });
-      if (error) {
-        setError(WENT_WRONG);
+      // Supabase refuses a password equal to the current one; it's already set, so that counts as done.
+      if (!error || error.code === "same_password") router.replace("/");
+      else {
+        setError(error.code === "weak_password" ? "That password isn't strong enough. Try a different one." : WENT_WRONG);
         setBusy(false);
-      } else router.replace("/");
+      }
     }
   }
 

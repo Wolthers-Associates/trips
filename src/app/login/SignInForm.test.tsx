@@ -144,6 +144,35 @@ describe("SignInForm", () => {
     expect(auth.updateUser).toHaveBeenCalledWith({ password: "longenough1" });
   });
 
+  async function saveNewPassword(error: { code?: string; message: string } | null) {
+    auth.verifyOtp.mockResolvedValue({ error: null });
+    auth.updateUser.mockResolvedValue({ error });
+    const user = await toCodeStep();
+    await user.type(screen.getByLabelText("6-digit code"), "482913");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText("New password"), "longenough1");
+    await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  }
+
+  it("a new password equal to the current one counts as saved", async () => {
+    await saveNewPassword({ code: "same_password", message: "New password should be different from the old password." });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a password the project's rules refuse says so, and stays on the step", async () => {
+    await saveNewPassword({ code: "weak_password", message: "Password is known to be weak and easy to guess" });
+    expect(await screen.findByText("That password isn't strong enough. Try a different one.")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "Save and continue" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("any other refusal of the new password gets the neutral line", async () => {
+    await saveNewPassword({ code: "unexpected_failure", message: "boom" });
+    expect(await screen.findByText("Something went wrong. Try again.")).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("Change goes back to the start with the email kept", async () => {
     const user = await typeAndContinue("thomas@johjoh.com");
     await user.click(await screen.findByRole("button", { name: "Change" }));
