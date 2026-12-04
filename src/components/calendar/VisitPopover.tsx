@@ -37,7 +37,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
   }, [item.companyId]);
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-80 rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
+    <div className="fixed bottom-4 right-4 z-40 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
       {item.companyId && (
         // No hover on touch screens: the supplier card shows here instead.
         <div className="mb-3 hidden [@media(hover:none)]:block">

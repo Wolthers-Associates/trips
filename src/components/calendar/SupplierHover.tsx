@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDndContext } from "@dnd-kit/core";
 import SupplierCard from "./SupplierCard";
@@ -27,6 +27,7 @@ export default function SupplierHover({
   children: React.ReactNode;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pos, setPos] = useState<Pos | null>(null);
   const { active } = useDndContext();
@@ -55,6 +56,14 @@ export default function SupplierHover({
     timer.current = setTimeout(place, 200);
   }, [clear, place]);
 
+  // Once the card is on screen, keep its whole height inside the window.
+  useLayoutEffect(() => {
+    const h = cardRef.current?.offsetHeight;
+    if (!pos || !h) return;
+    const top = Math.max(GAP, Math.min(pos.top, window.innerHeight - h - GAP));
+    if (top !== pos.top) setPos({ ...pos, top });
+  }, [pos]);
+
   useEffect(() => clear, [clear]);
   useEffect(() => {
     if (dragging) close();
@@ -79,9 +88,17 @@ export default function SupplierHover({
       ref={wrap}
       className={touchButton ? "relative" : "contents"}
       onPointerEnter={(e) => e.pointerType !== "touch" && !dragging && openSoon()}
-      onPointerLeave={close}
-      onFocus={(e) => !(e.target as HTMLElement).dataset.supplierInfo && !dragging && openSoon()}
-      onBlur={close}
+      onPointerLeave={(e) => e.pointerType !== "touch" && close()}
+      onFocus={(e) => {
+        // Keyboard focus only: a tap focuses too, and must not open the card.
+        let keyboard = false;
+        try { keyboard = (e.target as Element).matches(":focus-visible"); } catch { /* old engines */ }
+        if (keyboard && !dragging) openSoon();
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget instanceof Node && wrap.current?.contains(e.relatedTarget)) return;
+        close();
+      }}
     >
       {children}
       {touchButton && (
@@ -97,7 +114,7 @@ export default function SupplierHover({
       )}
       {pos && !dragging &&
         createPortal(
-          <div className="pointer-events-none fixed z-50" style={{ top: pos.top, left: pos.left, width: CARD_W }}>
+          <div ref={cardRef} className="pointer-events-none fixed z-50" style={{ top: pos.top, left: pos.left, width: CARD_W }}>
             <div className="shadow-xl rounded-xl">
               <SupplierCard companyId={companyId} tripKey={tripKey} host={host} />
             </div>

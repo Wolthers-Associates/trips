@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { DndContext } from "@dnd-kit/core";
 import SupplierCard, { resetSupplierStatsCache } from "./SupplierCard";
 import SupplierHover from "./SupplierHover";
@@ -43,6 +43,10 @@ describe("SupplierCard", () => {
     expect(screen.getByText("3 years, this client").nextSibling?.textContent).toBe("8,800 bags");
     expect(screen.getByText("Last visit").nextSibling?.textContent).toBe("Mar 2025");
     expect(screen.getByText("Staff only · from sys contracts")).toBeTruthy();
+    const text = document.body.textContent ?? "";
+    const order = ["EXPOCACCER", "Hosted by", `${year}, all clients`, `${year}, this client`, "3 years, this client", "Last visit", "Staff only"].map((t) => text.indexOf(t));
+    expect(order.every((n) => n >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(fetchMock).toHaveBeenCalledWith("/api/suppliers/c1/stats?trip=K");
   });
 
@@ -110,5 +114,40 @@ describe("SupplierHover", () => {
     expect(screen.getByText("Staff only · from sys contracts")).toBeTruthy();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByText("Staff only · from sys contracts")).toBeNull();
+  });
+
+  it("toggles closed on touch: the pointer leaving before the click does not close then reopen it", () => {
+    render(
+      <DndContext>
+        <SupplierHover companyId="c1" tripKey="K" host={null} touchButton>
+          <div>row</div>
+        </SupplierHover>
+      </DndContext>,
+    );
+    const btn = screen.getByRole("button", { name: "Supplier details" });
+    fireEvent.click(btn);
+    expect(screen.getByText("Staff only · from sys contracts")).toBeTruthy();
+    const leave = createEvent.pointerLeave(btn);
+    Object.defineProperty(leave, "pointerType", { value: "touch" });
+    fireEvent(btn, leave);
+    expect(screen.getByText("Staff only · from sys contracts")).toBeTruthy();
+    fireEvent.click(btn);
+    expect(screen.queryByText("Staff only · from sys contracts")).toBeNull();
+  });
+
+  it("a tap's focus does not open the card", () => {
+    vi.useFakeTimers();
+    render(
+      <DndContext>
+        <SupplierHover companyId="c1" tripKey="K" host={null}>
+          <button data-testid="row">row</button>
+        </SupplierHover>
+      </DndContext>,
+    );
+    const matches = vi.spyOn(Element.prototype, "matches").mockReturnValue(false);
+    fireEvent.focus(screen.getByTestId("row"));
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(screen.queryByText("Staff only · from sys contracts")).toBeNull();
+    matches.mockRestore();
   });
 });

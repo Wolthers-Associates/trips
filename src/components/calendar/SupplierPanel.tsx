@@ -21,7 +21,7 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
     <div
       id={`supplier-row-${row.companyId}`}
       ref={setNodeRef}
-      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 ${isDragging ? "opacity-40" : ""}`}
+      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""}`}
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} className="min-w-0 flex-1 cursor-grab">
