@@ -59,7 +59,7 @@ Example: Thomas (Joh Joh) was on 2 trips; his colleagues were on 4 others. He se
 
 - A client seeing a trip none of their people took part in. That would show who else Wolthers travels with.
 - The sign-in page telling a stranger whether an email is on any trip, or has an account.
-- A trips account opening a door into sys. trips never creates sys profiles. sys turns away anyone it hasn't invited, and that stays true.
+- A trips account showing anything in sys. trips never writes sys profiles or grants itself; see "What the shared login database does" for what a trips login looks like to sys.
 - Staff Microsoft sign-in breaking, especially during RIC-DEC26 (13–18 Dec).
 
 ## Approaches considered
@@ -220,7 +220,7 @@ Search, sorting, the Cards/Table switch and the countdowns work as for staff.
 
 ## Open questions for Daniel
 
-Questions 2 and 3 are settled (Daniel: "ok"); question 1 still needs the query's result.
+All three are settled: 2 and 3 by Daniel ("ok"), 1 by the query's result (below).
 
 1. **What the shared login database does when trips creates an account.**
    - **What we know:**
@@ -240,4 +240,29 @@ Questions 2 and 3 are settled (Daniel: "ok"); question 1 still needs the query's
    - **Release 2, after 18 Dec:**
      - the after-trip "sign-in only" rule and "Request access";
      - trip-code visitors losing the calendar view and comments.
+
+## What the shared login database does (answer to question 1)
+
+Daniel ran the query on 2026-12-03. Two triggers sit on `auth.users`.
+
+**`on_auth_user_created` → `handle_new_user()`**
+- **WAQC:** it makes a QC profile only for a pending staff invitation (QC roles other than client, supplier or buyer). A trips client gets none.
+- **sys:** it always inserts a sys `user_profiles` row, the "default-deny row":
+  - `status 'pending'`, empty permissions and departments;
+  - `user_type 'internal'` for `@wolthers.com`, `'external'` for everyone else;
+  - no `linked_company_id`.
+
+**`on_auth_user_login` → `update_last_login()`**
+- On every sign-in it sets that row's `status = 'active'`.
+
+**What this means for trips:**
+- **No client becomes staff.** trips' staff test needs `user_type = 'internal'`, and only `@wolthers.com` addresses get that. trips never sends those a code; they go to Microsoft.
+- **A trips client can also sign into sys.wolthers.com** with the same email and password.
+  - sys lets in anyone with an existing profile, and the trigger gives every login one.
+  - sys's portal then shows them an empty shell: sys's database rules limit the portal to the companies a person has been granted, and a trips client has none.
+  - So no data is exposed, but the door exists. A sys page saying "no access" for logins with no company belongs to piece 3.
+- **sys's "Invite" refuses an address that already has a profile** ("This person already has an account"). Inviting a trips client into the sys portal therefore needs piece 3 to upgrade that existing default-deny row, rather than insert a new one.
+- **Creating new trips accounts already confirmed** (see Codes by email) stays right: sys's invite refuses existing profiles whether or not the login is confirmed.
+
+**Seen in passing, not changed here:** because `update_last_login()` activates every profile at sign-in, a brand-new `@wolthers.com` Microsoft login is active internal staff from its first sign-in. Only Wolthers can create `@wolthers.com` Microsoft accounts.
 
