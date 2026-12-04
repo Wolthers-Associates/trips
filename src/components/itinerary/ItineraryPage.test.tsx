@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("./RouteMap", () => ({ default: () => <div data-testid="route-map" /> }));
@@ -29,7 +29,7 @@ describe("ItineraryPage", () => {
     const hex = /#[0-9a-fA-F]{3,8}\b/;
     const palette =
       /\b(?:bg|text|border|ring|divide|placeholder|fill|stroke|from|to|via|outline|shadow|accent|caret|decoration)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black)\b/;
-    for (const f of ["ItineraryPage.tsx", "CommentsSection.tsx", "RouteMap.tsx"]) {
+    for (const f of ["ItineraryPage.tsx", "CommentsSection.tsx", "RouteMap.tsx", "TripHeader.tsx"]) {
       const src = readFileSync(path.join(__dirname, f), "utf8");
       expect(src.match(hex), `${f} has a hex colour`).toBeNull();
       expect(src.match(palette), `${f} has a palette colour class`).toBeNull();
@@ -119,5 +119,27 @@ describe("ItineraryPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("header", () => {
+    it("gives a link visitor the theme switch and no way back", () => {
+      render(<ItineraryPage trip={johJohTrip()} isStaff={false} account={null} theme="auto" />);
+      const group = screen.getByRole("group", { name: "Theme" });
+      expect(within(group).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Light", "Dark", "Auto"]);
+      expect(screen.queryByText("← All trips")).toBeNull();
+    });
+
+    it("gives a signed-in client their name, the account menu and a way back, over the same content", () => {
+      const visitor = render(<ItineraryPage trip={johJohTrip()} isStaff={false} account={null} theme="auto" />);
+      const visitorMain = visitor.container.querySelector("[data-day]")!.parentElement!.innerHTML;
+      visitor.unmount();
+      const client = render(
+        <ItineraryPage trip={johJohTrip()} isStaff={false} account={{ name: "Thomas Johansson", audience: "client", email: "thomas@johjoh.com" }} theme="auto" />,
+      );
+      expect(screen.getByRole("button", { name: /Thomas/ })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Theme" })).toBeNull();
+      expect(screen.getByRole("link", { name: "← All trips" })).toHaveAttribute("href", "/");
+      expect(client.container.querySelector("[data-day]")!.parentElement!.innerHTML).toBe(visitorMain);
+    });
   });
 });

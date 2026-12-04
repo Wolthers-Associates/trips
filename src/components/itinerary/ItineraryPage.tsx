@@ -1,10 +1,13 @@
-import Image from "next/image";
 import Link from "next/link";
 import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayDate, formatShortDate, tripDays } from "@/lib/trips/format";
 import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import type { PlanItem, TripView } from "@/lib/trips/types";
+import { scrollTarget } from "@/lib/trips/scroll-target";
+import type { ThemePref } from "@/lib/prefs";
 import RouteMap from "./RouteMap";
+import ScrollToToday from "./ScrollToToday";
+import TripHeader, { type TripAccount } from "./TripHeader";
 
 // Ported from wolthers-travel-app's trip page (TripInterface, TripHeader,
 // TripActivities): dark page, green header with "Trip Itinerary", navy
@@ -132,7 +135,9 @@ function DayCard({ trip, day, index, items, isStaff, today }: {
   );
 }
 
-export default function ItineraryPage({ trip, isStaff, children }: { trip: TripView; isStaff: boolean; children?: React.ReactNode }) {
+export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", children }: {
+  trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; children?: React.ReactNode;
+}) {
   const days = [...new Set(trip.items.map((i) => i.day))].sort();
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
   const calendar = tripDays(trip.startDate, trip.endDate);
@@ -142,27 +147,17 @@ export default function ItineraryPage({ trip, isStaff, children }: { trip: TripV
 
   return (
     <div className="min-h-screen bg-it-page text-it-ink">
-      <header className="sticky top-0 z-40">
-        <div className="border-b border-it-head-line bg-it-head py-4 md:py-6">
-          <div className="relative mx-auto flex max-w-7xl items-center justify-between px-4">
-            <Link href={isStaff ? "/" : `/trips/${trip.key}`}>
-              <Image src="/images/logos/wolthers-logo-off-white.svg" alt="Wolthers & Associates" width={150} height={32} priority unoptimized />
-            </Link>
-            <p className="absolute left-1/2 hidden -translate-x-1/2 text-lg font-semibold uppercase tracking-wider text-it-head-ink md:block">
-              Trip Itinerary
-            </p>
-          </div>
-        </div>
-        <div className="border-b border-it-sub-line bg-it-sub shadow-lg">
-          <div className="mx-auto flex max-w-7xl items-center justify-center gap-3 px-4 py-2">
-            <p className="whitespace-nowrap text-sm text-it-sub-dim">{dayRange(trip.startDate, trip.endDate)}</p>
-            <div className="text-it-sub-sep">|</div>
-            <h2 className="min-w-0 truncate text-sm font-semibold text-it-sub-ink md:text-base">{trip.title}</h2>
-          </div>
-        </div>
-      </header>
+      <TripHeader dates={dayRange(trip.startDate, trip.endDate)} title={trip.title} account={account} theme={theme} />
+      <ScrollToToday day={scrollTarget(days, today, trip.startDate, trip.endDate)} />
 
       <div className="mx-auto max-w-7xl px-0 py-0 md:px-4 md:py-6">
+        {account && (
+          <div className="px-4 pt-3.5 md:px-0 md:pt-0">
+            <Link href="/" className="text-[13px] font-medium text-it-link hover:text-it-link-hover">
+              ← All trips
+            </Link>
+          </div>
+        )}
         <div className="mx-4 mb-6 mt-4 rounded-lg border border-it-line bg-it-card p-4 shadow-sm md:mx-0 md:mt-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-it-rule pb-4">
             <div className="flex items-center gap-2">

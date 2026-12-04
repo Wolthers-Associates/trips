@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import CommentsSection from "@/components/itinerary/CommentsSection";
 import ItineraryPage from "@/components/itinerary/ItineraryPage";
+import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import type { TripComment } from "@/lib/trips/comments";
 import { tripTimeZone, todayIn } from "@/lib/trips/time-zone";
 import { duringTrip, sampleTrip } from "../sample-trip";
@@ -24,9 +26,16 @@ export default async function DevTripPage({ searchParams }: Props) {
   const { audience, when } = await searchParams;
   const base = sampleTrip();
   const trip = when === "planned" ? base : duringTrip(base, todayIn(tripTimeZone(base)));
-  const isStaff = audience !== "visitor";
+  const isStaff = audience !== "visitor" && audience !== "client";
+  const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const account =
+    audience === "visitor"
+      ? null
+      : audience === "client"
+        ? { name: "Thomas Johansson", audience: "client" as const, email: "thomas@johjoh.com" }
+        : { name: "Daniel Wolthers", audience: "staff" as const };
   return (
-    <ItineraryPage trip={trip} isStaff={isStaff}>
+    <ItineraryPage trip={trip} isStaff={isStaff} account={account} theme={theme}>
       <CommentsSection tripKey={trip.key} comments={SAMPLE_COMMENTS} staffName={isStaff ? "Daniel Wolthers" : null} />
     </ItineraryPage>
   );
