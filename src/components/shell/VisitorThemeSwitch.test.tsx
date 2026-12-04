@@ -16,6 +16,15 @@ describe("VisitorThemeSwitch", () => {
     expect(screen.getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("keeps the buttons 44px tall, and 40px wide up to 420px wide", () => {
+    render(<VisitorThemeSwitch initial="auto" />);
+    const cls = screen.getByRole("button", { name: "Light" }).className;
+    expect(cls).toContain("h-11");
+    expect(cls).toContain("w-11");
+    expect(cls).toContain("max-[420px]:w-10");
+    expect(cls).not.toContain("max-[400px]");
+  });
+
   it("switches to Dark at once and marks it pressed", () => {
     render(<VisitorThemeSwitch initial="auto" />);
     fireEvent.click(screen.getByRole("button", { name: "Dark" }));

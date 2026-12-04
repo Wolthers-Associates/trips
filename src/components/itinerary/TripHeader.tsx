@@ -63,7 +63,7 @@ export default function TripHeader({ dates, title, account, theme }: { dates: st
                 height={32}
                 priority
                 unoptimized
-                className="h-[22px] w-auto max-w-full max-[389px]:h-4 md:h-[30px]"
+                className="h-[26px] w-auto max-w-full max-[389px]:h-5 md:h-[30px]"
               />
             </Logo>
             <p className="absolute left-1/2 hidden -translate-x-1/2 text-lg font-semibold uppercase tracking-wider text-it-head-ink md:block">

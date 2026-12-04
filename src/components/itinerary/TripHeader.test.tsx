@@ -39,7 +39,11 @@ describe("TripHeader", () => {
 
   it("has the logo, and the slim bar hidden until the header scrolls away", () => {
     render(<TripHeader title="Brazil coffee trip" dates="13 Dec - 18 Dec" account={null} theme="auto" />);
-    expect(screen.getByAltText("Wolthers & Associates")).toBeInTheDocument();
+    const logo = screen.getByAltText("Wolthers & Associates");
+    expect(logo).toBeInTheDocument();
+    expect(logo.className).toContain("h-[26px]");
+    expect(logo.className).toContain("max-[389px]:h-5");
+    expect(logo.className).toContain("md:h-[30px]");
     const slim = screen.getByTestId("slim-bar");
     expect(slim).toHaveAttribute("aria-hidden", "true");
     expect(slim).toHaveClass("invisible", "fixed", "h-11", "z-40");
