@@ -128,4 +128,49 @@ describe("FindPlacePanel", () => {
     expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo" } });
     expect(onDone).toHaveBeenCalledWith(null);
   });
+
+  it("Close has a touch tap target", () => {
+    renderPanel(add);
+    expect(screen.getByRole("button", { name: "Close" }).className).toContain("[@media(hover:none)]:min-h-11");
+  });
+
+  it("a double tap on a result adds one block", async () => {
+    let resolve!: (v: unknown) => void;
+    addBlockAction.mockReturnValue(new Promise((r) => { resolve = r; }));
+    renderPanel(add);
+    await type("tiv");
+    const row = screen.getByRole("button", { name: /Tivoli São Paulo/ });
+    await act(async () => { fireEvent.click(row); fireEvent.click(row); });
+    expect(addBlockAction).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve({ ok: true, value: { id: "n1", title: "t" } }); });
+  });
+
+  it("a double tap on a company adds one visit", async () => {
+    let resolve!: (v: unknown) => void;
+    addVisitAction.mockReturnValue(new Promise((r) => { resolve = r; }));
+    global.fetch = vi.fn(async () => ({ json: async () => ({ companies: [{ id: "c1", name: "F", fantasyName: null, city: null, state: null, country: null, address: null }] }) })) as unknown as typeof fetch;
+    renderPanel({ kind: "add-visit", day: "2026-12-14", startMin: 540 });
+    await type("faz");
+    const row = screen.getByRole("button", { name: /F/ , hidden: false });
+    await act(async () => { fireEvent.click(row); fireEvent.click(row); });
+    expect(addVisitAction).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve({ ok: true }); });
+  });
+
+  it("shows a message when the place search throws", async () => {
+    searchPlacesTextAction.mockRejectedValue(new Error("boom"));
+    renderPanel(add);
+    await type("tiv");
+    expect(screen.getByText("Google search isn't answering. Try again in a minute.")).toBeTruthy();
+    expect(screen.queryByText("Searching…")).toBeNull();
+  });
+
+  it("shows an error, not 'Nothing found', when the company fetch fails", async () => {
+    global.fetch = vi.fn(async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+    renderPanel({ kind: "add-visit", day: "2026-12-14", startMin: 540 });
+    await type("faz");
+    expect(screen.getByText("Company search isn't answering. Try again in a minute.")).toBeTruthy();
+    expect(screen.queryByText("Nothing found. Try another name.")).toBeNull();
+    expect(screen.queryByText("Searching…")).toBeNull();
+  });
 });

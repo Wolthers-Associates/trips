@@ -60,4 +60,9 @@ describe("BlockEditDialog", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("Close has a touch tap target", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Close" }).className).toContain("[@media(hover:none)]:min-h-11");
+  });
 });

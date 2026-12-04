@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addBlockAction, searchPlacesTextAction, updateBlockAction } from "@/app/trips/[key]/block-actions";
 import { addVisitAction, setOvernightAction } from "@/app/trips/[key]/actions";
@@ -64,6 +64,7 @@ export default function FindPlacePanel({
   const [companies, setCompanies] = useState<CompanyHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const busy = useRef(false);
   const q = query.trim();
   const afterItemId = purpose.kind === "next" ? purpose.afterItemId : undefined;
 
@@ -78,12 +79,14 @@ export default function FindPlacePanel({
         fetch(`/api/companies/search?q=${encodeURIComponent(q)}`)
           .then((r) => r.json())
           .then((d) => { if (!stale) setCompanies(d.companies ?? []); })
-          .catch(() => { if (!stale) setCompanies([]); });
+          .catch(() => { if (!stale) { setCompanies([]); setError("Company search isn't answering. Try again in a minute."); } });
       } else {
         searchPlacesTextAction(tripKey, q, { lodging: tab === "hotel", day: purpose.day, afterItemId }).then((r) => {
           if (stale) return;
           if (r.ok) setPlaces(r.value ?? []);
           else { setPlaces([]); setError(r.error); }
+        }).catch(() => {
+          if (!stale) { setPlaces([]); setError("Google search isn't answering. Try again in a minute."); }
         });
       }
     }, 300);
@@ -96,8 +99,17 @@ export default function FindPlacePanel({
     onDone(added);
   }
 
-  function pickPlace(h: TextHit) {
+  // A ref, not `pending`: state read in a handler can be stale within the same tick.
+  function guarded(run: () => Promise<void>) {
+    if (busy.current) return;
+    busy.current = true;
     start(async () => {
+      try { await run(); } finally { busy.current = false; }
+    });
+  }
+
+  function pickPlace(h: TextHit) {
+    guarded(async () => {
       if (purpose.kind === "add" || purpose.kind === "next") {
         const kind: PlaceKind = purpose.kind === "add" ? purpose.block : "stop";
         const at: BlockAt = purpose.kind === "add" ? { day: purpose.day, startMin: purpose.startMin } : { afterItemId: purpose.afterItemId };
@@ -112,7 +124,7 @@ export default function FindPlacePanel({
   function pickCompany(c: CompanyHit) {
     if (purpose.kind !== "next" && purpose.kind !== "add-visit") return;
     const at: BlockAt = purpose.kind === "next" ? { afterItemId: purpose.afterItemId } : { day: purpose.day, startMin: purpose.startMin };
-    start(async () => finish(await addVisitAction(tripKey, c.id, at), null));
+    guarded(async () => finish(await addVisitAction(tripKey, c.id, at), null));
   }
 
   const rows = tab === "company" ? companies : places;
@@ -122,7 +134,7 @@ export default function FindPlacePanel({
     <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 ${pending ? "opacity-60" : ""}`}>
       <div className="flex items-start">
         <h3 className="text-xs font-semibold">{heading(purpose)}</h3>
-        <button onClick={() => onDone(null)} className="ml-auto text-[11px] text-cal-ink-3">Close</button>
+        <button onClick={() => onDone(null)} className="ml-auto text-[11px] text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
       {tabs.length > 1 && (
         <div role="tablist" className="mt-2 flex gap-1">
@@ -152,7 +164,7 @@ export default function FindPlacePanel({
       {q.length >= 3 && !error && rows?.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">Nothing found. Try another name.</p>}
       {q.length >= 3 && tab !== "company" && places?.map((h) => (
         <div key={h.placeId} className={rowClass}>
-          <button onClick={() => pickPlace(h)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
+          <button disabled={pending} onClick={() => pickPlace(h)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
             <p className="truncate text-xs font-semibold">{h.name}</p>
             <p className="truncate text-[11px] text-cal-ink-3">
               {[h.address, h.town, h.rating ? `${h.rating.toFixed(1)} rating` : null].filter(Boolean).join(" · ")}
@@ -172,7 +184,7 @@ export default function FindPlacePanel({
       ))}
       {q.length >= 3 && tab === "company" && companies?.map((c) => (
         <div key={c.id} className={rowClass}>
-          <button onClick={() => pickCompany(c)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
+          <button disabled={pending} onClick={() => pickCompany(c)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
             <p className="truncate text-xs font-semibold">{companyDisplayName(c.name, c.fantasyName)}</p>
             <p className="truncate text-[11px] text-cal-ink-3">{companyPlace(c.city, c.state)}</p>
           </button>

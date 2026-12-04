@@ -51,7 +51,7 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
     <div className="fixed bottom-4 right-4 z-40 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Edit ${item.title}`}>
       <div className="flex items-start">
         <p className="font-semibold">Edit {item.title}</p>
-        <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3">Close</button>
+        <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
       <label className="mt-3 block text-[11px] text-cal-ink-3">Title
         <input value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
