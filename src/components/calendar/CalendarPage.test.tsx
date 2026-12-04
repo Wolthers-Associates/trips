@@ -56,6 +56,14 @@ describe("CalendarPage", () => {
     }
   });
 
+  it("gives the staff calendar's drag instructions a stable id, the same on server and browser", () => {
+    const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    const blocks = container.querySelectorAll('[aria-roledescription="draggable"]');
+    expect(blocks.length).toBeGreaterThan(0);
+    blocks.forEach((b) => expect(b).toHaveAttribute("aria-describedby", "trip-calendar"));
+    expect(document.getElementById("trip-calendar")).not.toBeNull();
+  });
+
   it("renders the bar it's given", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("The bar");
