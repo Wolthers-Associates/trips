@@ -150,4 +150,37 @@ describe("SupplierHover", () => {
     expect(screen.queryByText("Staff only · from sys contracts")).toBeNull();
     matches.mockRestore();
   });
+
+  it("re-fits the card to the window when its height changes while open", () => {
+    let trigger: () => void = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(cb: () => void) { trigger = cb; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    let height = 100;
+    const h = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => height);
+    const inner = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "innerHeight", { value: 700, configurable: true });
+    const { unmount } = render(
+      <DndContext>
+        <SupplierHover companyId="c1" tripKey="K" host={null} touchButton>
+          <div>row</div>
+        </SupplierHover>
+      </DndContext>,
+    );
+    // jsdom rects are all zero, so give the anchor a spot near the bottom.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 350, bottom: 380, left: 10, right: 100, width: 90, height: 30, x: 10, y: 350, toJSON() {} });
+    fireEvent.click(screen.getByRole("button", { name: "Supplier details" }));
+    const box = () => document.body.querySelector<HTMLElement>(".fixed.z-50")!;
+    expect(box().style.top).toBe("350px");
+    height = 400;
+    act(() => trigger());
+    expect(box().style.top).toBe("292px");
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+    h.mockRestore();
+    if (inner) Object.defineProperty(window, "innerHeight", inner);
+  });
 });

@@ -56,13 +56,27 @@ export default function SupplierHover({
     timer.current = setTimeout(place, 200);
   }, [clear, place]);
 
-  // Once the card is on screen, keep its whole height inside the window.
-  useLayoutEffect(() => {
+  // Keep the card's whole height inside the window: on open, and again whenever
+  // its height changes (the numbers arriving make it taller).
+  const refit = useCallback(() => {
     const h = cardRef.current?.offsetHeight;
-    if (!pos || !h) return;
-    const top = Math.max(GAP, Math.min(pos.top, window.innerHeight - h - GAP));
-    if (top !== pos.top) setPos({ ...pos, top });
-  }, [pos]);
+    if (!h) return;
+    setPos((p) => {
+      if (!p) return p;
+      const top = Math.max(GAP, Math.min(p.top, window.innerHeight - h - GAP));
+      return top === p.top ? p : { ...p, top };
+    });
+  }, []);
+  const isOpen = pos !== null;
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    refit();
+    const el = cardRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(refit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOpen, refit]);
 
   useEffect(() => clear, [clear]);
   useEffect(() => {
