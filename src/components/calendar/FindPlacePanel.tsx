@@ -152,6 +152,7 @@ export default function FindPlacePanel({
         </div>
       )}
       <input
+        autoFocus
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         aria-label={TAB_LABEL[tab]}

@@ -12,7 +12,8 @@ function toMin(value: string): number | undefined {
   return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
 }
 
-const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-xs [@media(hover:none)]:min-h-11";
+// The label is grey; the value inside it is ink, so it never reads as a placeholder.
+const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-xs text-cal-ink [@media(hover:none)]:min-h-11";
 
 export default function BlockEditDialog({ item, days, onChangePlace, onClose }: { item: PlanItem; days: string[]; onChangePlace: () => void; onClose: () => void }) {
   const router = useRouter();
@@ -20,6 +21,9 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
   const [day, setDay] = useState(item.day);
   const [starts, setStarts] = useState(toClock(item.startMin));
   const [ends, setEnds] = useState(toClock(item.endMin));
+  // Until Ends is changed by hand, it follows Starts and the block keeps its length.
+  const [endsByHand, setEndsByHand] = useState(false);
+  const length = item.startMin != null && item.endMin != null ? item.endMin - item.startMin : null;
   const [notes, setNotes] = useState(item.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -30,17 +34,18 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  function changeStarts(value: string) {
+    setStarts(value);
+    const min = toMin(value);
+    if (!endsByHand && min !== undefined && length != null) setEnds(formatClock(Math.min(1439, min + length)));
+  }
+
   function save() {
+    const startMin = toMin(starts);
+    const endMin = toMin(ends);
+    if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
     start(async () => {
-      const startMin = toMin(starts);
-      const endMin = toMin(ends);
-      const result = await updateBlockAction(item.id, {
-        title,
-        day,
-        ...(startMin !== undefined && { startMin }),
-        ...(endMin !== undefined && { endMin }),
-        notes: notes.trim() || null,
-      });
+      const result = await updateBlockAction(item.id, { title, day, startMin, endMin, notes: notes.trim() || null });
       if (!result.ok) return setError(result.error);
       router.refresh();
       onClose();
@@ -54,7 +59,7 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
         <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
       <label className="mt-3 block text-[11px] text-cal-ink-3">Title
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
+        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
       </label>
       <div className="mt-2 flex items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-xs">{item.place?.label ?? "No place"}</p>
@@ -67,10 +72,18 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
       </label>
       <div className="mt-2 flex gap-2">
         <label className="block flex-1 text-[11px] text-cal-ink-3">Starts
-          <input type="time" value={starts} onChange={(e) => setStarts(e.target.value)} className={field} />
+          <input type="time" value={starts} onChange={(e) => changeStarts(e.target.value)} className={field} />
         </label>
         <label className="block flex-1 text-[11px] text-cal-ink-3">Ends
-          <input type="time" value={ends} onChange={(e) => setEnds(e.target.value)} className={field} />
+          <input
+            type="time"
+            value={ends}
+            onChange={(e) => {
+              setEndsByHand(true);
+              setEnds(e.target.value);
+            }}
+            className={field}
+          />
         </label>
       </div>
       <label className="mt-2 block text-[11px] text-cal-ink-3">Notes

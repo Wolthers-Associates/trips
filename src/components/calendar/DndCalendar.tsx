@@ -79,7 +79,6 @@ function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem
     ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 30 } : {}),
     cursor: movable ? "grab" : "default",
   };
-  const opens = item.kind === "visit" || item.kind === "meal";
   return (
     <div
       ref={setNodeRef}
@@ -108,7 +107,7 @@ function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem
       }}
       onClick={() => {
         if (lp.consumeClick()) return;
-        if (opens) onOpen();
+        if (movable) onOpen();
       }}
     >
       <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-80 shadow-lg" : ""} />
@@ -167,7 +166,7 @@ function DroppableColumn({
 }
 
 // Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
-// in from the panel, click a visit to set its supplier status.
+// in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
 export default function DndCalendar({ trip, suggestions, side }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode }) {
   const router = useRouter();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -260,7 +259,9 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
                   box={box}
                   warning={warnings.get(item.id)}
                   onMenu={(at) => menus.openBlock(item, at)}
-                  onOpen={() => (item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
+                  onOpen={() =>
+                    item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) ? menus.edit(item) : setOpen(item)
+                  }
                 />
               );
               return item.kind === "visit" && item.companyId ? (

@@ -46,6 +46,11 @@ describe("FindPlacePanel", () => {
     vi.clearAllMocks();
   });
 
+  it("puts the cursor in the search box when it opens", () => {
+    renderPanel(add);
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
   it("waits 300 ms and 3 letters before searching", async () => {
     renderPanel(add);
     await type("ti");

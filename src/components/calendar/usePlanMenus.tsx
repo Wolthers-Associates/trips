@@ -124,5 +124,5 @@ export function usePlanMenus({
     </>
   );
 
-  return { openSlot, openBlock, openNight, overlays };
+  return { openSlot, openBlock, openNight, edit: setEditing, overlays };
 }

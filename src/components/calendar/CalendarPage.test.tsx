@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { deleteItemAction } from "@/app/trips/[key]/block-actions";
-import { johJohTrip } from "@/test/trip-fixture";
+import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/app/trips/[key]/actions", () => ({
@@ -185,6 +185,14 @@ describe("CalendarPage", () => {
         fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       });
       expect(deleteItemAction).toHaveBeenCalledWith(expect.any(String));
+    });
+
+    it("clicking a pickup opens its Edit dialog", () => {
+      const t = johJohTrip();
+      t.items = [...t.items, item({ day: "2027-07-08", kind: "start", startMin: 360, endMin: 375, title: "Pick up · Tivoli", place: { label: "Tivoli", lat: -23.5, lng: -46.6, town: "São Paulo" } })];
+      render(<CalendarPage trip={t} isStaff bar={bar} />);
+      fireEvent.click(block("Pick up · Tivoli"));
+      expect(screen.getByRole("dialog", { name: "Edit Pick up · Tivoli" })).toBeInTheDocument();
     });
 
     it("a drive offers Open in Google Maps", () => {
