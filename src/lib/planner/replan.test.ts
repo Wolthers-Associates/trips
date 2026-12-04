@@ -31,4 +31,20 @@ describe("replanDay", () => {
     const drives = fake.tables.trip_plan_items.filter((r) => r.kind === "drive");
     expect(drives.map((d) => d.title)).toContain("Depart for Santos");
   });
+
+  it("departs from the trip's start on a Monday that isn't the first date", async () => {
+    const fake = fakeAdmin({
+      trips: [{ id: "t1", access_code: "K", title: "T", trip_type: "in_land", start_date: "2026-12-13", end_date: "2026-12-18",
+        stage: "draft", start_place: { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" }, end_place: null }],
+      trip_clients: [], trip_people: [], trip_groups: [{ id: "g1", trip_id: "t1", name: "Main", sort: 0 }],
+      trip_plan_items: [
+        row({ id: "v1", day: "2026-12-14", kind: "visit", starts_at: "09:00", ends_at: "11:00", title: "Cooxupé", town: "Guaxupé", lat: -21.3, lng: -46.7 }),
+        row({ id: "v2", day: "2026-12-15", kind: "visit", starts_at: "09:00", ends_at: "11:00", title: "Later", town: "Guaxupé", lat: -21.3, lng: -46.7 }),
+      ],
+    });
+    h.admin = fake.client;
+    await replanDay("t1", "g1", "2026-12-14");
+    const drives = fake.tables.trip_plan_items.filter((r) => r.kind === "drive");
+    expect(drives.map((d) => d.title)).toContain("Depart Guarulhos");
+  });
 });

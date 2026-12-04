@@ -1,6 +1,11 @@
 import type { Leg } from "@/lib/routing/google";
 import { legKey } from "@/lib/routing/point-key";
 import type { Place, PlanItem } from "@/lib/trips/types";
+import { joins } from "./chain";
+
+// Sort convention: a drive's `sort` is the index, in placedBlocks(day), of the
+// block it drives into. The morning drive is 0, the drive from block i-1 to
+// block i is i, and the evening drive is the number of blocks.
 
 export type DriveDraft = Omit<PlanItem, "id">;
 
@@ -36,15 +41,18 @@ function drive(base: PlanItem, startMin: number, leg: Leg, title: string, sort: 
 
 /** The legs layoutDrives will ask for, so callers can fetch them first. */
 export function neededLegs(dayItems: PlanItem[], morningFrom: Place | null, eveningTo: Place | null): [Place, Place][] {
-  const stops = placed(dayItems);
+  const stops = placedBlocks(dayItems);
   const pairs: [Place, Place][] = [];
   if (morningFrom && stops[0]) pairs.push([morningFrom, stops[0].place!]);
-  for (let i = 1; i < stops.length; i++) pairs.push([stops[i - 1].place!, stops[i].place!]);
+  for (let i = 1; i < stops.length; i++) {
+    if (joins(stops[i - 1], stops[i])) pairs.push([stops[i - 1].place!, stops[i].place!]);
+  }
   if (eveningTo && stops.length) pairs.push([stops[stops.length - 1].place!, eveningTo]);
   return pairs;
 }
 
-function placed(dayItems: PlanItem[]): PlanItem[] {
+/** Non-drive, non-overnight blocks with a place and a start, in time order. */
+export function placedBlocks(dayItems: PlanItem[]): PlanItem[] {
   return dayItems
     .filter((i) => i.kind !== "drive" && i.kind !== "overnight" && i.place && i.startMin != null)
     .sort((a, b) => a.startMin! - b.startMin!);
@@ -59,7 +67,7 @@ export function layoutDrives(
   eveningTo: Place | null,
   legs: Map<string, Leg>,
 ): DriveDraft[] {
-  const stops = placed(dayItems);
+  const stops = placedBlocks(dayItems);
   const drives: DriveDraft[] = [];
   if (!stops.length) return drives;
   const legFor = (a: Place, b: Place) => legs.get(legKey(a, b));
@@ -73,6 +81,7 @@ export function layoutDrives(
   for (let i = 1; i < stops.length; i++) {
     const prev = stops[i - 1];
     const next = stops[i];
+    if (!joins(prev, next)) continue;
     const leg = legFor(prev.place!, next.place!);
     if (leg && leg.distanceM >= MIN_DRIVE_M) {
       drives.push(drive(next, prev.endMin ?? prev.startMin!, leg, `Depart for ${townOf(next.place!)}`, i));
