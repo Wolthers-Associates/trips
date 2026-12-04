@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driveDetail, driveHeadline, statusLabel } from "./describe";
+import { dayCountLine, driveDetail, driveHeadline, statusLabel } from "./describe";
 import type { PlanItem } from "./types";
 
 const drive = (p: Partial<PlanItem>): PlanItem => ({
@@ -23,5 +23,15 @@ describe("drive wording", () => {
     expect(statusLabel("confirmed")).toBe("Confirmed");
     expect(statusLabel("proposed")).toBe("Pending");
     expect(statusLabel("declined")).toBe("Declined");
+  });
+});
+
+describe("dayCountLine", () => {
+  const visit = (id: string) => drive({ id, kind: "visit", durationS: null, distanceM: null });
+  it("counts visits and adds the drive time", () => {
+    const items = [visit("v"), drive({ id: "m", kind: "meal", durationS: null }), drive({ id: "a", durationS: 3600 }), drive({ id: "b", durationS: 1800 })];
+    expect(dayCountLine(items)).toBe("1 visit · 1h 30 drive");
+    expect(dayCountLine([visit("a"), visit("b"), visit("c")])).toBe("3 visits");
+    expect(dayCountLine([drive({})])).toBe("No visits · 5h 30 drive");
   });
 });

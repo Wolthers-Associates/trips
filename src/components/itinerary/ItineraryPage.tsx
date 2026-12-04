@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
-import { driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
-import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
+import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
+import { formatClock, formatDayDate, formatShortDate, tripDays } from "@/lib/trips/format";
 import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import RouteMap from "./RouteMap";
@@ -65,9 +65,11 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
           <h4 className={`text-sm text-it-ink ${item.kind === "visit" ? "font-semibold" : "font-medium"}`}>{item.title}</h4>
           {item.status && <StatusBadge status={item.status} />}
         </div>
-        {(subline || duration) && (
+        {(subline || duration || item.hostName) && (
           <p className="text-xs text-it-dim">
-            {[subline, duration && `(${duration})`].filter(Boolean).join(" ")}
+            {[[subline, duration && `(${duration})`].filter(Boolean).join(" "), item.hostName && `Hosted by ${item.hostName}`]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         )}
         {isStaff && item.notes && <p className="mt-2 rounded border border-it-line bg-it-night p-2 text-xs text-it-ink-2">{item.notes}</p>}
@@ -84,30 +86,35 @@ function DayCard({ trip, day, index, items, isStaff, today }: {
   const header =
     status === "past" ? "bg-it-past" : status === "current" ? "bg-it-today" : "bg-it-day";
   const ring =
-    status === "past" ? "opacity-80" : status === "current" ? "ring-2 ring-it-today-ring" : "ring-2 ring-it-day-ring";
+    status === "past" ? "" : status === "current" ? "ring-2 ring-it-today-ring" : "ring-2 ring-it-day-ring";
   const groups = trip.groups.filter((g) => items.some((i) => i.groupId === g.id));
   const split = groups.length > 1;
-  const count = items.filter((i) => i.kind !== "drive" && i.kind !== "overnight").length;
 
   return (
-    <div className={`overflow-hidden border-0 border-it-line bg-it-card shadow-lg md:rounded-lg md:border ${ring}`}>
-      <div className={`flex items-center justify-between border-b border-it-line px-3 py-3 text-white md:px-6 ${header}`}>
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="flex h-6 w-12 items-center justify-center rounded-full border border-white/30 bg-white/20 md:h-8 md:w-16">
-            <span className="text-xs font-semibold">Day {index + 1}</span>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">{formatShortDate(day)}</h3>
-            <p className="text-xs text-white/80">
-              {count} {count === 1 ? "activity" : "activities"}
-            </p>
-          </div>
-        </div>
-        <a href={`/trips/${trip.key}/day/${day}`} className="rounded bg-white/15 px-2 py-1 text-xs font-medium hover:bg-white/25">
-          Add Day to Calendar
+    <div
+      data-day={day}
+      className={`scroll-mt-11 border-0 border-it-line bg-it-card shadow-lg md:rounded-lg md:border ${ring}`}
+    >
+      <div className={`sticky top-11 z-30 flex h-11 items-center gap-2 whitespace-nowrap pl-3 text-white md:rounded-t-lg ${header}`}>
+        <span className="grid h-6 place-items-center rounded-full border border-white/30 bg-white/20 px-2.5 text-xs font-semibold">
+          {status === "current" ? "Today" : `Day ${index + 1}`}
+        </span>
+        <h3 className="text-sm font-semibold">
+          {formatDayDate(day)}
+          <span className="text-xs font-normal text-white/90"> · {dayCountLine(items)}</span>
+        </h3>
+        <a
+          href={`/trips/${trip.key}/day/${day}`}
+          aria-label="Add this day to your calendar"
+          className="ml-auto grid h-11 w-11 flex-none place-items-center text-white hover:bg-white/10"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5" />
+          </svg>
         </a>
       </div>
-      <div className="divide-y divide-it-line">
+      <div className={`divide-y divide-it-line md:overflow-hidden md:rounded-b-lg ${status === "past" ? "opacity-60" : ""}`}>
         {(split ? groups : [null]).map((group) => (
           <div key={group?.id ?? "all"}>
             {group && <p className="bg-it-night px-4 py-2 text-xs font-semibold uppercase tracking-wide text-it-gold">{group.name}</p>}
@@ -191,7 +198,7 @@ export default function ItineraryPage({ trip, isStaff, children }: { trip: TripV
 
         <div className="mb-12 space-y-4 md:space-y-6">
           {days.length === 0 && (
-            <div className="rounded-lg border border-it-line bg-it-card p-8 text-center text-it-dim">No activities scheduled yet</div>
+            <div className="rounded-lg border border-it-line bg-it-card p-8 text-center text-it-dim">No visits scheduled yet</div>
           )}
           {days.map((day, index) => (
             <DayCard

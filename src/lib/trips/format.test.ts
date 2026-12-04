@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -46,5 +46,11 @@ describe("format", () => {
     expect(formatShortDate("2027-07-06")).toBe("Tue 6 Jul");
     process.env.TZ = "Asia/Tokyo";
     expect(tripDays("2027-07-06", "2027-07-07")).toEqual(["2027-07-06", "2027-07-07"]);
+  });
+});
+
+describe("formatDayDate", () => {
+  it("reads like Mon, 14 Dec", () => {
+    expect(formatDayDate("2026-12-14")).toBe("Mon, 14 Dec");
   });
 });

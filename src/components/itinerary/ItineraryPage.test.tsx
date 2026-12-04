@@ -63,11 +63,12 @@ describe("ItineraryPage", () => {
         johJohTrip({ startDate: "2026-10-27", endDate: "2026-10-27", startPlace, items: [day] });
 
       const { unmount } = render(<ItineraryPage trip={at({ label: "Amsterdam", lat: 52.37, lng: 4.9 })} isStaff={false} />);
-      expect(screen.getByText("Day 1").closest(".bg-it-today")).not.toBeNull();
+      expect(screen.getByText("Today").closest(".bg-it-today")).not.toBeNull();
       unmount();
 
       render(<ItineraryPage trip={at({ label: "Santos", lat: -23.96, lng: -46.33 })} isStaff={false} />);
       expect(screen.getByText("Day 1").closest(".bg-it-today")).toBeNull();
+      expect(screen.queryByText("Today")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -80,5 +81,43 @@ describe("ItineraryPage", () => {
     expect(screen.getByText("Day 2")).toBeInTheDocument();
     expect(screen.getByText("Day 3")).toBeInTheDocument();
     expect(screen.queryByText("Day 1")).toBeNull();
+  });
+
+  it("gives each day a one-line header with its visits and drive time", () => {
+    const trip = johJohTrip();
+    const { container } = render(<ItineraryPage trip={trip} isStaff={false} />);
+    expect(container.querySelector('[data-day="2027-07-06"] h3')?.textContent).toBe("Tue, 6 Jul · 1 visit · 5h 30 drive");
+    expect(screen.queryByText(/activit/i)).toBeNull();
+    const link = screen.getAllByLabelText("Add this day to your calendar")[0];
+    expect(link).toHaveAttribute("href", "/trips/JOH-JUL27/day/2027-07-06");
+    const card = container.querySelector('[data-day="2027-07-06"]');
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass("scroll-mt-11");
+  });
+
+  it("shows the host after the town and duration", () => {
+    const trip = johJohTrip();
+    trip.items[2].hostName = "João Silva";
+    render(<ItineraryPage trip={trip} isStaff={false} />);
+    expect(screen.getByText("cupping and warehouse (2h 30) · Hosted by João Silva")).toBeInTheDocument();
+    const bare = johJohTrip({ items: [item({ kind: "visit", title: "V", hostName: "Ana" })] });
+    render(<ItineraryPage trip={bare} isStaff={false} />);
+    expect(screen.getByText("Hosted by Ana")).toBeInTheDocument();
+  });
+
+  it("colours earlier days as past with dimmed rows, and today with the Today pill", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-07-07T15:00:00Z"));
+    try {
+      const { container } = render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
+      const past = container.querySelector('[data-day="2027-07-06"]')!;
+      expect(past.querySelector(".bg-it-past")).not.toBeNull();
+      expect(past.querySelector(".opacity-60")).not.toBeNull();
+      const now = container.querySelector('[data-day="2027-07-07"]')!;
+      expect(now.querySelector(".bg-it-today")).not.toBeNull();
+      expect(now.textContent).toContain("Today");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

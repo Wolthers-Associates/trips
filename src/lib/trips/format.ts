@@ -27,6 +27,12 @@ export function formatShortDate(day: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** "Mon, 14 Dec" */
+export function formatDayDate(day: string): string {
+  const d = utcDate(day);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+
 /** "1 – 5 Dec 2026", "28 Nov – 2 Dec 2026", "28 Dec 2026 – 3 Jan 2027"; without the year for the table. */
 export function formatDateRange(start: string, end: string, withYear = true): string {
   const a = utcDate(start);

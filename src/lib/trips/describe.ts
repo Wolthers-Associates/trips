@@ -22,3 +22,11 @@ export function statusLabel(status: VisitStatus): string {
 export function visitDuration(item: PlanItem): string | null {
   return item.startMin != null && item.endMin != null ? formatDuration(item.endMin - item.startMin) : null;
 }
+
+/** "1 visit · 5h 30 drive": what a day holds, for the day header. */
+export function dayCountLine(items: PlanItem[]): string {
+  const visits = items.filter((i) => i.kind === "visit").length;
+  const driveMin = items.filter((i) => i.kind === "drive").reduce((sum, i) => sum + (i.durationS ?? 0), 0) / 60;
+  const count = visits === 0 ? "No visits" : visits === 1 ? "1 visit" : `${visits} visits`;
+  return driveMin > 0 ? `${count} · ${formatDuration(driveMin)} drive` : count;
+}
