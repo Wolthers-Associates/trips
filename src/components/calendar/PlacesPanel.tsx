@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { setMealPlaceAction, setOvernightAction, suggestPlacesAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
+import { hotelsComUrl } from "@/lib/places/hotels-com";
 import { formatShortDate } from "@/lib/trips/format";
 
 function detail(p: RankedPlace): string {
@@ -12,24 +13,35 @@ function detail(p: RankedPlace): string {
   return [p.rating ? `${p.rating.toFixed(1)} rating` : null, `${p.distanceKm < 1 ? "<1" : p.distanceKm.toFixed(0)} km`].filter(Boolean).join(" · ");
 }
 
-function PlaceRow({ place, draggable, onPick }: { place: RankedPlace; draggable: boolean; onPick: () => void }) {
+function PlaceRow({ place, hotelsUrl, onPick }: { place: RankedPlace; hotelsUrl: string | null; onPick: () => void }) {
   // DndCalendar draws the copy that follows the pointer (DragOverlay); the row stays put, dimmed.
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `hotel:${place.placeId}`, data: { place }, disabled: !draggable });
+  // The pick button is the drag handle; the Hotels.com link sits beside it, never inside it.
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `hotel:${place.placeId}`, data: { place }, disabled: hotelsUrl === null });
   return (
-    <button
+    <div
       ref={setNodeRef}
-      {...listeners}
-      {...attributes}
-      onClick={onPick}
-      className={`mt-1.5 block w-full rounded-md border border-[#eee] bg-white px-2 py-1.5 text-left hover:border-[#2D5A47] ${isDragging ? "opacity-40" : ""}`}
+      className={`mt-1.5 flex items-stretch rounded-md border border-[#eee] bg-white hover:border-[#2D5A47] ${isDragging ? "opacity-40" : ""}`}
     >
-      <p className="truncate text-xs font-semibold">{place.name}</p>
-      <p className="truncate text-[11px] text-[#777]">{detail(place)}</p>
-    </button>
+      <button {...listeners} {...attributes} onClick={onPick} className="min-w-0 flex-1 px-2 py-1.5 text-left">
+        <p className="truncate text-xs font-semibold">{place.name}</p>
+        <p className="truncate text-[11px] text-[#777]">{detail(place)}</p>
+      </button>
+      {hotelsUrl && (
+        <a
+          href={hotelsUrl}
+          target="_blank"
+          rel="noreferrer"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="flex flex-none items-center px-2 text-[11px] text-[#2D5A47] hover:underline [@media(hover:none)]:py-2"
+        >
+          Hotels.com ↗
+        </a>
+      )}
+    </div>
   );
 }
 
-export default function PlacesPanel({ tripKey, target, onClose }: { tripKey: string; target: PlaceTarget; onClose: () => void }) {
+export default function PlacesPanel({ tripKey, target, town, adults, onClose }: { tripKey: string; target: PlaceTarget; town: string | null; adults: number; onClose: () => void }) {
   const router = useRouter();
   const [places, setPlaces] = useState<RankedPlace[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +84,12 @@ export default function PlacesPanel({ tripKey, target, onClose }: { tripKey: str
       {error && <p className="mt-2 text-[11px] text-[#7a2f29]">{error}</p>}
       {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-[#777]">Nothing found nearby. Plan a visit on this day first.</p>}
       {places?.map((p) => (
-        <PlaceRow key={p.placeId} place={p} draggable={target.kind === "hotel"} onPick={() => pick(p)} />
+        <PlaceRow
+          key={p.placeId}
+          place={p}
+          hotelsUrl={target.kind === "hotel" ? hotelsComUrl({ name: p.name, town, checkIn: target.day, adults }) : null}
+          onPick={() => pick(p)}
+        />
       ))}
     </div>
   );

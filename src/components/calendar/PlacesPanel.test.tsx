@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { DndContext } from "@dnd-kit/core";
+
+const setOvernightAction = vi.fn();
+const setMealPlaceAction = vi.fn();
+const place = { placeId: "p1", name: "Hotel Dona Beja", address: "x", lat: 0, lng: 0, rating: 4.5, ratingCount: 10, usedCount: 0, distanceKm: 3 };
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/trips/[key]/actions", () => ({
+  suggestPlacesAction: vi.fn(async () => ({ ok: true, value: [place] })),
+  setOvernightAction: (...a: unknown[]) => setOvernightAction(...a),
+  setMealPlaceAction: (...a: unknown[]) => setMealPlaceAction(...a),
+}));
+
+import PlacesPanel from "./PlacesPanel";
+
+const hotel = { kind: "hotel", day: "2026-12-13", groupId: "g1" } as const;
+
+function renderPanel(target: Parameters<typeof PlacesPanel>[0]["target"]) {
+  return render(
+    <DndContext>
+      <PlacesPanel tripKey="K" target={target} town="Patrocínio" adults={4} onClose={() => {}} />
+    </DndContext>,
+  );
+}
+
+describe("PlacesPanel", () => {
+  beforeEach(() => {
+    setOvernightAction.mockResolvedValue({ ok: true });
+    setMealPlaceAction.mockResolvedValue({ ok: true });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("shows a Hotels.com link on a hotel row", async () => {
+    renderPanel(hotel);
+    const link = await screen.findByRole("link", { name: "Hotels.com ↗" });
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/www\.hotels\.com\/Hotel-Search\?/);
+    expect(link.getAttribute("href")).toContain("startDate=2026-12-13");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+  });
+
+  it("keeps the link out of the pick button, and clicking it does not choose the hotel", async () => {
+    renderPanel(hotel);
+    const link = await screen.findByRole("link", { name: "Hotels.com ↗" });
+    expect(link.closest("button")).toBeNull();
+    fireEvent.click(link);
+    expect(setOvernightAction).not.toHaveBeenCalled();
+  });
+
+  it("still chooses the hotel when the pick button is clicked", async () => {
+    renderPanel(hotel);
+    fireEvent.click(await screen.findByRole("button", { name: /Hotel Dona Beja/ }));
+    expect(setOvernightAction).toHaveBeenCalledWith("K", "g1", "2026-12-13", place);
+  });
+
+  it("shows no Hotels.com link for lunch", async () => {
+    renderPanel({ kind: "lunch", day: "2026-12-13", itemId: "i1" });
+    await screen.findByText("Hotel Dona Beja");
+    expect(screen.queryByRole("link", { name: /Hotels\.com/ })).toBeNull();
+  });
+});

@@ -69,6 +69,11 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
   const [placeTarget, setPlaceTarget] = useState<PlaceTarget | null>(null);
+  // The night's town, worked out the way setOvernightAction does it.
+  const placeTown =
+    placeTarget?.kind === "hotel"
+      ? (trip.items.filter((i) => i.day === placeTarget.day && i.groupId === placeTarget.groupId && i.place?.town).pop()?.place?.town ?? null)
+      : null;
   const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -150,7 +155,15 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
           />
         </div>
         <aside className="flex w-full flex-col gap-3 lg:w-[268px] lg:flex-none lg:overflow-y-auto lg:pb-3 lg:*:shrink-0">
-          {placeTarget && <PlacesPanel tripKey={trip.key} target={placeTarget} onClose={() => setPlaceTarget(null)} />}
+          {placeTarget && (
+            <PlacesPanel
+              tripKey={trip.key}
+              target={placeTarget}
+              town={placeTown}
+              adults={trip.travellers.length + trip.staff.length}
+              onClose={() => setPlaceTarget(null)}
+            />
+          )}
           <SupplierPanel
             tripKey={trip.key}
             suggestions={suggestions}
