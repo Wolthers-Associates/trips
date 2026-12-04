@@ -97,7 +97,7 @@ notify pgrst, 'reload schema';
 - [ ] **Step 2: Write the failing tests.**
   - `ItineraryPage.test.tsx`, `"shows a pickup, a stop and a drop-off as rows with their town"`: a day holding `start` "Pick up · Tivoli São Paulo" (town "São Paulo", 05:00), `stop` "Varginha" (town "Varginha") and `finish` "Drop off · Guarulhos airport (GRU)" (town "Guarulhos"). Each title and town is shown, in time order. The day header reads "No visits", because start and finish aren't counted as visits.
   - Same file, `"never shows a stop's notes to a visitor"`: a `stop` with `notes: "gate code 1234"` rendered with `isStaff={false}`. `queryByText("gate code 1234")` is null.
-  - `overview.test.ts`: a `start` with title "Pick up · Tivoli São Paulo" and town "São Paulo" renders the line `"05:00 Pick up · Tivoli São Paulo, São Paulo"` in the text body.
+  - `overview.test.ts`: a `start` with title "Pick up · Hotel Unique" and town "São Paulo" renders the line `"05:00 Pick up · Hotel Unique, São Paulo"` in the text body. A `start` titled "Pick up · Tivoli São Paulo" with town "São Paulo" renders `"05:00 Pick up · Tivoli São Paulo"`, without the town repeated.
   - `ics.test.ts`: a `finish` at 15:00–15:15 gives one `VEVENT` with `SUMMARY:Drop off · Guarulhos airport (GRU)`.
   - `PlanBlock.test.tsx`: `blockClass(item({ kind: "start" }))`, `"stop"` and `"finish"` each equal `"bg-cal-card border border-cal-swatch-line text-cal-ink"`. A start block shows its town line.
 - [ ] **Step 3: Run them to see them fail.** Run `npx vitest run src/components/itinerary src/lib/email src/lib/trips src/components/calendar/PlanBlock.test.tsx`. Expect FAIL, as type errors and missing town lines.
@@ -110,7 +110,7 @@ notify pgrst, 'reload schema';
   - The legend gains `{ label: "Pick up, stop, drop off", swatch: \`${swatch} border-cal-swatch-line bg-cal-card\` }`.
   - Leave `.ics` and `describe.ts` as they are; their tests only pin the behaviour.
 - [ ] **Step 5: Run the tests.** Same command → PASS. Then `npx vitest run` and `npx tsc --noEmit` → clean.
-- [ ] **Step 6: Commit.** Stage the files above, then `git commit -m "feat(plan): start, stop and finish kinds, shown by the trip page, email, .ics and calendar"`. **Hand the SQL of Step 1 to the controller, to give Daniel in chat.**
+- [ ] **Step 6: Commit.** Stage the files above, then `git commit -m "feat(plan): start, stop and finish kinds, shown by the trip page, email, .ics and calendar"`. (The SQL is already applied on the live database.)
 
 ### Task 2: How the route joins up (spec 7.6)
 
