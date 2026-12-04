@@ -13,23 +13,19 @@ export interface CodeDeps {
 }
 
 /**
- * Mirrors sys's refuseUnconfirmedLogin. Public sign-up is on in the shared project, so anyone can sign up a
- * traveller's address with their own password and leave it unconfirmed; using a code confirms the login and
- * would hand them the account. So only a confirmed login, or one with a QC `profiles` row (WAQC's own invite
- * flow), may have a code. A failed lookup refuses.
+ * Public sign-up is on in the shared project, so anyone can sign up a traveller's address with their own
+ * password and leave it unconfirmed; using a code confirms the login and would hand them the account. So only
+ * a confirmed login may have a code. Unlike sys, a QC `profiles` row is no exception: the shared DB's
+ * handle_new_user trigger can create one for an attacker's own sign-up (ruling R11b). A failed lookup refuses.
  */
 export async function loginMayHaveCode(userId: string): Promise<boolean> {
   try {
-    const admin = createAdminClient();
-    const { data, error } = await admin.auth.admin.getUserById(userId);
+    const { data, error } = await createAdminClient().auth.admin.getUserById(userId);
     if (error || !data?.user) {
       console.error(`sign-in code: could not check login ${userId}`);
       return false;
     }
-    if (data.user.email_confirmed_at) return true;
-    const { data: qcProfile, error: qcErr } = await admin.from("profiles").select("id").eq("id", userId).maybeSingle();
-    if (qcErr) console.error(`sign-in code: could not check login ${userId}`);
-    return !qcErr && !!qcProfile;
+    return !!data.user.email_confirmed_at;
   } catch {
     console.error(`sign-in code: could not check login ${userId}`);
     return false;
@@ -65,7 +61,7 @@ export async function sendSignInCodeIfOnATrip(email: string, deps: CodeDeps = de
   const { code, userId } = await deps.mintCode(wanted);
   if (!(await deps.loginMayHaveCode(userId))) {
     // The id only, never the email.
-    console.warn(`sign-in code: none sent to login ${userId}, its email is unconfirmed and it has no QC profile (or the check failed)`);
+    console.warn(`sign-in code: none sent to login ${userId}, its email is unconfirmed (or the check failed)`);
     return false;
   }
   await deps.send(wanted, code);
