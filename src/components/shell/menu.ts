@@ -18,3 +18,4 @@ export function menuFor(audience: Audience) {
 }
 
 export const PROFILE_URL = "https://sys.wolthers.com/settings";
+export const SYS_COMPANIES_URL = "https://sys.wolthers.com/companies";

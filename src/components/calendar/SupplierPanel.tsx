@@ -1,21 +1,24 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { planTripAction } from "@/app/trips/[key]/actions";
+import { companyDisplayName } from "@/lib/companies/display";
+import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 
 type Row = { companyId: string; name: string; detail: string };
 
-function DraggableSupplier({ row, checked, onToggle }: { row: Row; checked: boolean; onToggle: () => void }) {
+function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `supplier:${row.companyId}`, data: { name: row.name } });
   return (
     <div
+      id={`supplier-row-${row.companyId}`}
       ref={setNodeRef}
       style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50, position: "relative" } : undefined}
-      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] bg-white px-2 py-1.5 ${isDragging ? "shadow-lg" : ""}`}
+      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 ${isDragging ? "shadow-lg" : ""}`}
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} className="min-w-0 flex-1 cursor-grab">
@@ -46,19 +49,35 @@ export default function SupplierPanel({
       .map((p) => ({ companyId: p.companyId, name: p.name, detail: "in the plan" })),
   );
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<CompanyHit[]>([]);
+  const [hits, setHits] = useState<CompanyHit[] | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
   const [report, setReport] = useState<string[]>([]);
   const [pending, start] = useTransition();
 
   useEffect(() => {
+    if (query.trim().length < 2) {
+      setHits(null);
+      return;
+    }
+    let stale = false;
     const t = setTimeout(() => {
-      if (query.trim().length < 2) return setHits([]);
-      fetch(`/api/companies/search?role=host&q=${encodeURIComponent(query)}`)
+      fetch(`/api/companies/search?q=${encodeURIComponent(query.trim())}`)
         .then((r) => r.json())
-        .then((d) => setHits(d.companies ?? []));
+        .then((d) => { if (!stale) setHits(d.companies ?? []); })
+        .catch(() => { if (!stale) setHits([]); });
     }, 250);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [query]);
+
+  function goTo(id: string) {
+    document.getElementById(`supplier-row-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    setFlash(id);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1500);
+    setQuery("");
+  }
 
   const rows: Row[] = [
     ...suggestions.map((s) => ({
@@ -95,30 +114,46 @@ export default function SupplierPanel({
       <p className="text-[11px] text-[#777]">Ranked by bags shipped to this client, from sys contracts</p>
       {rows.length === 0 && <p className="mt-2 text-[11px] text-[#777]">No contracts found for this client in the last 3 years.</p>}
       {rows.map((r) => (
-        <DraggableSupplier key={r.companyId} row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} />
+        <DraggableSupplier key={r.companyId} row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
       ))}
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="+ Add a supplier to introduce"
+        placeholder="+ Add a supplier"
         className="mt-2 w-full rounded-md border border-dashed border-[#2D5A47] bg-white px-2 py-1.5 text-xs placeholder:text-[#2D5A47]"
       />
-      {hits.length > 0 && (
+      {hits && (
         <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-[#eee] bg-white text-xs">
-          {hits.filter((h) => !rows.some((r) => r.companyId === h.id)).map((h) => (
-            <li key={h.id}>
-              <button
-                className="w-full px-2 py-1.5 text-left hover:bg-[#f2f4f1]"
-                onClick={() => {
-                  setExtra([...extra, { companyId: h.id, name: h.name, detail: [h.city, "to introduce"].filter(Boolean).join(" · ") }]);
-                  setSelected([...selected, h.id]);
-                  setQuery("");
-                }}
-              >
-                {h.name}{h.city && <span className="text-[#777]"> · {h.city}</span>}
-              </button>
-            </li>
-          ))}
+          {hits.map((h) => {
+            const display = companyDisplayName(h.name, h.fantasyName);
+            const legal = display !== h.name ? h.name : null;
+            const listed = rows.some((r) => r.companyId === h.id);
+            return (
+              <li key={h.id}>
+                <button
+                  className="flex w-full items-baseline justify-between gap-2 px-2 py-1.5 text-left hover:bg-[#f2f4f1]"
+                  onClick={() => {
+                    if (listed) return goTo(h.id);
+                    setExtra([...extra, { companyId: h.id, name: display, detail: [h.city, "to introduce"].filter(Boolean).join(" · ") }]);
+                    setSelected([...selected, h.id]);
+                    setQuery("");
+                  }}
+                >
+                  <span className="min-w-0 truncate">
+                    <span>{display}</span>
+                    {legal && <span className="text-[#777]"> · {legal}</span>}
+                    {h.city && <span className="text-[#777]"> · {h.city}</span>}
+                  </span>
+                  {listed && <span className="shrink-0 text-[11px] text-[#2D5A47]">in the list ↑</span>}
+                </button>
+              </li>
+            );
+          })}
+          <li>
+            <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-[#2D5A47] hover:bg-[#f2f4f1]">
+              + New company in sys ↗
+            </a>
+          </li>
         </ul>
       )}
       <button
