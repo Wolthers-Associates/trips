@@ -4,7 +4,8 @@ import { fakeAdmin } from "@/test/fake-admin";
 const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const revalidatePath = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/planner/replan", () => ({ replanDay: h.replanDay }));
 vi.mock("@/lib/auth/viewer", () => ({
   getViewer: async () => (h.staff ? { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" } : { kind: "public" }),
@@ -14,7 +15,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction } from "./actions";
+import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction } from "./actions";
 
 function seed() {
   const fake = fakeAdmin({
@@ -23,6 +24,12 @@ function seed() {
       { id: "t2", access_code: "SCTA-2025", start_date: "2025-09-29", end_date: "2025-10-03" },
     ],
     trip_key_aliases: [],
+    expenses: [],
+    trip_driver_costs: [],
+    ai_itinerary_suggestions: [
+      { id: "s1", trip_id: "t1" },
+      { id: "s2", trip_id: "t2" },
+    ],
     trip_plan_items: [{ id: "i1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "visit", starts_at: "13:30:00", ends_at: "16:30:00" }],
   });
   h.admin = fake.client;
@@ -84,6 +91,44 @@ describe("calendar actions", () => {
     seed();
     h.staff = false;
     expect(await renameTripAction("JOH-JUL27", "New")).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+  });
+
+  it("renaming to the current name changes nothing", async () => {
+    const fake = seed();
+    expect(await renameTripAction("JOH-JUL27", "  Old ")).toEqual({ ok: true });
+    expect(fake.tables.trips[0].plan_updated_at).toBeUndefined();
+  });
+
+  it("deletes a trip after the key is typed", async () => {
+    const fake = seed();
+    expect(await deleteTripAction("JOH-JUL27", " joh-jul27 ")).toEqual({ ok: true });
+    expect(fake.tables.trips.map((t) => t.id)).toEqual(["t2"]);
+    expect(fake.tables.ai_itinerary_suggestions).toEqual([{ id: "s2", trip_id: "t2" }]);
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("refuses a wrong key", async () => {
+    const fake = seed();
+    expect(await deleteTripAction("JOH-JUL27", "JOH")).toEqual({ ok: false, error: "Type the trip key to confirm." });
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+  });
+
+  it.each(["expenses", "trip_driver_costs"])("refuses a trip with rows in %s", async (table) => {
+    const fake = seed();
+    fake.tables[table] = [{ id: "x1", trip_id: "t1" }];
+    expect(await deleteTripAction("JOH-JUL27", "JOH-JUL27")).toEqual({
+      ok: false,
+      error: "This trip has expenses or driver costs recorded. Remove them before deleting the trip.",
+    });
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+    expect(fake.tables.ai_itinerary_suggestions.map((t) => t.id)).toContain("s1");
+  });
+
+  it("delete is staff only", async () => {
+    const fake = seed();
+    h.staff = false;
+    expect(await deleteTripAction("JOH-JUL27", "JOH-JUL27")).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
   });
 
   it("sets, refuses and clears a visit's host", async () => {

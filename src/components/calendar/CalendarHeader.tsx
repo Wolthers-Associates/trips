@@ -2,7 +2,7 @@ import Link from "next/link";
 import { formatDuration, formatKm, formatShortDate, STAGE_LABEL } from "@/lib/trips/format";
 import type { TripView } from "@/lib/trips/types";
 import { RenameKey, StageSelect } from "./StageControl";
-import { RenameTrip } from "./TripControls";
+import { DeleteTrip, RenameTrip } from "./TripControls";
 
 // Defined beside the other trip formatting, so the dashboard can use it
 // without pulling in the calendar's staff controls and their server actions.
@@ -11,7 +11,8 @@ export { STAGE_LABEL };
 // One line from 1024px wide: the dates, then the title, give way (ellipsis)
 // before anything wraps; the dates shrink ten times as fast, so the title stays
 // readable, down to 24px ("T…"; the full text is in their tooltip). Only the
-// open key form may push the line onto a second one.
+// open key or rename form may push the line onto a second one (the delete
+// dialog is a portal, so it can't).
 export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripView; isStaff: boolean; actions?: React.ReactNode }) {
   const drives = trip.items.filter((i) => i.kind === "drive");
   const km = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
@@ -37,6 +38,7 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
         {dates}
       </span>
       <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap">
+        {isStaff && <DeleteTrip tripKey={trip.key} title={trip.title} />}
         {isStaff && <RenameKey tripKey={trip.key} />}
         <Link href={`/trips/${trip.key}`} className="text-[13px] text-accent hover:underline">
           Itinerary view

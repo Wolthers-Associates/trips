@@ -214,9 +214,29 @@ export async function renameTripAction(key: string, title: string): Promise<Acti
     if (!name) throw new Error("EMPTY_TITLE");
     if (name.length > 120) throw new Error("LONG_TITLE");
     const { tripId } = await tripForKey(key);
-    await createAdminClient().from("trips").update({ title: name }).eq("id", tripId);
+    const admin = createAdminClient();
+    const { data: trip } = await admin.from("trips").select("title").eq("id", tripId).maybeSingle();
+    if (trip?.title === name) return;
+    await admin.from("trips").update({ title: name }).eq("id", tripId);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
+  });
+}
+
+// Staff only. Refuses a trip with money recorded; the plan, people and comments go with the trip row.
+export async function deleteTripAction(key: string, typedKey: string): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const { tripId, canonicalKey } = await tripForKey(key);
+    if (typedKey.trim().toUpperCase() !== canonicalKey.toUpperCase()) throw new Error("KEY_MISMATCH");
+    const admin = createAdminClient();
+    for (const table of ["expenses", "trip_driver_costs"]) {
+      const { data } = await admin.from(table).select("id").eq("trip_id", tripId).limit(1);
+      if (data && data.length > 0) throw new Error("TRIP_HAS_MONEY");
+    }
+    await admin.from("ai_itinerary_suggestions").delete().eq("trip_id", tripId);
+    await admin.from("trips").delete().eq("id", tripId);
+    revalidatePath("/");
   });
 }
 

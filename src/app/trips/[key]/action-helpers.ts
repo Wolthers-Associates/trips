@@ -33,6 +33,8 @@ export const MESSAGES: Record<string, string> = {
   PLACES_FAILED: "Google search isn't answering. Try again in a minute.",
   EMPTY_TITLE: "Give the trip a name.",
   LONG_TITLE: "Keep the name under 120 characters.",
+  KEY_MISMATCH: "Type the trip key to confirm.",
+  TRIP_HAS_MONEY: "This trip has expenses or driver costs recorded. Remove them before deleting the trip.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
 };
 

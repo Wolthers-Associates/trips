@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { renameTripAction } from "@/app/trips/[key]/actions";
+import { deleteTripAction, renameTripAction } from "@/app/trips/[key]/actions";
 import { ErrorText } from "./StageControl";
 
 // Staff controls for the trip itself, in the calendar's header line.
@@ -67,5 +68,91 @@ export function RenameTrip({ tripKey, title }: { tripKey: string; title: string 
       </form>
       {error && <ErrorText text={error} />}
     </span>
+  );
+}
+
+// "Delete trip": a link-style button that opens a dialog asking for the trip's key.
+export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const matches = typed.trim().toUpperCase() === tripKey.toUpperCase();
+  const close = () => setOpen(false);
+  const label = `Type ${tripKey} to confirm`;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setTyped("");
+          setError(null);
+          setOpen(true);
+        }}
+        className="text-[13px] text-accent hover:underline"
+      >
+        Delete trip
+      </button>
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={close}>
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-label={`Delete ${title}`}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  close();
+                }
+              }}
+              className="w-full max-w-sm rounded-xl border border-cal-border bg-cal-card p-4 shadow-xl"
+            >
+              <p className="text-sm text-cal-ink">{`Delete ${title} (${tripKey})? This removes its plan, people and comments for good.`}</p>
+              <input
+                autoFocus
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                aria-label={label}
+                placeholder={label}
+                className="mt-3 w-full rounded-md border border-cal-field-line px-2 py-1.5 font-mono text-sm [@media(hover:none)]:min-h-11"
+              />
+              {error && (
+                <div className="mt-2">
+                  <ErrorText text={error} />
+                </div>
+              )}
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={close}
+                  className="rounded-lg border border-cal-border bg-cal-card px-3 py-2 text-sm text-cal-ink [@media(hover:none)]:min-h-11"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!matches || pending}
+                  onClick={() =>
+                    start(async () => {
+                      setError(null);
+                      const result = await deleteTripAction(tripKey, typed);
+                      if (!result.ok) return setError(result.error);
+                      router.replace("/");
+                    })
+                  }
+                  className="rounded-lg bg-brand px-3 py-2 text-sm text-white disabled:opacity-60 [@media(hover:none)]:min-h-11"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

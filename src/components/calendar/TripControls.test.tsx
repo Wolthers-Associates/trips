@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace: vi.fn() }) }));
-vi.mock("@/app/trips/[key]/actions", () => ({ renameTripAction: vi.fn() }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
+vi.mock("@/app/trips/[key]/actions", () => ({ renameTripAction: vi.fn(), deleteTripAction: vi.fn() }));
 
-import { renameTripAction } from "@/app/trips/[key]/actions";
-import { RenameTrip } from "./TripControls";
+import { deleteTripAction, renameTripAction } from "@/app/trips/[key]/actions";
+import { DeleteTrip, RenameTrip } from "./TripControls";
 
 describe("RenameTrip", () => {
   beforeEach(() => {
@@ -38,5 +39,54 @@ describe("RenameTrip", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Trip name" }), { key: "Escape" });
     expect(screen.getByRole("button", { name: "Rename trip" })).toBeInTheDocument();
     expect(renameTripAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("DeleteTrip", () => {
+  const TEXT = "Delete Goodme Brazil (RIC-DEC26)? This removes its plan, people and comments for good.";
+  beforeEach(() => {
+    vi.mocked(deleteTripAction).mockReset();
+    replace.mockReset();
+  });
+  const open = () => {
+    render(<DeleteTrip tripKey="RIC-DEC26" title="Goodme Brazil" />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" }));
+  };
+
+  it("Delete stays off until the key is typed", () => {
+    open();
+    expect(screen.getByText(TEXT)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { target: { value: "ric-dec26 " } });
+    expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
+  });
+
+  it("deletes once and goes to the dashboard", async () => {
+    let resolve!: (v: { ok: true }) => void;
+    vi.mocked(deleteTripAction).mockReturnValue(new Promise((r) => (resolve = r)));
+    open();
+    fireEvent.change(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { target: { value: "ric-dec26 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(deleteTripAction).toHaveBeenCalledTimes(1);
+    expect(deleteTripAction).toHaveBeenCalledWith("RIC-DEC26", "ric-dec26 ");
+    resolve({ ok: true });
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+  });
+
+  it("shows the server's refusal", async () => {
+    vi.mocked(deleteTripAction).mockResolvedValue({ ok: false, error: "This trip has expenses or driver costs recorded. Remove them before deleting the trip." });
+    open();
+    fireEvent.change(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { target: { value: "RIC-DEC26" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/This trip has expenses/)).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("Escape and Cancel close it", () => {
+    open();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
