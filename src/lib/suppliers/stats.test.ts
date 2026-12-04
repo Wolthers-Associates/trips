@@ -46,4 +46,9 @@ describe("loadSupplierStats", () => {
     h.admin = fake.client;
     await expect(loadSupplierStats("c1", [])).rejects.toThrow(/boom/);
   });
+
+  it("throws when the company read fails, rather than answering null", async () => {
+    h.admin = fakeAdmin({ companies: [] }, {}, { "companies:select": "db down" }).client;
+    await expect(loadSupplierStats("c1", [])).rejects.toThrow(/db down/);
+  });
 });

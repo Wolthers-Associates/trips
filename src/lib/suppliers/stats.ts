@@ -19,11 +19,12 @@ export interface SupplierStats {
 // Sales numbers for one supplier (RPC trip_supplier_stats). Commercial data: staff only.
 export async function loadSupplierStats(companyId: string, clientIds: string[]): Promise<SupplierStats | null> {
   const admin = createAdminClient();
-  const { data: company } = await admin
+  const { data: company, error: companyError } = await admin
     .from("companies")
     .select("name, fantasy_name, city, state")
     .eq("id", companyId)
     .maybeSingle();
+  if (companyError) throw new Error(`Supplier lookup failed: ${companyError.message}`);
   if (!company) return null;
 
   const { data, error } = await admin.rpc("trip_supplier_stats", { p_company_id: companyId, p_client_ids: clientIds });

@@ -13,7 +13,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const trip = await resolveTripKey(decodeKeyParam(request.nextUrl.searchParams.get("trip") ?? ""));
   if (!trip) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { data } = await createAdminClient().from("trip_clients").select("company_id").eq("trip_id", trip.tripId);
+  const { data, error } = await createAdminClient().from("trip_clients").select("company_id").eq("trip_id", trip.tripId);
+  if (error) throw new Error(`Trip clients failed: ${error.message}`);
   const clientIds = (data ?? []).map((r: { company_id: string }) => r.company_id);
 
   const stats = await loadSupplierStats(id, clientIds);

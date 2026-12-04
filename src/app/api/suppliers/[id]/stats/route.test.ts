@@ -62,4 +62,13 @@ describe("GET /api/suppliers/[id]/stats", () => {
     expect((await res.json()).stats).toMatchObject({ name: "Fazenda", bagsYearAll: 1 });
     expect(fake.rpcCalls).toEqual([{ fn: "trip_supplier_stats", args: { p_company_id: "s1", p_client_ids: ["k1", "k2"] } }]);
   });
+
+  it("fails when the trip's clients cannot be read, instead of answering with zeros", async () => {
+    h.admin = fakeAdmin(
+      { trips: [{ id: "t1", access_code: "ABC123" }], trip_clients: [], companies: [{ id: "s1", name: "F", fantasy_name: null, city: null, state: null }] },
+      {},
+      { "trip_clients:select": "db down" },
+    ).client;
+    await expect(call()).rejects.toThrow(/db down/);
+  });
 });
