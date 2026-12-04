@@ -10,7 +10,7 @@ import UserPanel from "./UserPanel";
 
 const separator = "h-[22px] w-[1.5px] flex-none rounded-[1px] bg-on-bar/45";
 
-/** The green bar on every staff screen: logo, menu, and the account panel behind the initials (☰ on phones). */
+/** The green bar over the main page, for staff and signed-in clients alike: logo, menu, and the account panel behind the initials (☰ on phones). */
 export default function AppBar({
   current,
   name,

@@ -1,4 +1,4 @@
-type Props = { onClick: () => void; busy?: boolean; loginHint?: string };
+type Props = { onClick: () => void; busy?: boolean };
 
 /**
  * Microsoft's own sign-in button: 41px tall, square corners, 21x21 four-square mark, Segoe UI Semibold 15px.
