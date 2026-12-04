@@ -7,12 +7,15 @@ import { RenameKey, StageSelect } from "./StageControl";
 // without pulling in the calendar's staff controls and their server actions.
 export { STAGE_LABEL };
 
-// One line from 1024px wide: the title and the dates give way (ellipsis)
-// before anything wraps. Only the open key form may push it onto a second line.
+// One line from 1024px wide: the dates, then the title, give way (ellipsis)
+// before anything wraps; the dates shrink ten times as fast, so the title stays
+// readable, down to 24px ("T…"; the full text is in their tooltip). Only the
+// open key form may push the line onto a second one.
 export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripView; isStaff: boolean; actions?: React.ReactNode }) {
   const drives = trip.items.filter((i) => i.kind === "drive");
   const km = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
   const minutes = drives.reduce((s, i) => s + (i.durationS ?? 0), 0) / 60;
+  const dates = `${formatShortDate(trip.startDate)} – ${formatShortDate(trip.endDate)}${km > 0 ? ` · ${formatKm(km)} · ${formatDuration(minutes)} driving` : ""}`;
 
   return (
     <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#eee] px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap">
@@ -29,9 +32,8 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
       {trip.changedSinceSent && (
         <span className="flex-none whitespace-nowrap rounded-full bg-[#fdf3e1] px-2 py-0.5 text-[11px] text-[#6b5320]">Changed since sent</span>
       )}
-      <span className="text-xs text-[#777] lg:min-w-0 lg:truncate">
-        {formatShortDate(trip.startDate)} – {formatShortDate(trip.endDate)}
-        {km > 0 && ` · ${formatKm(km)} · ${formatDuration(minutes)} driving`}
+      <span title={dates} className="text-xs text-[#777] lg:min-w-6 lg:shrink-[10] lg:truncate">
+        {dates}
       </span>
       <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap">
         {isStaff && <RenameKey tripKey={trip.key} />}

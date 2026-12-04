@@ -12,13 +12,13 @@ import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 type Row = { companyId: string; name: string; detail: string };
 
 function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `supplier:${row.companyId}`, data: { name: row.name } });
+  // DndCalendar draws the copy that follows the pointer (DragOverlay); the row stays put, dimmed.
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `supplier:${row.companyId}`, data: { name: row.name } });
   return (
     <div
       id={`supplier-row-${row.companyId}`}
       ref={setNodeRef}
-      style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50, position: "relative" } : undefined}
-      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 ${isDragging ? "shadow-lg" : ""}`}
+      className={`mt-1.5 flex items-start gap-2 rounded-md border border-[#eee] ${highlighted ? "bg-brand-tint" : "bg-white"} px-2 py-1.5 ${isDragging ? "opacity-40" : ""}`}
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} className="min-w-0 flex-1 cursor-grab">

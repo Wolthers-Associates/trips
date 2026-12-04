@@ -49,7 +49,9 @@ export default function CalendarPage({
 
   return (
     <div data-pinned className="flex min-h-screen flex-col bg-[#f6f7f5] text-[#1a1a1a] lg:h-dvh lg:min-h-0 lg:overflow-hidden">
-      {bar}
+      {/* Alone in a fragment: an element the server page made, rendered among these
+          siblings, makes React warn for a missing key in development. */}
+      <>{bar}</>
       <main className="flex flex-1 flex-col p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
         <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[#e3e3e3] bg-white lg:min-h-0 lg:rounded-b-none lg:border-b-0">
           <CalendarHeader
@@ -70,10 +72,10 @@ export default function CalendarPage({
       </main>
       <ul
         aria-label="Legend"
-        className="m-0 flex h-6 flex-none list-none items-center gap-4 overflow-x-auto whitespace-nowrap border-t border-[#e3e3e3] bg-white px-4 text-[10.5px] text-[#555]"
+        className="m-0 flex min-h-6 flex-none list-none flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#e3e3e3] bg-white px-4 py-1 text-[10.5px] text-[#555] lg:h-6 lg:flex-nowrap lg:overflow-x-auto lg:py-0"
       >
         {LEGEND.map((l) => (
-          <li key={l.label} className="inline-flex items-center gap-[5px]">
+          <li key={l.label} className="inline-flex items-center gap-[5px] whitespace-nowrap">
             <span aria-hidden className={l.swatch} />
             {l.label}
           </li>

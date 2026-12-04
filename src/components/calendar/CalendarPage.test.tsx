@@ -56,6 +56,11 @@ describe("CalendarPage", () => {
     }
   });
 
+  it("lets the legend wrap on narrow screens and keeps it one 24px line from 1024px", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+    expect(screen.getByRole("list", { name: "Legend" })).toHaveClass("flex-wrap", "min-h-6", "lg:h-6", "lg:flex-nowrap", "lg:py-0");
+  });
+
   it("gives the staff calendar's drag instructions a stable id, the same on server and browser", () => {
     const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     const blocks = container.querySelectorAll('[aria-roledescription="draggable"]');

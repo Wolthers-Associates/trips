@@ -13,15 +13,15 @@ function detail(p: RankedPlace): string {
 }
 
 function PlaceRow({ place, draggable, onPick }: { place: RankedPlace; draggable: boolean; onPick: () => void }) {
-  const { attributes, listeners, setNodeRef, transform } = useDraggable({ id: `hotel:${place.placeId}`, data: { place }, disabled: !draggable });
+  // DndCalendar draws the copy that follows the pointer (DragOverlay); the row stays put, dimmed.
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `hotel:${place.placeId}`, data: { place }, disabled: !draggable });
   return (
     <button
       ref={setNodeRef}
       {...listeners}
       {...attributes}
       onClick={onPick}
-      style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 50, position: "relative" } : undefined}
-      className="mt-1.5 block w-full rounded-md border border-[#eee] bg-white px-2 py-1.5 text-left hover:border-[#2D5A47]"
+      className={`mt-1.5 block w-full rounded-md border border-[#eee] bg-white px-2 py-1.5 text-left hover:border-[#2D5A47] ${isDragging ? "opacity-40" : ""}`}
     >
       <p className="truncate text-xs font-semibold">{place.name}</p>
       <p className="truncate text-[11px] text-[#777]">{detail(place)}</p>

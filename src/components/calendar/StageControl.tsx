@@ -9,6 +9,15 @@ import type { TripStage } from "@/lib/trips/types";
 // Staff controls in the calendar's header line. Each keeps its own pending
 // state and error, shown beside it.
 
+// Capped, so a long message can't push the rest of the one-line header off the card.
+function ErrorText({ text }: { text: string }) {
+  return (
+    <span title={text} className="max-w-48 truncate text-red-600">
+      {text}
+    </span>
+  );
+}
+
 export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripStage }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +45,7 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
           ))}
         </select>
       </label>
-      {error && <span className="text-red-600">{error}</span>}
+      {error && <ErrorText text={error} />}
     </span>
   );
 }
@@ -77,7 +86,7 @@ export function RenameKey({ tripKey }: { tripKey: string }) {
           Rename key
         </button>
       )}
-      {error && <span className="text-red-600">{error}</span>}
+      {error && <ErrorText text={error} />}
     </span>
   );
 }
