@@ -20,8 +20,9 @@ export default function CardsView({
   const staff = audience === "staff";
   return (
     <section>
-      {/* The "+" bar hangs off the first card (or the empty box), so it always matches its height. */}
-      <div className="max-[1360px]:pl-14 max-[600px]:pl-0">
+      {/* The "+" bar hangs off the first card (or the empty box), so it always matches its height.
+          Below 1360px it needs room on the left; clients have no bar, so their cards stay in line with the headings. */}
+      <div className={staff ? "max-[1360px]:pl-14 max-[600px]:pl-0" : undefined}>
         <div className={grid}>
           {current.length === 0 ? (
             <div className="relative col-span-full">
