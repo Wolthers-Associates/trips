@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Deadline:** live on trips.wolthers.com, and checked by Daniel, by Sat 12 Dec 2026. Aim for Thu 10 Dec. **Nothing deploys Sun 13 – Fri 18 Dec.**
-- **SQL:** never run SQL against the database. Daniel pastes it. The new kinds need `supabase/migrations/20261205_plan_item_stop_kinds.sql` (Task 1) to be applied **before** any code that writes them is pushed. Code that only reads them (Tasks 1–3) may ship first.
+- **SQL:** never run SQL against the database. Daniel pastes it. **`supabase/migrations/20261205_plan_item_stop_kinds.sql` (Task 1) is applied:** Daniel ran it on 2026-12-04, and the check query returned `trip_plan_items_kind_check` with all eight kinds. Task 1 still writes the file, with exactly that SQL, so the repo records it.
 - **Git:** a second session shares this checkout and commits `docs/superpowers/specs/*groups*`. Stage only your own paths (`git add <paths>`, never `-A` or `.`). Never `git stash`. Never commit `.impeccable/`. If a commit hits `index.lock`, wait a few seconds and retry. One commit per task on `feat/trip-planner`.
 - **Shipping:** push `main` only, and only after Daniel says go. Before every push run `npx vitest run`, `npx tsc --noEmit` and `npx next build`, all clean. Merge with `git checkout main && git merge --ff-only feat/trip-planner && git push origin main && git checkout feat/trip-planner`.
 - **Live database:** it is shared with sys. Never touch RIC-DEC26 without Daniel's OK. For end-to-end checks, ask Daniel before creating a `TEST-…` trip, and delete it afterwards.
@@ -654,7 +654,7 @@ type FindPurpose =
 - [ ] **Step 3: Verify.** Run `npx vitest run`, `npx tsc --noEmit` and `npx next build`, all clean, and quote the counts against the baseline of 69 files and 369 tests.
 - [ ] **Step 4: Commit.** `chore(dev): sample trip shows a pickup, a stop, a drop-off and a short drive`
 - [ ] **Step 5: Ask Daniel.**
-  - Confirm `20261205_plan_item_stop_kinds.sql` is applied (its check query returns the eight kinds).
+  - The SQL is already applied (2026-12-04).
   - Ask for the go to push.
   - Then merge with the command in Global Constraints.
 - [ ] **Step 6: Smoke test.** With Daniel's OK, on a throwaway `TEST-…` trip, run the handoff's 10-step smoke test at 1440 and at 1180 touch. Report each step's result, and delete the trip afterwards.
