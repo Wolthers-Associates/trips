@@ -174,10 +174,15 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(trip.items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
   const [folded, setFolded] = useDrawerFolded();
-  // Opens a view in the drawer, unfolding it.
+  const drawerRef = useRef<HTMLElement>(null);
+  // Opens a view in the drawer, unfolding it. Below 1024px the drawer sits under
+  // the full-height grid, so it's brought into view or the menu seems to do nothing.
   function show(next: DrawerView) {
     setView(next);
     setFolded(false);
+    if (typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1024px)").matches) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    drawerRef.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   }
   const toSuppliers = () => setView({ kind: "suppliers" });
   // The night's town, worked out the way setOvernightAction does it.
@@ -194,8 +199,8 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const adults = trip.travellers.length + trip.staff.length;
   const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
-  const menus = usePlanMenus({ trip, show, openVisit: setOpen, onError: setError });
   const [pending, start] = useTransition();
+  const menus = usePlanMenus({ trip, show, openVisit: setOpen, onError: setError, start });
   const [bodyRef, pxPerHour] = useHourScale();
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
@@ -245,7 +250,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   return (
     <DndContext id="trip-calendar" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
       <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
-        <div className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
+        <div aria-busy={pending} className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
           {error && <p className="mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink">{error}</p>}
           <WeekGrid
             trip={trip}
@@ -287,7 +292,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
             )}
           />
         </div>
-        <SideDrawer folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
+        <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
           {view.kind === "lunch" && placeTarget && (
             <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
           )}

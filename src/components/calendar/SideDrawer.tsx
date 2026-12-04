@@ -30,18 +30,20 @@ export function useDrawerFolded(): [boolean, (folded: boolean) => void] {
 // Full-height right column from 1024px; it pushes the week, never covers it.
 // Folded, the content is hidden but stays mounted so ticked suppliers survive.
 export default function SideDrawer({
+  ref,
   folded,
   onFold,
   back,
   children,
 }: {
+  ref?: React.Ref<HTMLElement>;
   folded: boolean;
   onFold: (folded: boolean) => void;
   back: (() => void) | null;
   children: React.ReactNode;
 }) {
   return (
-    <aside className={`flex w-full flex-col lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
+    <aside ref={ref} className={`flex w-full flex-col lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
       <button
         onClick={() => onFold(!folded)}
         aria-expanded={!folded}

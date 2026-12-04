@@ -17,18 +17,25 @@ import type { DrawerView } from "./SideDrawer";
 
 type At = { x: number; y: number };
 type Menu = { at: At; label: string; entries: MenuEntry[] };
+type Result<T> = { ok: true; value?: T } | { ok: false; error: string };
+
+// When an action throws instead of answering (the network dropped, say).
+const FAILED = "Something went wrong. Try again, or reload the page.";
 
 // Staff only: the right-click menu on the calendar, and what each entry does.
+// `start` is the calendar's transition, so the grid dims while an action runs.
 export function usePlanMenus({
   trip,
   show,
   openVisit,
   onError,
+  start,
 }: {
   trip: TripView;
   show: (v: DrawerView) => void;
   openVisit: (item: PlanItem) => void;
   onError?: (message: string | null) => void;
+  start: React.TransitionStartFunction;
 }) {
   const router = useRouter();
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -37,11 +44,18 @@ export function usePlanMenus({
   const mainGroup = trip.groups[0]?.id ?? "";
   const close = () => setMenu(null);
 
-  async function run(work: () => Promise<{ ok: true } | { ok: false; error: string }>) {
-    onError?.(null);
-    const result = await work();
-    if (!result.ok) return onError?.(result.error);
-    router.refresh();
+  function run<T>(work: () => Promise<Result<T>>, then?: (value: T | undefined) => void) {
+    start(async () => {
+      onError?.(null);
+      try {
+        const result = await work();
+        if (!result.ok) return onError?.(result.error);
+        router.refresh();
+        then?.(result.value);
+      } catch {
+        onError?.(FAILED);
+      }
+    });
   }
 
   function open(label: string, at: At, entries: Entry[], perform: (action: MenuAction) => void) {
@@ -56,14 +70,11 @@ export function usePlanMenus({
       else if (action === "add-finish") show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin } });
       else if (action === "add-visit") show({ kind: "find", purpose: { kind: "add-visit", day, startMin } });
       else if (action === "hotel-night") show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
-      else if (action === "add-lunch") {
-        onError?.(null);
-        void addLunchAction(trip.key, day, startMin).then((r) => {
-          if (!r.ok) return onError?.(r.error);
-          router.refresh();
-          if (r.value) show({ kind: "lunch", day, itemId: r.value.id });
-        });
-      }
+      else if (action === "add-lunch")
+        run(
+          () => addLunchAction(trip.key, day, startMin),
+          (added) => added && show({ kind: "lunch", day, itemId: added.id }),
+        );
     });
   }
 
@@ -101,7 +112,7 @@ export function usePlanMenus({
             onConfirm={() => {
               const id = confirm.id;
               setConfirm(null);
-              void run(() => deleteItemAction(id));
+              run(() => deleteItemAction(id));
             }}
           />,
           document.body,

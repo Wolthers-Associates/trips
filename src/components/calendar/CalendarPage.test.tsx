@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { deleteItemAction } from "@/app/trips/[key]/block-actions";
+import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
@@ -193,6 +193,72 @@ describe("CalendarPage", () => {
       render(<CalendarPage trip={t} isStaff bar={bar} />);
       fireEvent.click(block("Pick up · Tivoli"));
       expect(screen.getByRole("dialog", { name: "Edit Pick up · Tivoli" })).toBeInTheDocument();
+    });
+
+    it("dims the grid while a delete runs, and clears it when done", async () => {
+      let finish = (_: { ok: true }) => {};
+      vi.mocked(deleteItemAction).mockImplementationOnce(() => new Promise((r) => (finish = r)));
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("Farm visit"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      });
+      const grid = () => screen.getAllByLabelText(/: add to this day$/)[0].closest("[aria-busy]");
+      expect(grid()).toHaveAttribute("aria-busy", "true");
+      expect(grid()).toHaveClass("opacity-70");
+      await act(async () => finish({ ok: true }));
+      expect(grid()).toHaveAttribute("aria-busy", "false");
+    });
+
+    it("shows a message when a menu action throws", async () => {
+      vi.mocked(deleteItemAction).mockRejectedValueOnce(new Error("network"));
+      vi.mocked(addLunchAction).mockRejectedValueOnce(new Error("network"));
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("Farm visit"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      });
+      expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[1]);
+      await act(async () => {
+        fireEvent.click(screen.getByRole("menuitem", { name: "Lunch here" }));
+      });
+      expect(addLunchAction).toHaveBeenCalled();
+      expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
+    });
+
+    describe("below 1024px, where the drawer sits under the grid", () => {
+      const stubWidth = (wide: boolean) =>
+        vi.spyOn(window, "matchMedia").mockImplementation(
+          (q: string) =>
+            ({ matches: q.includes("min-width: 1024px") ? wide : false, media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+        );
+      const openStart = () => {
+        fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+        fireEvent.click(screen.getByRole("menuitem", { name: "Start here (pick up)…" }));
+      };
+      afterEach(() => vi.restoreAllMocks());
+
+      it("scrolls the drawer into view when the menu opens a view in it", () => {
+        if (!window.matchMedia) window.matchMedia = (() => null) as never;
+        stubWidth(false);
+        const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+        render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+        openStart();
+        expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+        expect(scroll.mock.contexts[0]).toBe(document.querySelector("aside"));
+      });
+
+      it("doesn't scroll from 1024px, where the drawer is beside the grid", () => {
+        if (!window.matchMedia) window.matchMedia = (() => null) as never;
+        stubWidth(true);
+        const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+        render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+        openStart();
+        expect(scroll).not.toHaveBeenCalled();
+      });
     });
 
     it("a drive offers Open in Google Maps", () => {
