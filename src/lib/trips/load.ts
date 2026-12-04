@@ -8,7 +8,7 @@ import type { Place, PlanItem, TripView } from "./types";
 const TRIP_COLUMNS =
   "id, access_code, title, description, trip_type, start_date, end_date, stage, start_place, end_place, plan_updated_at, last_sent_at";
 const ITEM_COLUMNS =
-  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort, companies(name, fantasy_name)";
+  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort, host_contact_id, companies(name, fantasy_name), contacts(name, role)";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -48,6 +48,9 @@ function toItem(row: any, isStaff: boolean): PlanItem {
     polyline: row.polyline ?? null,
     isEstimate: !!row.is_estimate,
     sort: row.sort ?? 0,
+    hostContactId: isStaff ? (row.host_contact_id ?? null) : null,
+    hostName: row.contacts?.name ?? null,
+    hostRole: isStaff ? (row.contacts?.role ?? null) : null,
   };
 }
 

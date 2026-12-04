@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { moveItemAction, renameTripKeyAction } from "./actions";
+import { moveItemAction, renameTripKeyAction, setVisitHostAction } from "./actions";
 
 function seed() {
   const fake = fakeAdmin({
@@ -63,5 +63,20 @@ describe("calendar actions", () => {
   it("refuses a key another trip already uses", async () => {
     seed();
     expect(await renameTripKeyAction("JOH-JUL27", "SCTA-2025")).toEqual({ ok: false, error: "Another trip already uses that key." });
+  });
+
+  it("sets, refuses and clears a visit's host", async () => {
+    const fake = seed();
+    Object.assign(fake.tables.trip_plan_items[0], { company_id: "c1" });
+    fake.tables.contacts = [
+      { id: "h1", company_id: "c1", name: "João" },
+      { id: "h2", company_id: "c2", name: "Elsewhere" },
+    ];
+    expect(await setVisitHostAction("i1", "h2")).toEqual({ ok: false, error: "That contact is no longer in sys for this company." });
+    expect(fake.tables.trip_plan_items[0].host_contact_id).toBeUndefined();
+    expect(await setVisitHostAction("i1", "h1")).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("h1");
+    expect(await setVisitHostAction("i1", null)).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[0].host_contact_id).toBeNull();
   });
 });

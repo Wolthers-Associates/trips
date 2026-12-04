@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import { setVisitHostAction, setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
 
 const OPTIONS: { value: VisitStatus; label: string }[] = [
@@ -16,6 +16,8 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
+  const [contacts, setContacts] = useState<{ id: string; name: string; role: string | null }[]>([]);
+  const [host, setHost] = useState(item.hostContactId ?? "");
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -24,6 +26,13 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
     fetch(`/api/company-locations?companyId=${item.companyId}`)
       .then((r) => r.json())
       .then((d) => setSites(d.locations ?? []));
+  }, [item.companyId]);
+
+  useEffect(() => {
+    if (!item.companyId) return;
+    fetch(`/api/company-contacts?companyId=${item.companyId}`)
+      .then((r) => r.json())
+      .then((d) => setContacts(d.contacts ?? []));
   }, [item.companyId]);
 
   return (
@@ -48,6 +57,19 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
           </button>
         ))}
       </div>
+      {item.companyId && (
+        <select
+          aria-label="Hosted by"
+          value={host}
+          onChange={(e) => setHost(e.target.value)}
+          className="mt-2 w-full rounded-md border border-[#ddd] px-2 py-1.5 text-xs"
+        >
+          <option value="">No host yet</option>
+          {contacts.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}{c.role ? ` (${c.role})` : ""}</option>
+          ))}
+        </select>
+      )}
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -80,6 +102,10 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
           start(async () => {
             const result = await setVisitStatusAction(item.id, status, note);
             if (!result.ok) return setError(result.error);
+            if (host !== (item.hostContactId ?? "")) {
+              const hosted = await setVisitHostAction(item.id, host || null);
+              if (!hosted.ok) return setError(hosted.error);
+            }
             router.refresh();
             onClose();
           })

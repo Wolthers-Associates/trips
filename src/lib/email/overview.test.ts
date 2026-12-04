@@ -54,4 +54,15 @@ describe("renderOverviewEmail", () => {
     expect(text).toContain("Car 1");
     expect(text).toContain("Car 2");
   });
+
+  it("names who hosts a visit, in text and HTML", () => {
+    const trip = johJohTrip();
+    trip.items[2].subtitle = "Patrocínio";
+    trip.items[2].hostName = "João Silva";
+    trip.items[2].startMin = 840;
+    trip.items[2].endMin = 960;
+    const { html, text } = renderOverviewEmail(trip, opts);
+    expect(text).toContain("Patrocínio (2h) · Hosted by João Silva");
+    expect(html).toContain("Patrocínio (2h) · Hosted by João Silva");
+  });
 });

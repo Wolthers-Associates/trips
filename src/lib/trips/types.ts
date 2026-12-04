@@ -34,6 +34,12 @@ export interface PlanItem {
   polyline: string | null;
   isEstimate: boolean;
   sort: number;
+  /** Staff only: null for everyone else. */
+  hostContactId: string | null;
+  /** Shown to everyone. */
+  hostName: string | null;
+  /** Staff only: null for everyone else. */
+  hostRole: string | null;
 }
 
 export interface TripView {

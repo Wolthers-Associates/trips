@@ -85,7 +85,7 @@ export async function planTrip(args: {
 
   const { data: existing } = await admin
     .from("trip_plan_items")
-    .select("id, kind, day, company_id, status, status_note, place_id")
+    .select("id, kind, day, company_id, status, status_note, place_id, host_contact_id")
     .eq("group_id", groupId);
   const previous: any[] = existing ?? [];
   if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
@@ -98,6 +98,10 @@ export async function planTrip(args: {
     previous
       .filter((r) => r.kind === "visit" && r.company_id && r.status && r.status !== "proposed")
       .map((r) => [r.company_id, { status: r.status, status_note: r.status_note ?? null }]),
+  );
+  // The host stays with the company too, whatever the status says.
+  const hosts = new Map<string, string>(
+    previous.filter((r) => r.kind === "visit" && r.company_id && r.host_contact_id).map((r) => [r.company_id, r.host_contact_id]),
   );
   const oldIds: string[] = previous.filter((r) => !keptNights.includes(r)).map((r) => r.id);
 
@@ -155,7 +159,8 @@ export async function planTrip(args: {
   const items = schedule.items.filter((i) => !(i.kind === "overnight" && keptNightDays.has(i.day)));
   const rows = toRows(items, { tripId, groupId, stops: new Map(stops.map((s) => [s.id, s])) }).map((row) => {
     const answer = row.kind === "visit" && row.company_id ? answers.get(row.company_id) : undefined;
-    return answer ? { ...row, ...answer } : row;
+    const host = row.kind === "visit" && row.company_id ? hosts.get(row.company_id) : undefined;
+    return { ...row, ...answer, ...(host ? { host_contact_id: host } : {}) };
   });
   if (rows.length) {
     const { error } = await admin.from("trip_plan_items").insert(rows);

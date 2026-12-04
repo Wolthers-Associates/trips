@@ -41,6 +41,7 @@ const MESSAGES: Record<string, string> = {
   BAD_KEY: "Use 2–20 letters, numbers, dashes or underscores.",
   BAD_STATUS: "Unknown visit status.",
   BAD_STAGE: "Unknown trip stage.",
+  CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
   COMPANY_NOT_FOUND: "That company is no longer in sys.",
   LOCATION_HAS_NO_COORDINATES: "That site has no map position in sys yet.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
@@ -196,6 +197,22 @@ export async function setVisitStatusAction(itemId: string, status: VisitStatus, 
       .from("trip_plan_items")
       .update({ status, status_note: note?.trim() || null, updated_at: new Date().toISOString() })
       .eq("id", itemId);
+    await touchPlan(item.trip_id);
+    await revalidateTrip(item.trip_id);
+  });
+}
+
+export async function setVisitHostAction(itemId: string, contactId: string | null): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const admin = createAdminClient();
+    const { data: item } = await admin.from("trip_plan_items").select("trip_id, company_id").eq("id", itemId).single();
+    if (!item) throw new Error("ITEM_NOT_FOUND");
+    if (contactId) {
+      const { data: contact } = await admin.from("contacts").select("id").eq("id", contactId).eq("company_id", item.company_id ?? "").maybeSingle();
+      if (!contact || !item.company_id) throw new Error("CONTACT_NOT_FOUND");
+    }
+    await admin.from("trip_plan_items").update({ host_contact_id: contactId, updated_at: new Date().toISOString() }).eq("id", itemId);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });

@@ -5,7 +5,7 @@ import type { PlanItem } from "./types";
 const drive = (p: Partial<PlanItem>): PlanItem => ({
   id: "d", groupId: "g", day: "2027-07-06", kind: "drive", startMin: 420, endMin: 750, title: "Depart Santos", subtitle: null,
   companyId: null, place: null, locationPrecision: null, status: null, statusNote: null, notes: null,
-  distanceM: 440_000, durationS: 19_800, roadNames: ["Imigrantes", "Bandeirantes", "Anhanguera"], polyline: null, isEstimate: false, sort: 0, ...p,
+  distanceM: 440_000, durationS: 19_800, roadNames: ["Imigrantes", "Bandeirantes", "Anhanguera"], polyline: null, isEstimate: false, sort: 0, hostContactId: null, hostName: null, hostRole: null, ...p,
 });
 
 describe("drive wording", () => {

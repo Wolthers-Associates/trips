@@ -44,7 +44,9 @@ function lines(item: PlanItem): Line[] {
       ];
     case "visit": {
       const duration = visitDuration(item);
-      const detail = [item.subtitle, duration && `(${duration})`].filter(Boolean).join(" ");
+      const detail = [[item.subtitle, duration && `(${duration})`].filter(Boolean).join(" "), item.hostName && `Hosted by ${item.hostName}`]
+        .filter(Boolean)
+        .join(" · ");
       return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
     }
     case "overnight": {

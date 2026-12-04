@@ -108,4 +108,14 @@ describe("planTrip", () => {
     expect(rows.find((r) => r.id === "h-old")).toBeDefined();
     expect(rows.filter((r) => r.kind === "overnight" && r.day === "2027-07-06")).toHaveLength(1);
   });
+
+  it("keeps the host per company when replacing, even while the visit is still proposed", async () => {
+    const fake = seed([
+      { id: "v-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06", company_id: "a", status: "proposed", host_contact_id: "h1" },
+    ]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    const rows = fake.tables.trip_plan_items;
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "a")).toMatchObject({ status: "proposed", host_contact_id: "h1" });
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")?.host_contact_id ?? null).toBeNull();
+  });
 });

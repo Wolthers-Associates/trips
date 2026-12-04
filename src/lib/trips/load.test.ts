@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
-const h = vi.hoisted(() => ({ admin: null as unknown }));
+const h = vi.hoisted(() => ({ admin: null as unknown, tables: {} as Record<string, Record<string, unknown>[]> }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 
 import { loadTripView } from "./load";
 
 function seed() {
-  h.admin = fakeAdmin({
+  const fake = fakeAdmin({
     trips: [
       {
         id: "t1", access_code: "JOH-JUL27", title: "Joh Joh origin trip", description: null, trip_type: "client_visit",
@@ -32,7 +32,9 @@ function seed() {
         notes: "call João", distance_m: null, duration_s: null, road_names: [], polyline: null, is_estimate: false, sort: 0,
       },
     ],
-  }).client;
+  });
+  h.admin = fake.client;
+  h.tables = fake.tables;
 }
 
 describe("loadTripView", () => {
@@ -87,5 +89,15 @@ describe("loadTripView", () => {
     expect(trip.key).toBe("JOH-JUL27");
     expect(trip.changedSinceSent).toBe(true);
     expect(trip.clients).toEqual([{ id: "c1", name: "Joh Joh" }]);
+  });
+
+  it("shows a host's name to everyone, but the role and contact id only to staff", async () => {
+    seed();
+    Object.assign(h.tables.trip_plan_items[0], { host_contact_id: "h", contacts: { name: "João Silva", role: "Quality" } });
+    const staff = await loadTripView("t1", { kind: "staff", profileId: "u1", name: "D", email: "d@w.com" });
+    expect(staff.items[0]).toMatchObject({ hostContactId: "h", hostName: "João Silva", hostRole: "Quality" });
+    const pub = await loadTripView("t1", { kind: "public" });
+    expect(pub.items[0]).toMatchObject({ hostContactId: null, hostName: "João Silva", hostRole: null });
+    expect(Object.keys(pub.items[0]).join(" ")).not.toMatch(/email|phone/i);
   });
 });
