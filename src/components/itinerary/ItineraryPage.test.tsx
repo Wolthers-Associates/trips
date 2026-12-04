@@ -121,6 +121,57 @@ describe("ItineraryPage", () => {
     }
   });
 
+  describe("one list of days", () => {
+    const days = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-day]")];
+    const headerOf = (d: HTMLElement) => d.firstElementChild as HTMLElement;
+    const threeDays = () => {
+      const t = johJohTrip();
+      t.items.push(item({ day: "2027-07-08", kind: "visit", startMin: 540, title: "Third day visit" }));
+      return t;
+    };
+
+    it("puts every day in one parent with no gap or space between them, and no rings", () => {
+      const { container } = render(<ItineraryPage trip={threeDays()} isStaff={false} />);
+      const all = days(container);
+      expect(all.length).toBe(3);
+      const parent = all[0].parentElement!;
+      for (const d of all) {
+        expect(d.parentElement).toBe(parent);
+        expect(d.className).not.toContain("ring-");
+      }
+      expect(parent.className).not.toMatch(/space-y-/);
+      expect(parent.className).not.toMatch(/(^|\s)gap-/);
+    });
+
+    it("rounds the top corners of the first day's header only", () => {
+      const { container } = render(<ItineraryPage trip={threeDays()} isStaff={false} />);
+      const all = days(container);
+      const rounded = all.map((d) => headerOf(d).className.split(/\s+/).includes("md:rounded-t-lg"));
+      expect(rounded).toEqual([true, false, false]);
+      const bottom = all.map((d) => d.innerHTML.includes("md:rounded-b-lg"));
+      expect(bottom).toEqual([false, false, true]);
+    });
+
+    it("does not clip any ancestor of a day header (sticky needs that)", () => {
+      const { container } = render(<ItineraryPage trip={threeDays()} isStaff={false} />);
+      const all = days(container);
+      const list = all[0].parentElement!;
+      for (const d of all) {
+        for (let el: HTMLElement | null = headerOf(d); el && el !== list.parentElement; el = el.parentElement) {
+          expect(el.className, el.className).not.toMatch(/overflow-/);
+        }
+      }
+    });
+
+    it("drops the box around the trip details below md", () => {
+      render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
+      const block = screen.getByText("Trip Key:").parentElement!.parentElement!.parentElement!;
+      const cls = block.className.split(/\s+/);
+      for (const c of ["md:border", "md:rounded-lg", "md:bg-it-card", "md:shadow-sm"]) expect(cls).toContain(c);
+      for (const c of ["border", "rounded-lg", "bg-it-card", "shadow-sm"]) expect(cls).not.toContain(c);
+    });
+  });
+
   describe("header", () => {
     it("gives a link visitor the theme switch and no way back", () => {
       render(<ItineraryPage trip={johJohTrip()} isStaff={false} account={null} theme="auto" />);

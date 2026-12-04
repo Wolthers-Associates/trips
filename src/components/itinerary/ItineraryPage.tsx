@@ -82,23 +82,21 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
   );
 }
 
-function DayCard({ trip, day, index, items, isStaff, today }: {
-  trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string;
+function DayCard({ trip, day, index, items, isStaff, today, first, last }: {
+  trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
 }) {
   const status = day < today ? "past" : day === today ? "current" : "future";
   const header =
     status === "past" ? "bg-it-past" : status === "current" ? "bg-it-today" : "bg-it-day";
-  const ring =
-    status === "past" ? "" : status === "current" ? "ring-2 ring-it-today-ring" : "ring-2 ring-it-day-ring";
   const groups = trip.groups.filter((g) => items.some((i) => i.groupId === g.id));
   const split = groups.length > 1;
 
   return (
     <div
       data-day={day}
-      className={`scroll-mt-11 border-0 border-it-line bg-it-card shadow-lg md:rounded-lg md:border ${ring}`}
+      className="scroll-mt-11"
     >
-      <div className={`sticky top-11 z-30 flex h-11 items-center gap-2 whitespace-nowrap pl-3 text-white md:rounded-t-lg ${header}`}>
+      <div className={`sticky top-11 z-30 flex h-11 items-center gap-2 whitespace-nowrap pl-3 text-white ${first ? "md:rounded-t-lg " : ""}${header}`}>
         <span className="grid h-6 place-items-center rounded-full border border-white/30 bg-white/20 px-2.5 text-xs font-semibold">
           {status === "current" ? "Today" : `Day ${index + 1}`}
         </span>
@@ -117,7 +115,7 @@ function DayCard({ trip, day, index, items, isStaff, today }: {
           </svg>
         </a>
       </div>
-      <div className={`divide-y divide-it-line md:overflow-hidden md:rounded-b-lg ${status === "past" ? "opacity-60" : ""}`}>
+      <div className={`divide-y divide-it-line ${last ? "md:overflow-hidden md:rounded-b-lg " : ""}${status === "past" ? "opacity-60" : ""}`}>
         {(split ? groups : [null]).map((group) => (
           <div key={group?.id ?? "all"}>
             {group && <p className="bg-it-night px-4 py-2 text-xs font-semibold uppercase tracking-wide text-it-gold">{group.name}</p>}
@@ -158,7 +156,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
             </Link>
           </div>
         )}
-        <div className="mx-4 mb-6 mt-4 rounded-lg border border-it-line bg-it-card p-4 shadow-sm md:mx-0 md:mt-0">
+        <div className="mb-6 mt-4 px-4 py-4 md:mt-0 md:rounded-lg md:border md:border-it-line md:bg-it-card md:p-4 md:shadow-sm">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-it-rule pb-4">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-it-ink-2">Trip Key:</span>
@@ -191,21 +189,25 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
           </div>
         )}
 
-        <div className="mb-12 space-y-4 md:space-y-6">
+        <div className="mb-12">
+          <div className="border-it-line bg-it-card shadow-lg md:rounded-lg md:border">
           {days.length === 0 && (
-            <div className="rounded-lg border border-it-line bg-it-card p-8 text-center text-it-dim">No visits scheduled yet</div>
+            <div className="p-8 text-center text-it-dim">No visits scheduled yet</div>
           )}
-          {days.map((day, index) => (
+          {days.map((day, i) => (
             <DayCard
               key={day}
               trip={trip}
               day={day}
-              index={dayNumber(day, index)}
+              index={dayNumber(day, i)}
               items={trip.items.filter((i) => i.day === day).sort(byTime)}
               isStaff={isStaff}
               today={today}
+              first={i === 0}
+              last={i === days.length - 1}
             />
           ))}
+          </div>
           <div className="flex justify-center py-8">
             <p className="font-serif text-xl italic text-it-gold">End of Coffee Trip</p>
           </div>
