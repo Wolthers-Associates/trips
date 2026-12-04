@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { deleteItemAction } from "@/app/trips/[key]/block-actions";
 import { johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
@@ -19,6 +20,8 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   addBlockAction: vi.fn(),
   updateBlockAction: vi.fn(),
   searchPlacesTextAction: vi.fn(),
+  deleteItemAction: vi.fn().mockResolvedValue({ ok: true }),
+  addLunchAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
 }));
 
 import CalendarPage from "./CalendarPage";
@@ -103,5 +106,90 @@ describe("CalendarPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "← Suppliers" }));
     expect(screen.queryByRole("heading", { name: /Hotel for this night/ })).toBeNull();
     expect(screen.getByText("Suggested suppliers").closest("[hidden]")).toBeNull();
+  });
+
+  describe("the right-click menu", () => {
+    afterEach(() => vi.clearAllMocks());
+    const block = (title: string) => screen.getByText(title).closest("[data-block]") as HTMLElement;
+
+    it("right-clicking an empty part of a day offers the six slot entries", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+      expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+        "Start here (pick up)…",
+        "Add a stop (hotel, town or address)…",
+        "Add a company visit…",
+        "Lunch here",
+        "Finish here (drop off)…",
+        "Hotel for this night…",
+      ]);
+    });
+
+    it("Shift+F10 on a focused visit opens its menu", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.keyDown(block("Cooxupé"), { key: "F10", shiftKey: true });
+      expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
+    });
+
+    it("Start here (pick up)… opens Find a place in the drawer", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Start here (pick up)…" }));
+      expect(screen.getByRole("heading", { name: /^Start here \(pick up\) · Tue 6 Jul/ })).toBeInTheDocument();
+    });
+
+    it("deleting a confirmed visit asks first", async () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("Cooxupé"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      expect(screen.getByText("Cooxupé has confirmed this visit. Delete it anyway?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(deleteItemAction).not.toHaveBeenCalled();
+      fireEvent.contextMenu(block("Cooxupé"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      });
+      expect(deleteItemAction).toHaveBeenCalledWith(expect.any(String));
+    });
+
+    it("a drive offers Open in Google Maps", () => {
+      const open = vi.spyOn(window, "open").mockImplementation(() => null);
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("(Imigrantes, Bandeirantes, Anhanguera)"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Open in Google Maps" }));
+      expect(open).toHaveBeenCalledWith(expect.stringContaining("https://www.google.com/maps/dir/?api=1&origin="), "_blank", "noopener");
+      open.mockRestore();
+    });
+
+    it("a long press on a visit opens the menu, and lifting doesn't open the popover", () => {
+      const Original = window.PointerEvent;
+      class TouchPointerEvent extends MouseEvent {
+        pointerType: string;
+        pointerId: number;
+        constructor(type: string, init: PointerEventInit = {}) {
+          super(type, init);
+          this.pointerType = init.pointerType ?? "";
+          this.pointerId = init.pointerId ?? 1;
+        }
+      }
+      window.PointerEvent = TouchPointerEvent as unknown as typeof PointerEvent;
+      vi.useFakeTimers();
+      try {
+        render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+        const el = block("Cooxupé");
+        fireEvent.pointerDown(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+        act(() => {
+          vi.advanceTimersByTime(500);
+        });
+        fireEvent.pointerUp(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+        fireEvent.click(el);
+        expect(screen.getByRole("menu")).toBeInTheDocument();
+        expect(screen.queryByRole("dialog", { name: "Visit Cooxupé" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+        window.PointerEvent = Original;
+      }
+    });
   });
 });

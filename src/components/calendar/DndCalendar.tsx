@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
@@ -9,7 +9,8 @@ import { driveWarnings } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import type { PlanItem, TripView } from "@/lib/trips/types";
+import { formatShortDate } from "@/lib/trips/format";
+import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
 import PlanBlock from "./PlanBlock";
@@ -18,6 +19,8 @@ import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
+import { useLongPress } from "./useLongPress";
+import { usePlanMenus } from "./usePlanMenus";
 import WeekGrid from "./WeekGrid";
 
 // Where a drop lands, in minutes since midnight, at the measured scale.
@@ -31,36 +34,133 @@ export function dropMinutes(
   return minutesAt(args.offsetTop ?? 0, { pxPerHour });
 }
 
-function OvernightSlot({ day, overnight, onChoose }: { day: string; overnight: PlanItem | undefined; onChoose: () => void }) {
+type At = { x: number; y: number };
+
+// Shift+F10 or the ContextMenu key.
+const isMenuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
+
+function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; overnight: PlanItem | undefined; onChoose: () => void; onMenu: (at: At) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
+  const lp = useLongPress(onMenu);
   return (
-    <div ref={setNodeRef} className={`-m-1 rounded p-1 ${isOver ? "bg-cal-visit" : ""}`}>
-      <button onClick={onChoose} className="text-left text-[11px] hover:underline">
+    <div
+      ref={setNodeRef}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu({ x: e.clientX, y: e.clientY });
+      }}
+      {...lp.handlers}
+      className={`-m-1 rounded p-1 ${isOver ? "bg-cal-visit" : ""}`}
+    >
+      <button
+        onClick={() => {
+          if (!lp.consumeClick()) onChoose();
+        }}
+        onKeyDown={(e) => {
+          if (!isMenuKey(e)) return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenu({ x: r.left, y: r.bottom });
+        }}
+        className="text-left text-[11px] hover:underline"
+      >
         {overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : <span className="text-accent">Choose hotel</span>}
       </button>
     </div>
   );
 }
 
-function DraggableBlock({ item, box, warning, onOpen }: { item: PlanItem; box: React.CSSProperties; warning?: string; onOpen: () => void }) {
-  const movable = item.kind === "visit" || item.kind === "meal";
+function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem; box: React.CSSProperties; warning?: string; onOpen: () => void; onMenu: (at: At) => void }) {
+  const movable = item.kind === "visit" || item.kind === "meal" || isPlaceKind(item.kind);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `item:${item.id}`, disabled: !movable });
+  const lp = useLongPress(onMenu);
   const style: React.CSSProperties = {
     ...box,
     ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 30 } : {}),
     cursor: movable ? "grab" : "default",
   };
+  const opens = item.kind === "visit" || item.kind === "meal";
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={item.kind === "visit" || item.kind === "meal" ? onOpen : undefined}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...listeners}
+      {...attributes}
+      data-block
+      tabIndex={0}
+      onPointerDown={(e) => {
+        listeners?.onPointerDown?.(e);
+        lp.handlers.onPointerDown?.(e);
+      }}
+      onPointerMove={lp.handlers.onPointerMove}
+      onPointerUp={lp.handlers.onPointerUp}
+      onPointerCancel={lp.handlers.onPointerCancel}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onMenu({ x: e.clientX, y: e.clientY });
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        onMenu({ x: r.left, y: r.bottom });
+      }}
+      onClick={() => {
+        if (lp.consumeClick()) return;
+        if (opens) onOpen();
+      }}
+    >
       <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-80 shadow-lg" : ""} />
     </div>
   );
 }
 
-function DroppableColumn({ day, children }: { day: string; children: React.ReactNode }) {
+function DroppableColumn({
+  day,
+  pxPerHour,
+  onMenu,
+  children,
+}: {
+  day: string;
+  pxPerHour: number;
+  onMenu: (day: string, startMin: number, at: At) => void;
+  children: React.ReactNode;
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: `day:${day}` });
+  const el = useRef<HTMLDivElement | null>(null);
+  // Where a point lands in the day, snapped to 15 minutes and kept on the day.
+  const minuteAt = (clientY: number) => {
+    const top = el.current?.getBoundingClientRect().top ?? 0;
+    return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour }) / 15) * 15));
+  };
+  const lp = useLongPress((at) => onMenu(day, minuteAt(at.y), at));
+  const inBlock = (e: React.SyntheticEvent) => e.target instanceof Element && e.target.closest("[data-block]") !== null;
   return (
-    <div ref={setNodeRef} className={isOver ? "bg-cal-drop" : ""}>
+    <div
+      ref={(node) => {
+        el.current = node;
+        setNodeRef(node);
+      }}
+      tabIndex={0}
+      aria-label={`${formatShortDate(day)}: add to this day`}
+      onContextMenu={(e) => {
+        if (inBlock(e)) return;
+        e.preventDefault();
+        onMenu(day, minuteAt(e.clientY), { x: e.clientX, y: e.clientY });
+      }}
+      onPointerDown={(e) => !inBlock(e) && lp.handlers.onPointerDown?.(e)}
+      onPointerMove={lp.handlers.onPointerMove}
+      onPointerUp={lp.handlers.onPointerUp}
+      onPointerCancel={lp.handlers.onPointerCancel}
+      onKeyDown={(e) => {
+        if (inBlock(e) || !isMenuKey(e)) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        onMenu(day, 540, { x: r.left + 24, y: r.top + 24 });
+      }}
+      className={isOver ? "bg-cal-drop" : ""}
+    >
       {children}
     </div>
   );
@@ -95,6 +195,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const adults = trip.travellers.length + trip.staff.length;
   const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
+  const menus = usePlanMenus({ trip, show, openVisit: setOpen, onError: setError });
   const [pending, start] = useTransition();
   const [bodyRef, pxPerHour] = useHourScale();
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
@@ -145,7 +246,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   return (
     <DndContext id="trip-calendar" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
       <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
-        <div className={`flex min-w-0 flex-1 flex-col lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
+        <div className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
           {error && <p className="mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink">{error}</p>}
           <WeekGrid
             trip={trip}
@@ -157,6 +258,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
                   item={item}
                   box={box}
                   warning={warnings.get(item.id)}
+                  onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() => (item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
                 />
               );
@@ -168,9 +270,18 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
                 block
               );
             }}
-            renderColumn={(day, column) => <DroppableColumn day={day}>{column}</DroppableColumn>}
+            renderColumn={(day, column) => (
+              <DroppableColumn day={day} pxPerHour={pxPerHour} onMenu={menus.openSlot}>
+                {column}
+              </DroppableColumn>
+            )}
             renderOvernight={(day, overnight) => (
-              <OvernightSlot day={day} overnight={overnight} onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })} />
+              <OvernightSlot
+                day={day}
+                overnight={overnight}
+                onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })}
+                onMenu={(at) => menus.openNight(day, overnight, at)}
+              />
             )}
           />
         </div>
@@ -205,6 +316,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
         </SideDrawer>
       </div>
       {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
+      {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>
           <div className="flex h-full items-center rounded-md border border-accent bg-cal-card px-2 text-xs font-semibold shadow-lg">

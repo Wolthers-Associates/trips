@@ -1,0 +1,51 @@
+import { isPlaceKind, type PlanItem } from "@/lib/trips/types";
+
+export type MenuAction =
+  | "add-start"
+  | "add-stop"
+  | "add-visit"
+  | "add-lunch"
+  | "add-finish"
+  | "hotel-night"
+  | "edit-visit"
+  | "edit-block"
+  | "next"
+  | "delete"
+  | "change-restaurant"
+  | "open-maps"
+  | "change-hotel"
+  | "remove-hotel";
+
+export type Entry = { action: MenuAction; label: string };
+
+// An empty part of a day.
+export function slotEntries(): Entry[] {
+  return [
+    { action: "add-start", label: "Start here (pick up)…" },
+    { action: "add-stop", label: "Add a stop (hotel, town or address)…" },
+    { action: "add-visit", label: "Add a company visit…" },
+    { action: "add-lunch", label: "Lunch here" },
+    { action: "add-finish", label: "Finish here (drop off)…" },
+    { action: "hotel-night", label: "Hotel for this night…" },
+  ];
+}
+
+const NEXT: Entry = { action: "next", label: "Add next destination…" };
+const DELETE: Entry = { action: "delete", label: "Delete" };
+
+// A block on the grid, by what it is.
+export function blockEntries(item: PlanItem, opts: { canMap: boolean }): Entry[] {
+  if (item.kind === "drive") return opts.canMap ? [{ action: "open-maps", label: "Open in Google Maps" }] : [];
+  if (item.kind === "meal") return [{ action: "change-restaurant", label: "Change restaurant…" }, DELETE];
+  if (item.kind === "visit") return [{ action: "edit-visit", label: "Edit…" }, NEXT, DELETE];
+  if (item.kind === "finish") return [{ action: "edit-block", label: "Edit…" }, DELETE];
+  if (isPlaceKind(item.kind)) return [{ action: "edit-block", label: "Edit…" }, NEXT, DELETE];
+  return [];
+}
+
+// The hotel row under a day.
+export function nightEntries(overnight: PlanItem | undefined): Entry[] {
+  return overnight
+    ? [{ action: "change-hotel", label: "Change hotel…" }, { action: "remove-hotel", label: "Remove" }]
+    : [{ action: "hotel-night", label: "Hotel for this night…" }];
+}
