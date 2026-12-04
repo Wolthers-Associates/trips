@@ -13,6 +13,7 @@ const INPUT =
   "h-11 w-full rounded-[10px] border border-line-strong bg-card px-3.5 text-[15px] text-ink outline-none placeholder:text-ink-3 focus:border-accent";
 const PRIMARY =
   "mt-2.5 h-11 w-full cursor-pointer rounded-[10px] bg-brand text-[15px] font-semibold text-white disabled:opacity-60";
+const WENT_WRONG = "Something went wrong. Try again.";
 const LINK = "cursor-pointer font-medium text-accent hover:opacity-80";
 
 export function SignInForm() {
@@ -39,7 +40,21 @@ export function SignInForm() {
     setError(null);
   }
 
-  async function microsoft(hint?: string) {
+  /** Runs a handler; if a call throws (network drop, server-action failure), shows one neutral line and frees the form. */
+  async function guarded(work: () => Promise<void>) {
+    try {
+      await work();
+    } catch {
+      setError(WENT_WRONG);
+      setBusy(false);
+    }
+  }
+
+  function microsoft(hint?: string) {
+    return guarded(() => startMicrosoft(hint));
+  }
+
+  async function startMicrosoft(hint?: string) {
     setBusy(true);
     setError(null);
     const { error } = await createClient().auth.signInWithOAuth({
@@ -51,15 +66,19 @@ export function SignInForm() {
       },
     });
     if (error) {
-      setError(error.message);
+      setError(WENT_WRONG);
       setBusy(false);
     }
   }
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError(null);
+    return guarded(() => advance());
+  }
+
+  async function advance() {
     if (step === "start") {
       if (!typed) return;
       if (typed.includes("@")) {
@@ -97,21 +116,23 @@ export function SignInForm() {
       }
       const { error } = await auth.updateUser({ password: secret });
       if (error) {
-        setError(error.message);
+        setError(WENT_WRONG);
         setBusy(false);
       } else router.replace("/");
     }
   }
 
-  async function sendCode() {
+  function sendCode() {
     if (busy) return;
     setBusy(true);
     setError(null);
-    await requestSignInCode(email);
-    setBusy(false);
-    setSecret("");
-    setStep("code");
-    setWait(WAIT_SECONDS);
+    return guarded(async () => {
+      await requestSignInCode(email);
+      setBusy(false);
+      setSecret("");
+      setStep("code");
+      setWait(WAIT_SECONDS);
+    });
   }
 
   const who = (

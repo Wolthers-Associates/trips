@@ -150,4 +150,30 @@ describe("SignInForm", () => {
     const input = (await screen.findByLabelText("Email or trip code")) as HTMLInputElement;
     expect(input.value).toBe("thomas@johjoh.com");
   });
+
+  it("a network failure while opening a trip shows 'Something went wrong. Try again.' and the form works again", async () => {
+    open.mockRejectedValue(new Error("network"));
+    await typeAndContinue("ric-dec26");
+    expect(await screen.findByText("Something went wrong. Try again.")).toBeTruthy();
+    expect((screen.getByLabelText("Email or trip code") as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a failed code request keeps you on the password step with the same line", async () => {
+    ask.mockRejectedValue(new Error("down"));
+    const user = await typeAndContinue("thomas@johjoh.com");
+    await user.click(await screen.findByRole("button", { name: "Email me a code" }));
+    expect(await screen.findByText("Something went wrong. Try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByText(/Send a new code in/)).toBeNull();
+  });
+
+  it("a thrown sign-in error shows the same line", async () => {
+    auth.signInWithPassword.mockRejectedValue(new Error("fetch failed"));
+    const user = await typeAndContinue("thomas@johjoh.com");
+    await user.type(await screen.findByLabelText("Password"), "rightpass1");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Something went wrong. Try again.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });
