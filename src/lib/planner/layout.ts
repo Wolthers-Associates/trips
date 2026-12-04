@@ -25,3 +25,9 @@ export function minutesAt(offsetPx: number, opts: { fromHour?: number; pxPerHour
   const scale = (opts.pxPerHour ?? GRID.pxPerHour) / 60;
   return from + offsetPx / scale;
 }
+
+// The pixels per hour that make the whole 06–21 day fit `available` px of
+// height, never squeezed below 28px per hour.
+export function fitPxPerHour(available: number): number {
+  return Math.max(28, available / (GRID.toHour - GRID.fromHour));
+}

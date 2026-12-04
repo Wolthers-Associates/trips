@@ -1,0 +1,20 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/trips/[key]/actions", () => ({
+  addVisitAction: vi.fn(),
+  moveItemAction: vi.fn(),
+  setOvernightAction: vi.fn(),
+  planTripAction: vi.fn(),
+}));
+
+import { dropMinutes } from "./DndCalendar";
+
+describe("dropMinutes", () => {
+  it("moves a visit by the dragged distance at the measured scale", () => {
+    expect(dropMinutes("item", { startMin: 600, deltaY: 40 }, 40)).toBe(660);
+  });
+  it("places a dropped supplier by its offset from the column top", () => {
+    expect(dropMinutes("supplier", { offsetTop: 80 }, 40)).toBe(480);
+  });
+});

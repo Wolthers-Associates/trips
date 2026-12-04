@@ -5,16 +5,26 @@ import { useRouter } from "next/navigation";
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
-import { GRID, minutesAt } from "@/lib/planner/layout";
+import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import PlanBlock from "./PlanBlock";
 import SupplierPanel from "./SupplierPanel";
 import VisitPopover from "./VisitPopover";
+import { useHourScale } from "./useHourScale";
 import WeekGrid from "./WeekGrid";
 
-const PX_PER_MIN = GRID.pxPerHour / 60;
+// Where a drop lands, in minutes since midnight, at the measured scale.
+// Snapping to 15 minutes happens on the server.
+export function dropMinutes(
+  kind: "item" | "supplier",
+  args: { startMin?: number; deltaY?: number; offsetTop?: number },
+  pxPerHour: number,
+): number {
+  if (kind === "item") return (args.startMin ?? 0) + ((args.deltaY ?? 0) * 60) / pxPerHour;
+  return minutesAt(args.offsetTop ?? 0, { pxPerHour });
+}
 
 function OvernightSlot({ day, overnight, onChoose }: { day: string; overnight: PlanItem | undefined; onChoose: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
@@ -61,6 +71,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [bodyRef, pxPerHour] = useHourScale();
 
   function onDragEnd({ active, over, delta }: DragEndEvent) {
     if (!over || typeof over.id !== "string") return;
@@ -82,11 +93,11 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
       if (id.startsWith("item:")) {
         const item = trip.items.find((i) => i.id === id.slice(5));
         if (!item || item.startMin == null) return;
-        const result = await moveItemAction(item.id, day, item.startMin + delta.y / PX_PER_MIN);
+        const result = await moveItemAction(item.id, day, dropMinutes("item", { startMin: item.startMin, deltaY: delta.y }, pxPerHour));
         if (!result.ok) setError(result.error);
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
-        const result = await addVisitAction(trip.key, id.slice(9), day, minutesAt(top));
+        const result = await addVisitAction(trip.key, id.slice(9), day, dropMinutes("supplier", { offsetTop: top }, pxPerHour));
         if (!result.ok) setError(result.error);
       }
       router.refresh();
@@ -100,6 +111,8 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
           {error && <p className="mb-2 rounded-md bg-[#f4e4e2] px-3 py-2 text-xs text-[#7a2f29]">{error}</p>}
           <WeekGrid
             trip={trip}
+            pxPerHour={pxPerHour}
+            bodyRef={bodyRef}
             renderBlock={(item, box) => (
               <DraggableBlock
                 item={item}
