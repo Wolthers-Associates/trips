@@ -231,11 +231,14 @@ export async function deleteTripAction(key: string, typedKey: string): Promise<A
     if (typedKey.trim().toUpperCase() !== canonicalKey.toUpperCase()) throw new Error("KEY_MISMATCH");
     const admin = createAdminClient();
     for (const table of ["expenses", "trip_driver_costs"]) {
-      const { data } = await admin.from(table).select("id").eq("trip_id", tripId).limit(1);
+      const { data, error } = await admin.from(table).select("id").eq("trip_id", tripId).limit(1);
+      if (error) throw new Error(`Could not check ${table}: ${error.message}`);
       if (data && data.length > 0) throw new Error("TRIP_HAS_MONEY");
     }
-    await admin.from("ai_itinerary_suggestions").delete().eq("trip_id", tripId);
-    await admin.from("trips").delete().eq("id", tripId);
+    const suggestions = await admin.from("ai_itinerary_suggestions").delete().eq("trip_id", tripId);
+    if (suggestions.error) throw new Error(`Could not delete suggestions: ${suggestions.error.message}`);
+    const removed = await admin.from("trips").delete().eq("id", tripId);
+    if (removed.error) throw new Error(`Could not delete trip: ${removed.error.message}`);
     revalidatePath("/");
   });
 }

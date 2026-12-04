@@ -17,7 +17,7 @@ vi.mock("@/lib/auth/viewer", () => ({
 
 import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction } from "./actions";
 
-function seed() {
+function seed(failures: Record<string, string> = {}) {
   const fake = fakeAdmin({
     trips: [
       { id: "t1", access_code: "JOH-JUL27", title: "Old", start_date: "2027-07-06", end_date: "2027-07-09" },
@@ -31,7 +31,7 @@ function seed() {
       { id: "s2", trip_id: "t2" },
     ],
     trip_plan_items: [{ id: "i1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "visit", starts_at: "13:30:00", ends_at: "16:30:00" }],
-  });
+  }, {}, failures);
   h.admin = fake.client;
   return fake;
 }
@@ -120,6 +120,28 @@ describe("calendar actions", () => {
       ok: false,
       error: "This trip has expenses or driver costs recorded. Remove them before deleting the trip.",
     });
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+    expect(fake.tables.ai_itinerary_suggestions.map((t) => t.id)).toContain("s1");
+  });
+
+  it("does not report success when the trips delete fails", async () => {
+    const fake = seed({ "trips:delete": "boom" });
+    vi.mocked(revalidatePath).mockClear();
+    const result = await deleteTripAction("JOH-JUL27", "JOH-JUL27");
+    expect(result.ok).toBe(false);
+    expect(revalidatePath).not.toHaveBeenCalledWith("/");
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+  });
+
+  it("does not delete when the suggestions delete fails", async () => {
+    const fake = seed({ "ai_itinerary_suggestions:delete": "boom" });
+    expect((await deleteTripAction("JOH-JUL27", "JOH-JUL27")).ok).toBe(false);
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+  });
+
+  it.each(["expenses", "trip_driver_costs"])("does not delete when the %s check fails", async (table) => {
+    const fake = seed({ [`${table}:select`]: "boom" });
+    expect((await deleteTripAction("JOH-JUL27", "JOH-JUL27")).ok).toBe(false);
     expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
     expect(fake.tables.ai_itinerary_suggestions.map((t) => t.id)).toContain("s1");
   });
