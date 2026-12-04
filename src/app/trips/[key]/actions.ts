@@ -21,42 +21,11 @@ import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
+import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
+import { replanFor } from "@/lib/planner/replan-scope";
+import type { BlockAt } from "@/lib/trips/blocks";
 
-async function tripForKey(key: string) {
-  const resolved = await resolveTripKey(key);
-  if (!resolved) throw new Error("TRIP_NOT_FOUND");
-  return resolved;
-}
-
-
-export type ActionResult<T = void> = { ok: true; value?: T } | { ok: false; error: string };
-
-// Messages for the failures a person can act on; anything else is logged.
-const MESSAGES: Record<string, string> = {
-  STAFF_ONLY: "Only signed-in Wolthers staff can change the plan.",
-  TRIP_NOT_FOUND: "This trip no longer exists.",
-  ITEM_NOT_FOUND: "That item is no longer in the plan. Reload the page.",
-  DAY_OUT_OF_RANGE: "That day is outside the trip.",
-  KEY_TAKEN: "Another trip already uses that key.",
-  BAD_KEY: "Use 2–20 letters, numbers, dashes or underscores.",
-  BAD_STATUS: "Unknown visit status.",
-  BAD_STAGE: "Unknown trip stage.",
-  CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
-  COMPANY_NOT_FOUND: "That company is no longer in sys.",
-  LOCATION_HAS_NO_COORDINATES: "That site has no map position in sys yet.",
-  TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
-};
-
-async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    const value = await fn();
-    return value === undefined ? { ok: true } : { ok: true, value };
-  } catch (error) {
-    const code = (error as Error).message;
-    if (!MESSAGES[code]) console.error("Trip action failed", error);
-    return { ok: false, error: MESSAGES[code] ?? "Something went wrong. Try again, or reload the page." };
-  }
-}
+export type { ActionResult };
 
 export async function planTripAction(key: string, companyIds: string[], replace: boolean): Promise<ActionResult<PlanTripResult>> {
   return attempt(async () => {
@@ -101,20 +70,9 @@ export async function sendOverviewAction(key: string, args: { to: string[]; intr
   return { ok: true };
 }
 
-const snap15 = (min: number) => Math.min(23 * 60 + 45, Math.max(0, Math.round(min / 15) * 15));
-
 async function replanWithNext(tripId: string, groupId: string, day: string) {
   const { data } = await createAdminClient().from("trips").select("end_date").eq("id", tripId).single();
   await Promise.all(daysAround([day], data?.end_date ?? day).map((d) => replanDay(tripId, groupId, d)));
-}
-
-async function touchPlan(tripId: string) {
-  await createAdminClient().from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
-}
-
-async function revalidateTrip(tripId: string) {
-  const { data } = await createAdminClient().from("trips").select("access_code").eq("id", tripId).maybeSingle();
-  if (data) revalidatePath(`/trips/${data.access_code}`, "layout");
 }
 
 export async function moveItemAction(itemId: string, day: string, startMin: number): Promise<ActionResult> {
@@ -123,7 +81,7 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
     const admin = createAdminClient();
     const { data: item } = await admin
       .from("trip_plan_items")
-      .select("id, trip_id, group_id, day, starts_at, ends_at")
+      .select("id, trip_id, group_id, kind, day, starts_at, ends_at")
       .eq("id", itemId)
       .single();
     if (!item) throw new Error("ITEM_NOT_FOUND");
@@ -140,20 +98,21 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
       .update({ day, starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + length)), updated_at: new Date().toISOString() })
       .eq("id", itemId);
 
-    await Promise.all(daysAround([oldDay, day], trip.end_date).map((d) => replanDay(item.trip_id, item.group_id, d)));
+    await replanFor(item.trip_id, item.group_id, [item.kind], [oldDay, day]);
+    if (item.kind === "start" || item.kind === "finish") await mirrorTripEnds(item.trip_id, item.group_id);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });
 }
 
-export async function addVisitAction(key: string, companyId: string, day: string, startMin: number): Promise<ActionResult> {
-  const missing = await attempt(async () => addVisit(key, companyId, day, startMin));
+export async function addVisitAction(key: string, companyId: string, at: BlockAt): Promise<ActionResult> {
+  const missing = await attempt(async () => addVisit(key, companyId, at));
   if (!missing.ok) return missing;
   return missing.value ? { ok: false, error: missing.value } : { ok: true };
 }
 
 // Returns a message when the company can't be placed, otherwise nothing.
-async function addVisit(key: string, companyId: string, day: string, startMin: number): Promise<string | undefined> {
+async function addVisit(key: string, companyId: string, at: BlockAt): Promise<string | undefined> {
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const admin = createAdminClient();
@@ -170,17 +129,14 @@ async function addVisit(key: string, companyId: string, day: string, startMin: n
   const displayName = companyDisplayName(c.name, c.fantasy_name);
   if (!located) return `${displayName} has no address or city in sys yet.`;
 
-  const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", tripId).single();
-  if (!dates || day < dates.start_date || day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");
-  const groupId = await ensureGroupId(tripId);
-  const start = snap15(startMin);
+  const when = await resolveAt(tripId, at, located, DEFAULT_VISIT_MIN);
   await admin.from("trip_plan_items").insert({
-    trip_id: tripId, group_id: groupId, day, kind: "visit",
-    starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + DEFAULT_VISIT_MIN)),
+    trip_id: tripId, group_id: when.groupId, day: when.day, kind: "visit",
+    starts_at: formatClock(when.start), ends_at: formatClock(when.end),
     title: displayName, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
     location_precision: located.precision, status: "proposed",
   });
-  await Promise.all(daysAround([day], dates.end_date).map((d) => replanDay(tripId, groupId, d)));
+  await replanFor(tripId, when.groupId, ["visit"], [when.day]);
   await touchPlan(tripId);
   await revalidateTrip(tripId);
   return undefined;

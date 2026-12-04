@@ -119,7 +119,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
         if (!result.ok) setError(result.error);
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
-        const result = await addVisitAction(trip.key, id.slice(9), day, dropMinutes("supplier", { offsetTop: top }, pxPerHour));
+        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour) });
         if (!result.ok) setError(result.error);
       }
       router.refresh();

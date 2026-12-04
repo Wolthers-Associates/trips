@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+
+const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820 }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/planner/replan", () => ({ replanDay: h.replanDay }));
+vi.mock("@/lib/routing/legs", () => ({
+  getLeg: async () => ({ distanceM: 200_000, durationS: h.durationS, roadNames: [], polyline: "", isEstimate: false }),
+}));
+vi.mock("@/lib/geo/locate", () => ({ locateCompany: async () => ({ lat: -22, lng: -47, town: "Campinas", precision: "address" }) }));
+vi.mock("@/lib/auth/viewer", () => ({
+  getViewer: async () => ({ kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" }),
+  requireStaff: async () => {
+    if (!h.staff) throw new Error("STAFF_ONLY");
+    return { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
+  },
+}));
+
+import { addBlockAction, addLunchAction } from "./block-actions";
+import { addVisitAction, moveItemAction } from "./actions";
+
+const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
+const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+
+function seed(items: Record<string, unknown>[] = []) {
+  const fake = fakeAdmin({
+    trips: [{ id: "t1", access_code: "K", start_date: "2026-12-13", end_date: "2026-12-18", start_place: { label: "Old", lat: 1, lng: 2 } }],
+    trip_groups: [{ id: "g1", trip_id: "t1", name: "Main", sort: 0 }],
+    companies: [{ id: "c1", name: "Fazenda Alpha", fantasy_name: null }],
+    trip_plan_items: items,
+  });
+  h.admin = fake.client;
+  return fake;
+}
+
+const prev = (over: Record<string, unknown> = {}) => ({
+  id: "p", trip_id: "t1", group_id: "g1", day: "2026-12-14", kind: "start", starts_at: "05:00", ends_at: "05:15",
+  title: "x", lat: -23.5, lng: -46.6, place_name: "A", ...over,
+});
+
+describe("block actions", () => {
+  beforeEach(() => {
+    h.staff = true;
+    h.durationS = 13_820;
+    h.replanDay.mockReset();
+  });
+
+  it("adds a pickup at the clicked time, snapped, and makes it the trip's start", async () => {
+    const fake = seed();
+    const res = await addBlockAction("K", "start", tivoli, { day: "2026-12-14", startMin: 307 });
+    expect(res).toEqual({ ok: true, value: { id: expect.any(String), title: "Pick up · Tivoli São Paulo" } });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({
+      kind: "start", starts_at: "05:00", ends_at: "05:15", place_name: "Tivoli São Paulo", location_precision: "place", sort: 0,
+    });
+    expect((fake.tables.trips[0].start_place as { label: string }).label).toBe("Tivoli São Paulo");
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
+  });
+
+  it("places the next destination at arrival, rounded up to 5", async () => {
+    const fake = seed([prev()]);
+    const res = await addBlockAction("K", "stop", tivoli, { afterItemId: "p" });
+    expect(res.ok).toBe(true);
+    expect(fake.tables.trip_plan_items[1]).toMatchObject({ kind: "stop", day: "2026-12-14", starts_at: "09:10", ends_at: "09:40" });
+  });
+
+  it("never places a next destination past 23:45", async () => {
+    h.durationS = 3 * 3600;
+    const fake = seed([prev({ kind: "visit", starts_at: "20:30", ends_at: "22:30" })]);
+    await addBlockAction("K", "stop", tivoli, { afterItemId: "p" });
+    expect(fake.tables.trip_plan_items[1]).toMatchObject({ day: "2026-12-14", starts_at: "23:45", ends_at: "23:59" });
+  });
+
+  it("a mid-trip pickup doesn't move the trip's start", async () => {
+    const fake = seed([prev({ kind: "visit", day: "2026-12-14", starts_at: "09:00", ends_at: "11:00" })]);
+    await addBlockAction("K", "start", tivoli, { day: "2026-12-16", startMin: 480 });
+    expect((fake.tables.trips[0].start_place as { label: string }).label).toBe("Old");
+  });
+
+  it("refuses a day outside the trip", async () => {
+    seed();
+    expect(await addBlockAction("K", "stop", tivoli, { day: "2026-12-30", startMin: 600 })).toEqual({ ok: false, error: "That day is outside the trip." });
+  });
+
+  it("adds a lunch with no place and no replan", async () => {
+    const fake = seed();
+    const res = await addLunchAction("K", "2026-12-14", 12 * 60 + 5);
+    expect(res.ok).toBe(true);
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ kind: "meal", title: "Lunch", starts_at: "12:00", ends_at: "13:00" });
+    expect(h.replanDay).not.toHaveBeenCalled();
+  });
+
+  it("adds a company as the next destination at arrival", async () => {
+    const fake = seed([prev()]);
+    expect(await addVisitAction("K", "c1", { afterItemId: "p" })).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[1]).toMatchObject({ kind: "visit", starts_at: "09:10", ends_at: "11:10" });
+  });
+
+  it("moving a pickup rebuilds every day", async () => {
+    seed([prev()]);
+    expect(await moveItemAction("p", "2026-12-14", 360)).toEqual({ ok: true });
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
+  });
+
+  it("is staff only", async () => {
+    seed();
+    h.staff = false;
+    expect(await addLunchAction("K", "2026-12-14", 720)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+  });
+});

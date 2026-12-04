@@ -1,0 +1,98 @@
+import { revalidatePath } from "next/cache";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getLeg } from "@/lib/routing/legs";
+import { loadTripView, timeToMin } from "@/lib/trips/load";
+import { ensureGroupId } from "@/lib/trips/groups";
+import { resolveTripKey } from "@/lib/trips/keys";
+import { arrivalMin, LATEST_START_MIN, mirrorUpdates, type BlockAt } from "@/lib/trips/blocks";
+import { blocksOfGroup } from "@/lib/planner/membership";
+import type { Place } from "@/lib/trips/types";
+
+// Shared by actions.ts and block-actions.ts. A plain server module (not
+// "use server"), because a "use server" file may only export async functions.
+
+export type ActionResult<T = void> = { ok: true; value?: T } | { ok: false; error: string };
+
+// Messages for the failures a person can act on; anything else is logged.
+export const MESSAGES: Record<string, string> = {
+  STAFF_ONLY: "Only signed-in Wolthers staff can change the plan.",
+  TRIP_NOT_FOUND: "This trip no longer exists.",
+  ITEM_NOT_FOUND: "That item is no longer in the plan. Reload the page.",
+  DAY_OUT_OF_RANGE: "That day is outside the trip.",
+  KEY_TAKEN: "Another trip already uses that key.",
+  BAD_KEY: "Use 2–20 letters, numbers, dashes or underscores.",
+  BAD_STATUS: "Unknown visit status.",
+  BAD_STAGE: "Unknown trip stage.",
+  CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
+  COMPANY_NOT_FOUND: "That company is no longer in sys.",
+  LOCATION_HAS_NO_COORDINATES: "That site has no map position in sys yet.",
+  TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
+};
+
+export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    const value = await fn();
+    return value === undefined ? { ok: true } : { ok: true, value };
+  } catch (error) {
+    const code = (error as Error).message;
+    if (!MESSAGES[code]) console.error("Trip action failed", error);
+    return { ok: false, error: MESSAGES[code] ?? "Something went wrong. Try again, or reload the page." };
+  }
+}
+
+export async function tripForKey(key: string) {
+  const resolved = await resolveTripKey(key);
+  if (!resolved) throw new Error("TRIP_NOT_FOUND");
+  return resolved;
+}
+
+export const snap15 = (min: number) => Math.min(23 * 60 + 45, Math.max(0, Math.round(min / 15) * 15));
+
+export async function touchPlan(tripId: string) {
+  await createAdminClient().from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
+}
+
+export async function revalidateTrip(tripId: string) {
+  const { data } = await createAdminClient().from("trips").select("access_code").eq("id", tripId).maybeSingle();
+  if (data) revalidatePath(`/trips/${data.access_code}`, "layout");
+}
+
+/** Where and when a new block goes: a right-click slot, or right after another block. */
+export async function resolveAt(
+  tripId: string,
+  at: BlockAt,
+  point: { lat: number; lng: number } | null,
+  lengthMin: number,
+): Promise<{ day: string; groupId: string; start: number; end: number }> {
+  const admin = createAdminClient();
+  if ("afterItemId" in at) {
+    const { data: prev } = await admin
+      .from("trip_plan_items")
+      .select("id, trip_id, group_id, day, starts_at, ends_at, lat, lng")
+      .eq("id", at.afterItemId)
+      .eq("trip_id", tripId)
+      .single();
+    if (!prev) throw new Error("ITEM_NOT_FOUND");
+    const prevEnd = timeToMin(prev.ends_at) ?? timeToMin(prev.starts_at) ?? 0;
+    const prevPoint = typeof prev.lat === "number" && typeof prev.lng === "number" ? { lat: prev.lat, lng: prev.lng } : null;
+    const arrive = prevPoint && point ? arrivalMin(prevEnd, (await getLeg(prevPoint, point)).durationS) : Math.ceil(prevEnd / 5) * 5;
+    const start = Math.min(LATEST_START_MIN, arrive);
+    return { day: prev.day, groupId: prev.group_id, start, end: Math.min(1439, start + lengthMin) };
+  }
+  const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", tripId).single();
+  if (!dates || at.day < dates.start_date || at.day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");
+  const start = snap15(at.startMin);
+  return { day: at.day, groupId: await ensureGroupId(tripId), start, end: Math.min(1439, start + lengthMin) };
+}
+
+const toJson = (p: Place) => ({ label: p.label, lat: p.lat, lng: p.lng, town: p.town ?? null, placeId: p.placeId ?? null });
+
+/** After a pickup or drop-off changes, the trip's start/end follow it (never cleared). */
+export async function mirrorTripEnds(tripId: string, groupId: string): Promise<void> {
+  const view = await loadTripView(tripId, { kind: "public" });
+  const { startPlace, endPlace } = mirrorUpdates(blocksOfGroup(view.items, groupId));
+  const patch: Record<string, unknown> = {};
+  if (startPlace) patch.start_place = toJson(startPlace);
+  if (endPlace) patch.end_place = toJson(endPlace);
+  if (Object.keys(patch).length) await createAdminClient().from("trips").update(patch).eq("id", tripId);
+}
