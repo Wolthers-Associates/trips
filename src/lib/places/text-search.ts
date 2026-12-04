@@ -1,0 +1,51 @@
+import type { LatLng } from "@/lib/routing/google";
+import type { PlaceHit } from "./rank";
+
+const TEXT_URL = "https://places.googleapis.com/v1/places:searchText";
+const FIELD_MASK =
+  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents";
+
+export type TextHit = PlaceHit & { town: string | null };
+
+type Component = { longText?: string; types?: string[] };
+
+function townOf(components: Component[] | undefined): string | null {
+  const find = (type: string) => components?.find((c) => c.types?.includes(type))?.longText;
+  return find("locality") ?? find("administrative_area_level_2") ?? null;
+}
+
+// Google Places (New) text search: any hotel, town or address by name. Server-only.
+// Throws PLACES_FAILED when Google doesn't answer, so the panel can say so.
+export async function searchPlacesText(query: string, opts: { lodging: boolean; bias: LatLng | null }): Promise<TextHit[]> {
+  const body: Record<string, unknown> = { textQuery: query, languageCode: "pt-BR", regionCode: "BR", pageSize: 10 };
+  if (opts.lodging) body.includedType = "lodging";
+  if (opts.bias) body.locationBias = { circle: { center: { latitude: opts.bias.lat, longitude: opts.bias.lng }, radius: 50_000 } };
+  let json: { places?: Record<string, any>[] }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    const res = await fetch(TEXT_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": process.env.GOOGLE_MAPS_SERVER_KEY ?? "",
+        "X-Goog-FieldMask": FIELD_MASK,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error("not ok");
+    json = await res.json();
+  } catch {
+    throw new Error("PLACES_FAILED");
+  }
+  return (json.places ?? [])
+    .filter((p) => typeof p.location?.latitude === "number" && typeof p.location?.longitude === "number")
+    .map((p) => ({
+      placeId: p.id,
+      name: p.displayName?.text ?? "",
+      address: p.formattedAddress ?? "",
+      lat: p.location.latitude,
+      lng: p.location.longitude,
+      rating: p.rating ?? null,
+      ratingCount: p.userRatingCount ?? 0,
+      town: townOf(p.addressComponents),
+    }));
+}

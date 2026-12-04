@@ -2,7 +2,7 @@ import Link from "next/link";
 import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayDate, formatShortDate, tripDays } from "@/lib/trips/format";
 import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
-import { PLACE_KINDS, type PlanItem, type PlaceKind, type TripView } from "@/lib/trips/types";
+import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
 import RouteMap from "./RouteMap";
@@ -14,8 +14,6 @@ import TripHeader, { type TripAccount } from "./TripHeader";
 // the trip key card, map and day cards, whose headers stick under that bar.
 
 const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, start: 0, stop: 0, finish: 0, overnight: 1 };
-
-const isPlaceKind = (k: PlanItem["kind"]): k is PlaceKind => (PLACE_KINDS as readonly string[]).includes(k);
 
 function byTime(a: PlanItem, b: PlanItem) {
   return (

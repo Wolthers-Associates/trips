@@ -5,14 +5,20 @@ import { replanFor } from "@/lib/planner/replan-scope";
 import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPatch, type BlockPlace } from "@/lib/trips/blocks";
 import { formatClock } from "@/lib/trips/format";
 import { timeToMin } from "@/lib/trips/load";
-import { PLACE_KINDS, type PlaceKind } from "@/lib/trips/types";
+import { isPlaceKind, type PlaceKind } from "@/lib/trips/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadTripView } from "@/lib/trips/load";
+import { blocksOfGroup } from "@/lib/planner/membership";
+import { placedBlocks } from "@/lib/planner/drives";
+import { dayEnds } from "@/lib/planner/chain";
+import { searchPlacesText, type TextHit } from "@/lib/places/text-search";
+import type { LatLng } from "@/lib/routing/google";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
 export async function addBlockAction(key: string, kind: PlaceKind, place: BlockPlace, at: BlockAt): Promise<ActionResult<{ id: string; title: string }>> {
   return attempt(async () => {
     await requireStaff();
-    if (!(PLACE_KINDS as readonly string[]).includes(kind)) throw new Error("BAD_BLOCK");
+    if (!isPlaceKind(kind)) throw new Error("BAD_BLOCK");
     const { tripId } = await tripForKey(key);
     const when = await resolveAt(tripId, at, place, BLOCK_MINUTES[kind]);
     const title = blockTitle(kind, place.name);
@@ -66,8 +72,8 @@ export async function updateBlockAction(itemId: string, patch: BlockPatch): Prom
       .eq("id", itemId)
       .single();
     if (!row) throw new Error("ITEM_NOT_FOUND");
-    if (!(PLACE_KINDS as readonly string[]).includes(row.kind)) throw new Error("BAD_BLOCK");
-    const kind = row.kind as PlaceKind;
+    if (!isPlaceKind(row.kind)) throw new Error("BAD_BLOCK");
+    const kind = row.kind;
     const oldDay: string = row.day;
 
     const day = patch.day ?? row.day;
@@ -116,5 +122,27 @@ export async function deleteItemAction(itemId: string): Promise<ActionResult> {
     await replanFor(row.trip_id, row.group_id, [row.kind], [row.day]);
     await touchPlan(row.trip_id);
     await revalidateTrip(row.trip_id);
+  });
+}
+
+// Find any hotel, town or address by name, biased to where the day is.
+export async function searchPlacesTextAction(
+  key: string,
+  query: string,
+  opts: { lodging: boolean; day: string; afterItemId?: string },
+): Promise<ActionResult<TextHit[]>> {
+  return attempt(async () => {
+    await requireStaff();
+    const text = query.trim();
+    if (text.length < 3) return [];
+    const { tripId } = await tripForKey(key);
+    const trip = await loadTripView(tripId, { kind: "public" });
+    const mainGroup = trip.groups[0]?.id;
+    const items = mainGroup ? blocksOfGroup(trip.items, mainGroup) : [];
+    const dayItems = items.filter((i) => i.day === opts.day);
+    const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
+    const bias: LatLng | null =
+      after?.place ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
+    return searchPlacesText(text, { lodging: opts.lodging, bias });
   });
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
 const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820 }));
@@ -17,8 +17,8 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { addBlockAction, addLunchAction, deleteItemAction, updateBlockAction } from "./block-actions";
-import { addVisitAction, moveItemAction } from "./actions";
+import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
+import { addVisitAction, moveItemAction, setOvernightAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
@@ -190,5 +190,65 @@ describe("block actions", () => {
     expect(await deleteItemAction("s1")).toEqual({ ok: true });
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
     expect(fake.tables.trips[0].end_place).toEqual({ label: "GRU", lat: 1, lng: 2 });
+  });
+
+  describe("finding a place by name", () => {
+    const googleOk = { ok: true, json: async () => ({ places: [] }) } as Response;
+    afterEach(() => vi.restoreAllMocks());
+
+    it("doesn't call Google for fewer than 3 letters", async () => {
+      const spy = vi.spyOn(globalThis, "fetch");
+      seed();
+      expect(await searchPlacesTextAction("K", "ti", { lodging: true, day: "2026-12-14" })).toEqual({ ok: true, value: [] });
+      expect(await searchPlacesTextAction("K", "  ti ", { lodging: true, day: "2026-12-14" })).toEqual({ ok: true, value: [] });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("is staff only", async () => {
+      h.staff = false;
+      const spy = vi.spyOn(globalThis, "fetch");
+      seed();
+      expect(await searchPlacesTextAction("K", "tivoli", { lodging: true, day: "2026-12-14" })).toMatchObject({ ok: false });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("biases to the day's last block", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(googleOk);
+      seed([
+        prev({ id: "a", starts_at: "08:00", ends_at: "08:15", lat: -23.5, lng: -46.6 }),
+        prev({ id: "b", kind: "stop", starts_at: "11:00", ends_at: "11:30", lat: -22.9, lng: -47.1 }),
+      ]);
+      expect(await searchPlacesTextAction("K", "tivoli", { lodging: true, day: "2026-12-14" })).toEqual({ ok: true, value: [] });
+      const body = JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.locationBias.circle.center).toEqual({ latitude: -22.9, longitude: -47.1 });
+      expect(body.includedType).toBe("lodging");
+    });
+
+    it("biases to the after-item's place first", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(googleOk);
+      seed([
+        prev({ id: "a", starts_at: "08:00", ends_at: "08:15", lat: -23.5, lng: -46.6 }),
+        prev({ id: "b", kind: "stop", starts_at: "11:00", ends_at: "11:30", lat: -22.9, lng: -47.1 }),
+      ]);
+      await searchPlacesTextAction("K", "tivoli", { lodging: false, day: "2026-12-14", afterItemId: "a" });
+      const body = JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.locationBias.circle.center).toEqual({ latitude: -23.5, longitude: -46.6 });
+    });
+
+    it("says so when Google fails", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: false, status: 403 } as Response);
+      seed();
+      expect(await searchPlacesTextAction("K", "tivoli", { lodging: true, day: "2026-12-14" })).toEqual({
+        ok: false,
+        error: "Google search isn't answering. Try again in a minute.",
+      });
+    });
+
+    it("sets a hotel on a day with no blocks", async () => {
+      const fake = seed();
+      const hit = { placeId: "h1", name: "Hotel Unique", address: "a", lat: -23.5, lng: -46.6, rating: null, ratingCount: 0, town: "São Paulo" };
+      expect(await setOvernightAction("K", "g1", "2026-12-14", hit)).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ town: "São Paulo", place_name: "Hotel Unique" });
+    });
   });
 });

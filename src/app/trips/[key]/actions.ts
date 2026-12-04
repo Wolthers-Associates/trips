@@ -22,6 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
+import { blocksOfGroup } from "@/lib/planner/membership";
 import { replanFor } from "@/lib/planner/replan-scope";
 import type { BlockAt } from "@/lib/trips/blocks";
 
@@ -241,7 +242,7 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget): Pro
       .sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
     let near: LatLng | null | undefined;
     if (target.kind === "hotel") {
-      near = day.filter((i) => target.groupId === i.groupId).pop()?.place;
+      near = blocksOfGroup(day, target.groupId).pop()?.place;
     } else {
       const meal = trip.items.find((i) => i.id === target.itemId);
       near = meal?.place ?? day.filter((i) => (i.startMin ?? 0) <= (meal?.startMin ?? 0) && i.id !== meal?.id).pop()?.place;
@@ -259,13 +260,13 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget): Pro
   });
 }
 
-export async function setOvernightAction(key: string, groupId: string, day: string, hit: PlaceHit): Promise<ActionResult> {
+export async function setOvernightAction(key: string, groupId: string, day: string, hit: PlaceHit & { town?: string | null }): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
     const admin = createAdminClient();
     const trip = await loadTripView(tripId, { kind: "public" });
-    const town = trip.items.filter((i) => i.day === day && i.groupId === groupId && i.place?.town).pop()?.place?.town ?? null;
+    const town = hit.town ?? blocksOfGroup(trip.items, groupId).filter((i) => i.day === day && i.place?.town).pop()?.place?.town ?? null;
     await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
     await admin.from("trip_plan_items").insert({
       trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hit.name}`,

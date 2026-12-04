@@ -1,8 +1,8 @@
 import { driveDetail } from "@/lib/trips/describe";
 import { formatClock } from "@/lib/trips/format";
-import { PLACE_KINDS, type PlaceKind, type PlanItem } from "@/lib/trips/types";
+import { isPlaceKind, type PlanItem } from "@/lib/trips/types";
 
-const isPlace = (item: PlanItem) => PLACE_KINDS.includes(item.kind as PlaceKind);
+const isPlace = (item: PlanItem) => isPlaceKind(item.kind);
 
 // Soft fills, no left accent bar (agreed calendar mockup v3).
 export function blockClass(item: PlanItem): string {
