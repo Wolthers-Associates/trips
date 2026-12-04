@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import CommentsSection from "@/components/itinerary/CommentsSection";
+import ItineraryPage from "@/components/itinerary/ItineraryPage";
+import type { TripComment } from "@/lib/trips/comments";
+import { tripTimeZone, todayIn } from "@/lib/trips/time-zone";
+import { duringTrip, sampleTrip } from "../sample-trip";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+type Props = { searchParams: Promise<{ audience?: string; when?: string }> };
+
+const SAMPLE_COMMENTS: TripComment[] = [
+  { name: "Maria Souza", body: "Great plan, the Cooxupé visit was the highlight. Thank you!", rating: 5, createdAt: "2026-12-03T14:20:00.000Z", isStaff: false },
+  { name: "Daniel Wolthers", body: "Glad you liked it. We will confirm Carpec by Friday.", rating: null, createdAt: "2026-12-03T16:05:00.000Z", isStaff: true },
+];
+
+// Development only: the trip page with sample data, so it can be checked without signing in or a trip.
+// By default the trip is moved so its second day is today; `?when=planned` keeps the July 2027 dates;
+// `?audience=visitor` shows a guest's version. Posting a comment calls the server and will fail here;
+// the page is for looking only.
+export default async function DevTripPage({ searchParams }: Props) {
+  if (process.env.NODE_ENV === "production") notFound();
+  const { audience, when } = await searchParams;
+  const base = sampleTrip();
+  const trip = when === "planned" ? base : duringTrip(base, todayIn(tripTimeZone(base)));
+  const isStaff = audience !== "visitor";
+  return (
+    <ItineraryPage trip={trip} isStaff={isStaff}>
+      <CommentsSection tripKey={trip.key} comments={SAMPLE_COMMENTS} staffName={isStaff ? "Daniel Wolthers" : null} />
+    </ItineraryPage>
+  );
+}
