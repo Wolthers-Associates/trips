@@ -10,6 +10,13 @@ vi.mock("@/app/trips/[key]/actions", () => ({ planTripAction: vi.fn() }));
 import SupplierPanel from "./SupplierPanel";
 
 describe("SupplierPanel", () => {
+  it("pins Plan route outside the scrolling list", () => {
+    const { container } = render(<DndContext><SupplierPanel tripKey="K" suggestions={[]} /></DndContext>);
+    const button = screen.getByRole("button", { name: /Plan route/ });
+    expect(button.closest("[data-scroll]")).toBeNull();
+    expect(container.querySelector("[data-scroll]")).not.toBeNull();
+  });
+
   it("starts with suppliers already in the plan ticked, including ones added by hand", () => {
     render(
       <DndContext>

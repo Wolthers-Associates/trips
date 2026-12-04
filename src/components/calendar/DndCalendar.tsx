@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
@@ -11,7 +11,9 @@ import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
+import FindPlacePanel from "./FindPlacePanel";
 import PlanBlock from "./PlanBlock";
+import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
 import VisitPopover from "./VisitPopover";
@@ -71,12 +73,26 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(trip.items, g.id))]));
-  const [placeTarget, setPlaceTarget] = useState<PlaceTarget | null>(null);
+  const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
+  const [folded, setFolded] = useDrawerFolded();
+  // Opens a view in the drawer, unfolding it.
+  function show(next: DrawerView) {
+    setView(next);
+    setFolded(false);
+  }
+  const toSuppliers = () => setView({ kind: "suppliers" });
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
-    placeTarget?.kind === "hotel"
-      ? (trip.items.filter((i) => i.day === placeTarget.day && i.groupId === placeTarget.groupId && i.place?.town).pop()?.place?.town ?? null)
+    view.kind === "find" && view.purpose.kind === "hotel"
+      ? (blocksOfGroup(trip.items, view.purpose.groupId).filter((i) => i.day === view.purpose.day && i.place?.town).pop()?.place?.town ?? null)
       : null;
+  // Stable between renders, so PlacesPanel only searches again when the view changes.
+  const placeTarget = useMemo<PlaceTarget | null>(() => {
+    if (view.kind === "lunch") return view;
+    if (view.kind === "find" && view.purpose.kind === "hotel") return { kind: "hotel", day: view.purpose.day, groupId: view.purpose.groupId };
+    return null;
+  }, [view]);
+  const adults = trip.travellers.length + trip.staff.length;
   const mainGroup = trip.groups[0]?.id ?? "";
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -141,7 +157,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
                   item={item}
                   box={box}
                   warning={warnings.get(item.id)}
-                  onOpen={() => (item.kind === "meal" ? setPlaceTarget({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
+                  onOpen={() => (item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
                 />
               );
               return item.kind === "visit" && item.companyId ? (
@@ -154,28 +170,39 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
             }}
             renderColumn={(day, column) => <DroppableColumn day={day}>{column}</DroppableColumn>}
             renderOvernight={(day, overnight) => (
-              <OvernightSlot day={day} overnight={overnight} onChoose={() => setPlaceTarget({ kind: "hotel", day, groupId: mainGroup })} />
+              <OvernightSlot day={day} overnight={overnight} onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })} />
             )}
           />
         </div>
-        <aside className="flex w-full flex-col gap-3 lg:w-[268px] lg:flex-none lg:overflow-y-auto lg:pb-3 lg:*:shrink-0">
-          {placeTarget && (
-            <PlacesPanel
-              tripKey={trip.key}
-              target={placeTarget}
-              town={placeTown}
-              adults={trip.travellers.length + trip.staff.length}
-              onClose={() => setPlaceTarget(null)}
-            />
+        <SideDrawer folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
+          {view.kind === "lunch" && placeTarget && (
+            <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
           )}
-          <SupplierPanel
-            tripKey={trip.key}
-            suggestions={suggestions}
-            hosts={hosts}
-            planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
-          />
-          {side}
-        </aside>
+          {view.kind === "find" && (
+            <FindPlacePanel
+              key={JSON.stringify(view.purpose)}
+              tripKey={trip.key}
+              purpose={view.purpose}
+              adults={adults}
+              onDone={(added) =>
+                added && added.kind !== "finish"
+                  ? show({ kind: "find", purpose: { kind: "next", afterItemId: added.id, afterTitle: added.title, day: view.purpose.day } })
+                  : toSuppliers()
+              }
+            >
+              {placeTarget?.kind === "hotel" && <PlacesPanel tripKey={trip.key} target={placeTarget} town={placeTown} adults={adults} onClose={toSuppliers} />}
+            </FindPlacePanel>
+          )}
+          <div hidden={view.kind !== "suppliers"} className={view.kind === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
+            <SupplierPanel
+              tripKey={trip.key}
+              suggestions={suggestions}
+              hosts={hosts}
+              planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
+            />
+            {side}
+          </div>
+        </SideDrawer>
       </div>
       {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
       {panelDrag !== null && (

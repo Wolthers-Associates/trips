@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
@@ -13,7 +13,12 @@ vi.mock("@/app/trips/[key]/actions", () => ({
   setVisitStatusAction: vi.fn(),
   setVisitLocationAction: vi.fn(),
   setMealPlaceAction: vi.fn(),
-  suggestPlacesAction: vi.fn(),
+  suggestPlacesAction: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+}));
+vi.mock("@/app/trips/[key]/block-actions", () => ({
+  addBlockAction: vi.fn(),
+  updateBlockAction: vi.fn(),
+  searchPlacesTextAction: vi.fn(),
 }));
 
 import CalendarPage from "./CalendarPage";
@@ -85,5 +90,18 @@ describe("CalendarPage", () => {
     staff.unmount();
     render(<CalendarPage trip={tight()} isStaff={false} bar={bar} />);
     expect(screen.queryByText(/min short/)).toBeNull();
+  });
+
+  it("Choose hotel opens the hotel view in the drawer and ← Suppliers returns", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    expect(screen.queryByRole("button", { name: "← Suppliers" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Overnight: Hotel Guaxupé" }));
+    expect(screen.getByRole("heading", { name: "Hotel for this night · Tue 6 Jul" })).toBeInTheDocument();
+    const list = screen.getByText("Suggested suppliers");
+    expect(list).toBeInTheDocument();
+    expect(list.closest("[hidden]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "← Suppliers" }));
+    expect(screen.queryByRole("heading", { name: /Hotel for this night/ })).toBeNull();
+    expect(screen.getByText("Suggested suppliers").closest("[hidden]")).toBeNull();
   });
 });

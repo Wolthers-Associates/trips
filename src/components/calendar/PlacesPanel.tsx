@@ -82,7 +82,7 @@ export default function PlacesPanel({ tripKey, target, town, adults, onClose }: 
       {target.kind === "hotel" && <p className="text-[11px] text-cal-ink-3">Click, or drag onto the night</p>}
       {places === null && <p className="mt-2 text-[11px] text-cal-ink-3">Looking nearby…</p>}
       {error && <p className="mt-2 text-[11px] text-cal-error-ink">{error}</p>}
-      {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">Nothing found nearby. Plan a visit on this day first.</p>}
+      {!error && places?.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">{target.kind === "hotel" ? "No visits this day to search near. Search by name above." : "Nothing found nearby. Plan a visit on this day first."}</p>}
       {places?.map((p) => (
         <PlaceRow
           key={p.placeId}

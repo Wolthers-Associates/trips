@@ -115,7 +115,8 @@ export default function SupplierPanel({
   }
 
   return (
-    <div className="rounded-xl border border-cal-border bg-cal-panel p-3">
+    <div className="flex flex-col rounded-xl border border-cal-border bg-cal-panel lg:h-full lg:min-h-0 lg:rounded-none lg:border-0">
+      <div data-scroll className="p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
       <h3 className="text-xs font-semibold">Suggested suppliers</h3>
       <p className="text-[11px] text-cal-ink-3">Ranked by bags shipped to this client, from sys contracts</p>
       {rows.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
@@ -167,10 +168,12 @@ export default function SupplierPanel({
           </li>
         </ul>
       )}
+      </div>
+      <div className="flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3">
       <button
         onClick={plan}
         disabled={pending || selected.length === 0}
-        className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+        className="w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-50"
       >
         {pending ? "Planning route…" : `Plan route with ${selected.length} supplier${selected.length === 1 ? "" : "s"}`}
       </button>
@@ -179,6 +182,7 @@ export default function SupplierPanel({
           {report.map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}
+      </div>
     </div>
   );
 }

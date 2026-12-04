@@ -7,6 +7,11 @@ vi.mock("@/app/trips/[key]/actions", () => ({
   setOvernightAction: vi.fn(),
   planTripAction: vi.fn(),
 }));
+vi.mock("@/app/trips/[key]/block-actions", () => ({
+  addBlockAction: vi.fn(),
+  updateBlockAction: vi.fn(),
+  searchPlacesTextAction: vi.fn(),
+}));
 
 import { dropMinutes } from "./DndCalendar";
 

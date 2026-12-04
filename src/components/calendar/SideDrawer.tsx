@@ -1,0 +1,63 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { FindPurpose } from "./FindPlacePanel";
+
+export type DrawerView =
+  | { kind: "suppliers" }
+  | { kind: "find"; purpose: FindPurpose }
+  | { kind: "lunch"; day: string; itemId: string };
+
+const KEY = "trips.calendar.drawer";
+
+// Starts open and reads the saved choice in an effect, so server and browser agree.
+export function useDrawerFolded(): [boolean, (folded: boolean) => void] {
+  const [folded, setFolded] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(KEY) === "folded") setFolded(true);
+    } catch {}
+  }, []);
+  function set(value: boolean) {
+    setFolded(value);
+    try {
+      localStorage.setItem(KEY, value ? "folded" : "open");
+    } catch {}
+  }
+  return [folded, set];
+}
+
+// Full-height right column from 1024px; it pushes the week, never covers it.
+// Folded, the content is hidden but stays mounted so ticked suppliers survive.
+export default function SideDrawer({
+  folded,
+  onFold,
+  back,
+  children,
+}: {
+  folded: boolean;
+  onFold: (folded: boolean) => void;
+  back: (() => void) | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <aside className={`flex w-full flex-col lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
+      <button
+        onClick={() => onFold(!folded)}
+        aria-expanded={!folded}
+        aria-label={folded ? "Open the side panel" : "Fold the side panel"}
+        className="hidden min-h-11 w-8 flex-none items-center justify-center text-cal-ink-3 hover:text-accent lg:flex"
+      >
+        {folded ? "‹" : "›"}
+      </button>
+      <div className={`flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0 ${folded ? "lg:hidden" : ""}`}>
+        {back && (
+          <button onClick={back} className="self-start text-xs text-accent hover:underline lg:px-1 lg:pt-2 [@media(hover:none)]:min-h-11">
+            ← Suppliers
+          </button>
+        )}
+        <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-3">{children}</div>
+      </div>
+    </aside>
+  );
+}
