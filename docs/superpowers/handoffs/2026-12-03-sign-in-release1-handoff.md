@@ -2,7 +2,117 @@
 
 This picks up where [`2026-12-03-dashboard-and-themes-handoff.md`](2026-12-03-dashboard-and-themes-handoff.md) left off. Step 1 of that work, the new main page, is built and live. That handoff's locked decisions about the theme, app bar and cards still stand, so read them there. Its queue of next work is carried over below.
 
-**Resume point: EXECUTE [`../plans/2026-12-03-sign-in-release1.md`](../plans/2026-12-03-sign-in-release1.md) with `superpowers:subagent-driven-development`: a fresh implementer and a fresh reviewer per task. Daniel approved the plan and the method ("handoff for a fresh session to do as per this plan, yes"). Start at Task 1, which is in the sys repo, in a new worktree. No app code for this is written yet. Before starting, remind Daniel in one line that the RIC-DEC26 calendar fixes must land before 13 Dec (see Next).**
+> **Update, 2026-12-03, later the same day: the plan is EXECUTED.** All seven tasks are built and reviewed, plus a final whole-branch review and one fix wave. Nothing is pushed. The section "Execution result" just below supersedes the old resume point. The rest of this doc is the original pre-execution handoff, kept for its locked decisions and anchors.
+
+**Resume point: WAIT for Daniel. (1) He runs the pre-ship checks P1–P5 below and pastes the results. (2) Then he decides when to push: sys branch `fix/reject-logins-without-portal-access` → sys `main`, then `feat/trip-planner` → trips `main`, after the RIC-DEC26 calendar fixes and never 13–18 Dec. Remind him the RIC-DEC26 calendar fixes must land before 13 Dec.**
+
+## Execution result (2026-12-03)
+
+Review page with all screenshots (Light/Dark, desktop/phone, sign-in and the client's main page): https://claude.ai/artifact/NCfdGzrjFz6vM3Pu9UYsqd
+
+**trips `feat/trip-planner`**: 40e69ab..81c0b17, 18 commits, local only. Verified on 81c0b17: `npx vitest run` 51 files / 261 tests pass; `npx tsc --noEmit` clean; `npm run build` OK (at 055c4e1 and again by the fix agent at 81c0b17).
+
+| SHA | What |
+|---|---|
+| `6a293d7` | Task 2: `src/lib/auth/client-access.ts`, which works out a client's trips (`accessFor`, `loadTravellers`, `clientAccess`, `normaliseEmail`) |
+| `65358fa` | Task 3: `Viewer` `client` kind; `loadDashboard(only?)` |
+| `758a2ab` | Task 4: `src/lib/auth/sign-in-code.ts` + `src/lib/email/sign-in-code.ts` |
+| `de92938`, `09b9181` | Task 5: `src/app/login/actions.ts` (`openTrip`, `requestSignInCode`). The send runs in `after()` and the answer always takes 600ms (`timing.ts`); `src/lib/auth/code-cooldown.ts` allows one code per email per 30s, in memory |
+| `90b412f`, `0d234f8` | Task 6: the sign-in page (`SignInForm.tsx`, `MicrosoftButton.tsx`, tokens in `globals.css`, green logo) |
+| `055c4e1` | Task 7: the client's main page (`audience` prop, `tripHref`, `menuFor`, `NoTrips`, `/dev/dashboard?audience=client`) |
+| `a36bad0`..`81c0b17` | Final-review fixes F1–F9 (below) |
+
+**sys worktree** `/Users/danielwolthers/Documents/GitHub/Wolthers-system/wolthers-app/.claude/worktrees/reject-no-portal`, branch `fix/reject-logins-without-portal-access` (upstream unset on purpose, so it can't push to main by accident): `68c9691d2 fix(auth): turn away existing logins that have no portal access`. `provision-user.test.ts` 38/38 pass. `tsc` passes only with `NODE_OPTIONS=--max-old-space-size=8192`. The full sys suite has 3 failures in `bi/report/route.test.ts`, `bi/decks/export/pdf.test.ts` and `plan-space/new-tables-deny.test.ts`. None of them import the auth code, and the diff touches only `provision-user.ts` + its test.
+
+**Final-review fixes (one wave, re-reviewed clean):**
+- F1: no sign-in code for any existing login whose email is unconfirmed. This closes a takeover: someone pre-registers a traveller's address through public sign-up, the traveller's code confirms it, and the attacker's password then works.
+- F2: only a confirmed email counts as a client.
+- F3: at "Choose a password", `same_password` counts as done and `weak_password` shows its own line.
+- F4: a page-level test that a client's trip ids are passed through.
+- F5: no empty "+"-bar gutter beside a client's cards.
+- F6: a code request that isn't an email schedules nothing.
+- F7: sign-out uses local scope.
+- F8: a hidden username field for password managers.
+- F9: tidy-ups.
+
+### Rulings made during execution (each with its cost if wrong)
+
+- R1: `getViewer` normalises with Task 2's `normaliseEmail`. Cost: trivial refactor.
+- R2: the client viewer is `{kind, userId, email}`; name and trip ids come from `clientAccess` in `page.tsx`. Cost: small refactor.
+- R3: a signed-in person on no trip sees AppBar with name = their email, then "You're not on any trips yet". Cost: one prop.
+- R4: Microsoft's button is checked against Microsoft's official SVGs. The 21×21 mark has 9×9 squares inset 1px, the border is 1px with 11px padding, and the gap is 12px. Cost: 1px.
+- R5: Task 1 (sys) and Task 2 (trips) ran in parallel. Cost: none.
+- R6: `MIN_ANSWER_MS` lives in `src/app/login/timing.ts`, because a "use server" file may only export async functions. Cost: an import path.
+- R7: a code request answers in a fixed 600ms and sends in `after()`. The spec's "same time" beats the plan's "at least", and the security review agreed. Cost: background send failures are only logged.
+- R8: an in-memory 30s cooldown per email, as best effort, since no SQL was allowed. Cost: a second request on the same instance within 30s sends nothing.
+- R9: a thrown or network error, and the raw Supabase errors that used to show, now all show "Something went wrong. Try again." This is new fixed copy. Cost: one string.
+- R10: only a confirmed email counts as a client. Cost: an unconfirmed but genuine account sees `/login` until it uses a code.
+- R11b: no code goes to ANY unconfirmed existing login, with no WAQC-profile exception, unlike sys. The `handle_new_user` trigger creates a QC profile for a pending WAQC staff invite, so that exception could be satisfied by an attacker. Cost: an unconfirmed genuine traveller gets no code until their login is confirmed or deleted; the server log names the auth user id.
+- R12: at "Choose a password", `same_password` → continue; `weak_password` → "That password isn't strong enough. Try a different one." This is new fixed copy. Cost: one string.
+- R13: trips sign-out uses `{ scope: "local" }`, as sys does. Before, it signed people out of sys and WAQC on every device. Cost: anyone expecting a global sign-out stays signed in elsewhere.
+
+### Pre-ship checks for Daniel (read-only; paste in the Supabase SQL editor)
+
+**P1: who sys will now turn away** (external, no linked company, no grant, not invited by staff):
+```sql
+select p.id, p.email, p.status, p.created_at, u.last_sign_in_at, p.invited_by, inv.user_type as inviter_type
+from public.user_profiles p
+join auth.users u on u.id = p.id
+left join public.user_profiles inv on inv.id = p.invited_by
+where p.user_type = 'external'
+  and p.linked_company_id is null
+  and not exists (select 1 from public.external_user_company_grants g where g.user_id = p.id)
+  and coalesce(inv.user_type,'') <> 'internal'
+order by u.last_sign_in_at desc nulls last;
+```
+
+**P2: unconfirmed logins on traveller emails.** These people get no trips code until the login is confirmed or deleted:
+```sql
+with traveller_emails as (
+  select distinct lower(trim(coalesce(nullif(trim(up.email),''), nullif(trim(c.email),''), nullif(trim(tp.guest_email),'')))) as email
+  from public.trip_people tp
+  left join public.user_profiles up on up.id = tp.user_profile_id
+  left join public.contacts c on c.id = tp.contact_id
+  where tp.role = 'traveller'
+)
+select u.id, u.email, u.created_at, coalesce(u.encrypted_password,'') <> '' as has_password
+from auth.users u join traveller_emails t on t.email = lower(u.email)
+where u.email_confirmed_at is null
+order by u.created_at desc;
+```
+
+**P3: Supabase Auth settings.** "Confirm email" must be ON, because F1 and F2 depend on it. The email OTP length must be 6, since the page says "6-digit". Consider turning off public sign-up; WAQC's `accept-invite` uses it today.
+
+**P4: smoke test on a preview deploy.** Run through these:
+- a brand-new traveller: code, then choose a password, then their trips;
+- a returning client signing in with their password;
+- an existing sys portal user;
+- an email on no trip: no email arrives, same timing;
+- staff with Microsoft;
+- in sys, a trips-only client is turned away while a Blaser portal user still gets in.
+
+**P5: do Microsoft sign-ins from outside Wolthers arrive confirmed?** If they don't, clients who use Microsoft bounce back to `/login` (R10):
+```sql
+select (u.email_confirmed_at is not null) as confirmed, count(*)
+from auth.users u
+join auth.identities i on i.user_id = u.id and i.provider = 'azure'
+where u.email not ilike '%@wolthers.com'
+group by 1;
+```
+
+### Follow-ups after release 1 (not done, on purpose)
+
+- `.in()` URL length for a client with 150+ trips: chunk the ids, or filter in memory.
+- Set `password_set` user metadata when a password is saved in trips, so sys's `/welcome` doesn't ask again.
+- A durable code limit, which needs a table and SQL.
+- Turn off public sign-up in the shared project.
+- Give a Microsoft client with an unconfirmed email a message instead of a silent bounce.
+- Add `openTrip` input type checking.
+- Minors the reviews left alone: no fail-closed test in sys for a grants lookup error; the cooldown slot is spent even when a send fails.
+
+---
+
+*Original pre-execution resume point (done):* EXECUTE [`../plans/2026-12-03-sign-in-release1.md`](../plans/2026-12-03-sign-in-release1.md) with `superpowers:subagent-driven-development`.
 
 ## The work (one paragraph)
 
