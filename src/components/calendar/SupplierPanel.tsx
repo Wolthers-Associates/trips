@@ -8,6 +8,9 @@ import { companyDisplayName } from "@/lib/companies/display";
 import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
+import SupplierHover from "./SupplierHover";
+
+type Host = { name: string; role: string | null };
 
 type Row = { companyId: string; name: string; detail: string };
 
@@ -35,11 +38,14 @@ export default function SupplierPanel({
   tripKey,
   suggestions,
   planned = [],
+  hosts = {},
 }: {
   tripKey: string;
   suggestions: SupplierSuggestion[];
   /** Companies already visited in the plan: ticked, so re-planning keeps them. */
   planned?: { companyId: string; name: string }[];
+  /** The host of each company's visit on this trip, for the hover card. */
+  hosts?: Record<string, Host>;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(() => [...new Set(planned.map((p) => p.companyId))]);
@@ -114,7 +120,9 @@ export default function SupplierPanel({
       <p className="text-[11px] text-[#777]">Ranked by bags shipped to this client, from sys contracts</p>
       {rows.length === 0 && <p className="mt-2 text-[11px] text-[#777]">No contracts found for this client in the last 3 years.</p>}
       {rows.map((r) => (
-        <DraggableSupplier key={r.companyId} row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
+        <SupplierHover key={r.companyId} companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
+          <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
+        </SupplierHover>
       ))}
       <input
         value={query}

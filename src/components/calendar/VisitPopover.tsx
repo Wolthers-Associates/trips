@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setVisitHostAction, setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import SupplierCard from "./SupplierCard";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
 
 const OPTIONS: { value: VisitStatus; label: string }[] = [
@@ -11,7 +12,7 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-export default function VisitPopover({ item, onClose }: { item: PlanItem; onClose: () => void }) {
+export default function VisitPopover({ item, tripKey, onClose }: { item: PlanItem; tripKey: string; onClose: () => void }) {
   const router = useRouter();
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
@@ -37,6 +38,12 @@ export default function VisitPopover({ item, onClose }: { item: PlanItem; onClos
 
   return (
     <div className="fixed bottom-4 right-4 z-40 w-80 rounded-xl border border-[#e3e3e3] bg-white p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
+      {item.companyId && (
+        // No hover on touch screens: the supplier card shows here instead.
+        <div className="mb-3 hidden [@media(hover:none)]:block">
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} />
+        </div>
+      )}
       <div className="flex items-start">
         <div>
           <p className="font-semibold">{item.title}</p>

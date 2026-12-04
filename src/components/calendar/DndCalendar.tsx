@@ -10,6 +10,7 @@ import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import PlanBlock from "./PlanBlock";
+import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
@@ -75,6 +76,9 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
   const [panelDrag, setPanelDrag] = useState<string | null>(null);
+  // Who hosts each company's visit on this trip, for the supplier hover card.
+  const hosts: Record<string, { name: string; role: string | null }> = {};
+  for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) hosts[i.companyId] = { name: i.hostName, role: i.hostRole };
 
   function onDragStart({ active }: DragStartEvent) {
     const id = String(active.id);
@@ -123,13 +127,22 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
             trip={trip}
             pxPerHour={pxPerHour}
             bodyRef={bodyRef}
-            renderBlock={(item, box) => (
-              <DraggableBlock
-                item={item}
-                box={box}
-                onOpen={() => (item.kind === "meal" ? setPlaceTarget({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
-              />
-            )}
+            renderBlock={(item, box) => {
+              const block = (
+                <DraggableBlock
+                  item={item}
+                  box={box}
+                  onOpen={() => (item.kind === "meal" ? setPlaceTarget({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
+                />
+              );
+              return item.kind === "visit" && item.companyId ? (
+                <SupplierHover companyId={item.companyId} tripKey={trip.key} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null}>
+                  {block}
+                </SupplierHover>
+              ) : (
+                block
+              );
+            }}
             renderColumn={(day, column) => <DroppableColumn day={day}>{column}</DroppableColumn>}
             renderOvernight={(day, overnight) => (
               <OvernightSlot day={day} overnight={overnight} onChoose={() => setPlaceTarget({ kind: "hotel", day, groupId: mainGroup })} />
@@ -141,12 +154,13 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
           <SupplierPanel
             tripKey={trip.key}
             suggestions={suggestions}
+            hosts={hosts}
             planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
           />
           {side}
         </aside>
       </div>
-      {open && <VisitPopover item={open} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>
           <div className="flex h-full items-center rounded-md border border-[#2D5A47] bg-white px-2 text-xs font-semibold shadow-lg">
