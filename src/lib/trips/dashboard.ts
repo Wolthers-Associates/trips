@@ -10,7 +10,7 @@ const PAGE = 1000; // PostgREST's row cap per request.
 type Page = PromiseLike<{ data: unknown[] | null; error: unknown }>;
 
 // Reads every row, a page at a time, so a table past the row cap is never cut short.
-async function readAll(query: (from: number, to: number) => Page): Promise<any[]> {
+export async function readAll(query: (from: number, to: number) => Page): Promise<any[]> {
   const rows: any[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await query(from, from + PAGE - 1);
