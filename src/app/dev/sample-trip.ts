@@ -7,12 +7,23 @@ export function sampleTrip(): TripView {
   const base = johJohTrip({ stage: "sent", changedSinceSent: true });
   const items = [
     ...base.items.map((i) =>
-      i.title === "Cooxupé" ? { ...i, companyId: "co-cooxupe", hostContactId: "h1", hostName: "João Silva", hostRole: "Quality" } : i,
+      i.title === "Cooxupé" ? { ...i, companyId: "co-cooxupe", hostContactId: "h1", hostName: "João Silva", hostRole: "Quality" }
+        // The new pickup is block 0 on this day, so the drive now arrives for block 2.
+        : i.title === "Depart for Varginha" ? { ...i, sort: 2 } : i,
     ),
     item({ day: "2027-07-08", kind: "visit", startMin: 540, endMin: 630, title: "Minasul", status: "declined",
       place: { label: "Minasul", lat: -21.55, lng: -45.43, town: "Varginha" }, sort: 0 }),
     item({ day: "2027-07-08", kind: "visit", startMin: 840, endMin: 960, title: "Carpec", status: "confirmed",
       place: { label: "Carpec", lat: -22.12, lng: -45.13, town: "Carmo de Minas" }, sort: 1 }),
+    item({ day: "2027-07-07", kind: "start", startMin: 420, endMin: 435, title: "Pick up · Hotel Guaxupé",
+      place: { label: "Hotel Guaxupé", lat: -21.3, lng: -46.7, town: "Guaxupé" }, sort: -1 }),
+    item({ day: "2027-07-08", kind: "stop", startMin: 660, endMin: 690, title: "Varginha town centre",
+      place: { label: "Varginha town centre", lat: -21.55, lng: -45.43, town: "Varginha" }, sort: 2 }),
+    item({ day: "2027-07-09", kind: "finish", startMin: 900, endMin: 915, title: "Drop off · Guarulhos airport (GRU)",
+      place: { label: "Guarulhos airport (GRU)", lat: -23.43, lng: -46.47, town: "Guarulhos" }, sort: 0 }),
+    // Stop ends 11:30, Carpec starts 14:00; the drive arrives at 14:30, so it is 30 min short.
+    item({ day: "2027-07-08", kind: "drive", startMin: 690, endMin: 870, title: "Drive to Carpec", distanceM: 150_000,
+      durationS: 10_800, roadNames: ["BR-381"], sort: 2 }),
   ].map((i, n) => ({ ...i, id: `dev-item-${n}`, polyline: null }));
   return { ...base, items };
 }

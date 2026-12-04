@@ -125,6 +125,16 @@ describe("CalendarPage", () => {
       ]);
     });
 
+    it("right-clicking the supplier info button opens no slot menu", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      const slot = screen.getAllByLabelText(/: add to this day$/)[0];
+      const info = document.createElement("button");
+      info.setAttribute("data-supplier-info", "");
+      slot.appendChild(info);
+      fireEvent.contextMenu(info);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
     it("Shift+F10 on a focused visit opens its menu", () => {
       render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       fireEvent.keyDown(block("Cooxupé"), { key: "F10", shiftKey: true });
@@ -184,7 +194,7 @@ describe("CalendarPage", () => {
         });
         fireEvent.pointerUp(el, { pointerType: "touch", clientX: 10, clientY: 10 });
         fireEvent.click(el);
-        expect(screen.getByRole("menu")).toBeInTheDocument();
+        expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
         expect(screen.queryByRole("dialog", { name: "Visit Cooxupé" })).toBeNull();
       } finally {
         vi.useRealTimers();

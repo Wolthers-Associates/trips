@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { driveWarnings } from "@/lib/planner/chain";
 import { duringTrip, sampleTrip, shiftTripDays } from "./sample-trip";
 
 describe("shiftTripDays", () => {
@@ -26,5 +27,16 @@ describe("sampleTrip", () => {
     const trip = sampleTrip();
     expect(trip.items.every((i) => i.polyline === null)).toBe(true);
     expect(new Set(trip.items.map((i) => i.id)).size).toBe(trip.items.length);
+  });
+});
+
+describe("sampleTrip stops", () => {
+  it("has a pickup, a stop and a drop-off once each, and one drive 30 min short", () => {
+    const trip = sampleTrip();
+    for (const kind of ["start", "stop", "finish"]) expect(trip.items.filter((i) => i.kind === kind)).toHaveLength(1);
+    expect(trip.items.find((i) => i.kind === "start")).toMatchObject({ title: "Pick up · Hotel Guaxupé", day: "2027-07-07", startMin: 420 });
+    expect(trip.items.find((i) => i.kind === "stop")).toMatchObject({ day: "2027-07-08" });
+    expect(trip.items.find((i) => i.kind === "finish")).toMatchObject({ title: "Drop off · Guarulhos airport (GRU)", day: trip.endDate, startMin: 900 });
+    expect([...driveWarnings(trip.items).values()]).toEqual(["30 min short"]);
   });
 });

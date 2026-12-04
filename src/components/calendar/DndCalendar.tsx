@@ -62,7 +62,7 @@ function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; over
           const r = e.currentTarget.getBoundingClientRect();
           onMenu({ x: r.left, y: r.bottom });
         }}
-        className="text-left text-[11px] hover:underline"
+        className="text-left text-[11px] hover:underline [@media(hover:none)]:min-h-11"
       >
         {overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : <span className="text-accent">Choose hotel</span>}
       </button>
@@ -135,7 +135,7 @@ function DroppableColumn({
     return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour }) / 15) * 15));
   };
   const lp = useLongPress((at) => onMenu(day, minuteAt(at.y), at));
-  const inBlock = (e: React.SyntheticEvent) => e.target instanceof Element && e.target.closest("[data-block]") !== null;
+  const inBlock = (e: React.SyntheticEvent) => e.target instanceof Element && e.target.closest("[data-block], [data-supplier-info]") !== null;
   return (
     <div
       ref={(node) => {
@@ -166,7 +166,7 @@ function DroppableColumn({
   );
 }
 
-// Staff editor: drag visits and meals to another time or day, drag suppliers
+// Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
 // in from the panel, click a visit to set its supplier status.
 export default function DndCalendar({ trip, suggestions, side }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode }) {
   const router = useRouter();
