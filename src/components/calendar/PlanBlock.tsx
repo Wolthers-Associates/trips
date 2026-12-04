@@ -16,12 +16,13 @@ export function blockClass(item: PlanItem): string {
 
 const VISIT_STATUS = { confirmed: "Confirmed", proposed: "Awaiting supplier", declined: "Declined" } as const;
 
-export default function PlanBlock({ item, className = "", style }: { item: PlanItem; className?: string; style?: React.CSSProperties }) {
+export default function PlanBlock({ item, warning, className = "", style }: { item: PlanItem; warning?: string | null; className?: string; style?: React.CSSProperties }) {
   const range = item.startMin != null && item.endMin != null ? `${formatClock(item.startMin)} – ${formatClock(item.endMin)}` : null;
   return (
-    <div className={`h-full overflow-hidden rounded-md px-1.5 py-1 text-[11px] leading-tight ${blockClass(item)} ${className}`} style={style}>
+    <div className={`h-full overflow-hidden rounded-md px-1.5 py-1 text-[11px] leading-tight ${warning && item.kind === "drive" ? "bg-cal-error text-cal-error-ink" : blockClass(item)} ${className}`} style={style}>
       {item.kind === "drive" ? (
         <>
+          {warning && <p className="font-semibold">{warning}</p>}
           <p>{driveDetail(item)}</p>
           {item.roadNames.length > 0 && <p>({item.roadNames.join(", ")})</p>}
         </>

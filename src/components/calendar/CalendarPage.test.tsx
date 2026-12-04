@@ -73,4 +73,17 @@ describe("CalendarPage", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("The bar");
   });
+
+  it("warns staff of a short drive and never shows it to others", () => {
+    const tight = () => {
+      const t = johJohTrip();
+      t.items = t.items.map((i) => (i.title === "Exporter" ? { ...i, startMin: 765, endMin: 945 } : i));
+      return t;
+    };
+    const staff = render(<CalendarPage trip={tight()} isStaff bar={bar} />);
+    expect(screen.getByText("30 min short")).toBeInTheDocument();
+    staff.unmount();
+    render(<CalendarPage trip={tight()} isStaff={false} bar={bar} />);
+    expect(screen.queryByText(/min short/)).toBeNull();
+  });
 });

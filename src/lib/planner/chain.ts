@@ -1,8 +1,8 @@
 import type { Place, PlanItem } from "@/lib/trips/types";
+import type { LatLng } from "@/lib/routing/google";
 import { placedBlocks } from "./drives";
 
-/** Whether a drive runs from block a to block b: never out of a finish, never into a start. */
-export const joins = (a: PlanItem, b: PlanItem): boolean => a.kind !== "finish" && b.kind !== "start";
+export { joins } from "./drives";
 
 /** Where a day's first drive comes from and where its last drive goes (spec 7.6). */
 export function dayEnds(
@@ -31,3 +31,43 @@ export function dayEnds(
 
   return { morningFrom, eveningTo };
 }
+
+const EARLY_START_MIN = 300;
+
+/** Drive id to its warning: "{N} min short" or "early start" (spec 7.8). */
+export function driveWarnings(groupItems: PlanItem[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const day of new Set(groupItems.map((i) => i.day))) {
+    const dayItems = groupItems.filter((i) => i.day === day);
+    const blocks = placedBlocks(dayItems);
+    for (const d of dayItems) {
+      if (d.kind !== "drive" || d.sort == null) continue;
+      if (d.sort === 0) {
+        if (d.startMin != null && d.startMin < EARLY_START_MIN) out.set(d.id, "early start");
+      } else if (d.sort < blocks.length && d.endMin != null) {
+        const short = d.endMin - blocks[d.sort].startMin!;
+        if (short > 0) out.set(d.id, `${short} min short`);
+      }
+    }
+  }
+  return out;
+}
+
+/** Where a drive goes from and to, by the sort convention in drives.ts. */
+export function driveEnds(
+  groupItems: PlanItem[],
+  drive: PlanItem,
+  trip: { startPlace: Place | null; endPlace: Place | null },
+): { from: Place; to: Place } | null {
+  const blocks = placedBlocks(groupItems.filter((i) => i.day === drive.day));
+  const n = blocks.length;
+  const i = drive.sort;
+  if (i == null || i < 0 || i > n || !n) return null;
+  const { morningFrom, eveningTo } = dayEnds(groupItems, drive.day, trip);
+  const from = i === 0 ? morningFrom : blocks[i - 1].place;
+  const to = i === n ? eveningTo : blocks[i].place;
+  return from && to ? { from, to } : null;
+}
+
+export const mapsUrl = (from: LatLng, to: LatLng): string =>
+  `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=driving`;

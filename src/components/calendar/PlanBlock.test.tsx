@@ -36,4 +36,11 @@ describe("PlanBlock", () => {
     render(<PlanBlock item={item({ kind: "start", title: "Pick up · Tivoli", place: { label: "Tivoli", lat: 0, lng: 0, town: "São Paulo" } })} />);
     expect(screen.getByText("São Paulo")).toBeInTheDocument();
   });
+
+  it("shows a warning on a drive in the error colour", () => {
+    const drive = trip.items.find((i) => i.kind === "drive")!;
+    const { container } = render(<PlanBlock item={drive} warning="125 min short" />);
+    expect(screen.getByText("125 min short")).toBeInTheDocument();
+    expect(container.firstElementChild!.className).toContain("bg-cal-error");
+  });
 });

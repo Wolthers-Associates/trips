@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { dayEnds, joins } from "./chain";
+import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl } from "./chain";
 
 const gru = { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" };
 const tivoli = { label: "Tivoli", lat: -21.3, lng: -46.7, town: "Guaxupé" };
@@ -56,5 +56,37 @@ describe("joins", () => {
     expect(joins(item({ kind: "finish" }), v)).toBe(false);
     expect(joins(v, item({ kind: "start" }))).toBe(false);
     expect(joins(item({ kind: "stop" }), v)).toBe(true);
+  });
+});
+
+describe("driveWarnings, driveEnds and mapsUrl", () => {
+  const D = "2026-12-14";
+  const pickup = item({ id: "p", day: D, kind: "start", startMin: 420, endMin: 435, place: tivoli });
+  const coox = item({ id: "c", day: D, kind: "visit", startMin: 540, endMin: 660, place: guaxupe });
+  const drive = item({ id: "d", day: D, kind: "drive", startMin: 435, endMin: 665, sort: 1 });
+
+  it("warns of a short drive, and not of one that exactly fits", () => {
+    expect(driveWarnings([pickup, coox, drive]).get("d")).toBe("125 min short");
+    expect(driveWarnings([pickup, { ...coox, startMin: 665 }, drive]).has("d")).toBe(false);
+  });
+
+  it("warns of an early start", () => {
+    const m = item({ id: "m", day: D, kind: "drive", startMin: 290, endMin: 540, sort: 0 });
+    expect(driveWarnings([coox, m]).get("m")).toBe("early start");
+  });
+
+  it("finds where a drive goes from and to", () => {
+    const trip = { startPlace: gru, endPlace: null };
+    expect(driveEnds([pickup, coox, drive], drive, trip)).toEqual({ from: tivoli, to: guaxupe });
+    const evening = item({ id: "e", day: D, kind: "drive", sort: 2 });
+    expect(driveEnds([pickup, coox, evening], evening, trip)?.to).toEqual(gru);
+    const morning = item({ id: "m0", day: D, kind: "drive", sort: 0 });
+    expect(driveEnds([coox, morning], morning, trip)).toEqual({ from: gru, to: guaxupe });
+    expect(driveEnds([morning], morning, trip)).toBeNull();
+  });
+
+  it("builds a Google Maps directions link", () => {
+    expect(mapsUrl({ lat: -23.5, lng: -46.6 }, { lat: -21.3, lng: -46.7 })).toBe(
+      "https://www.google.com/maps/dir/?api=1&origin=-23.5,-46.6&destination=-21.3,-46.7&travelmode=driving");
   });
 });

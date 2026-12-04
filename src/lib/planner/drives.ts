@@ -1,11 +1,13 @@
 import type { Leg } from "@/lib/routing/google";
 import { legKey } from "@/lib/routing/point-key";
 import type { Place, PlanItem } from "@/lib/trips/types";
-import { joins } from "./chain";
 
 // Sort convention: a drive's `sort` is the index, in placedBlocks(day), of the
 // block it drives into. The morning drive is 0, the drive from block i-1 to
 // block i is i, and the evening drive is the number of blocks.
+
+/** Whether a drive runs from block a to block b: never out of a finish, never into a start. */
+export const joins = (a: PlanItem, b: PlanItem): boolean => a.kind !== "finish" && b.kind !== "start";
 
 export type DriveDraft = Omit<PlanItem, "id">;
 

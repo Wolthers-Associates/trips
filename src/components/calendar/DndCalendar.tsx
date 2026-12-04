@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
+import { driveWarnings } from "@/lib/planner/chain";
+import { blocksOfGroup } from "@/lib/planner/membership";
 import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { PlanItem, TripView } from "@/lib/trips/types";
@@ -38,7 +40,7 @@ function OvernightSlot({ day, overnight, onChoose }: { day: string; overnight: P
   );
 }
 
-function DraggableBlock({ item, box, onOpen }: { item: PlanItem; box: React.CSSProperties; onOpen: () => void }) {
+function DraggableBlock({ item, box, warning, onOpen }: { item: PlanItem; box: React.CSSProperties; warning?: string; onOpen: () => void }) {
   const movable = item.kind === "visit" || item.kind === "meal";
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `item:${item.id}`, disabled: !movable });
   const style: React.CSSProperties = {
@@ -48,7 +50,7 @@ function DraggableBlock({ item, box, onOpen }: { item: PlanItem; box: React.CSSP
   };
   return (
     <div ref={setNodeRef} style={style} {...listeners} {...attributes} onClick={item.kind === "visit" || item.kind === "meal" ? onOpen : undefined}>
-      <PlanBlock item={item} className={isDragging ? "opacity-80 shadow-lg" : ""} />
+      <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-80 shadow-lg" : ""} />
     </div>
   );
 }
@@ -68,6 +70,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
   const router = useRouter();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
+  const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(trip.items, g.id))]));
   const [placeTarget, setPlaceTarget] = useState<PlaceTarget | null>(null);
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
@@ -137,6 +140,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
                 <DraggableBlock
                   item={item}
                   box={box}
+                  warning={warnings.get(item.id)}
                   onOpen={() => (item.kind === "meal" ? setPlaceTarget({ kind: "lunch", day: item.day, itemId: item.id }) : setOpen(item))}
                 />
               );
