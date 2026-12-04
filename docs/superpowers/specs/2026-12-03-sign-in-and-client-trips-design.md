@@ -257,10 +257,16 @@ Daniel ran the query on 2026-12-03. Two triggers sit on `auth.users`.
 
 **What this means for trips:**
 - **No client becomes staff.** trips' staff test needs `user_type = 'internal'`, and only `@wolthers.com` addresses get that. trips never sends those a code; they go to Microsoft.
-- **A trips client can also sign into sys.wolthers.com** with the same email and password.
-  - sys lets in anyone with an existing profile, and the trigger gives every login one.
-  - sys's portal then shows them an empty shell: sys's database rules limit the portal to the companies a person has been granted, and a trips client has none.
-  - So no data is exposed, but the door exists. A sys page saying "no access" for logins with no company belongs to piece 3.
+- **Today a trips client could also sign into sys.wolthers.com** with the same email and password. sys lets in anyone with an existing profile, the trigger gives every login one, and sys's portal would show them an empty shell (no data: its rules limit the portal to granted companies).
+- **Daniel's rule:** "if they try to sign in to sys.wolthers.com, they can if they have a portal access, like Blaser, Douqué, Mitsui - but their portal, not the one we use, not wolthers staff. if someone outside, a client of a client, tries to access, they just get a rejection on sign in."
+- **So release 1 includes one change in sys** (the sys repo; it ships before trips release 1 goes live):
+  - At sys sign-in (`provisionUser`, used by `/auth/callback` and `/api/auth/provision`), an existing *external* profile is turned away when all three hold:
+    - it has no portal access: no row in `external_user_company_grants` and no `linked_company_id`;
+    - it wasn't invited by Wolthers staff (`invited_by` is not an internal user);
+    - it is not a field or Nespresso profile.
+  - What they see is sys's existing "You need an invitation to sign in…" message.
+  - Portal clients and staff are unaffected.
+  - The sys plan task confirms the exact test against sys's code, including how invited people get their grants on first sign-in.
 - **sys's "Invite" refuses an address that already has a profile** ("This person already has an account"). Inviting a trips client into the sys portal therefore needs piece 3 to upgrade that existing default-deny row, rather than insert a new one.
 - **Creating new trips accounts already confirmed** (see Codes by email) stays right: sys's invite refuses existing profiles whether or not the login is confirmed.
 
