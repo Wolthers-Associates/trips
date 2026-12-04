@@ -16,12 +16,15 @@ export default function AccountMenu({
   theme: initialTheme,
   audience = "staff",
   email,
+  panelPosition,
 }: {
   current: MenuId;
   name: string;
   theme: ThemePref;
   audience?: Audience;
   email?: string;
+  /** Where the panel sits in the bar (Tailwind right/top classes); the default suits AppBar. */
+  panelPosition?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
@@ -77,7 +80,7 @@ export default function AccountMenu({
         </button>
       </div>
 
-      {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} audience={audience} email={email} />}
+      {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} audience={audience} email={email} position={panelPosition} />}
     </>
   );
 }

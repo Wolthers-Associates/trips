@@ -9,9 +9,9 @@ import RouteMap from "./RouteMap";
 import ScrollToToday from "./ScrollToToday";
 import TripHeader, { type TripAccount } from "./TripHeader";
 
-// Ported from wolthers-travel-app's trip page (TripInterface, TripHeader,
-// TripActivities): dark page, green header with "Trip Itinerary", navy
-// sub-bar with dates and title, trip key card, map, green day cards.
+// Ported from wolthers-travel-app's trip page (TripInterface, TripActivities), reshaped since: the header
+// (green bar, dates and title) scrolls away with the page and a 44px bar takes over at the top; then
+// the trip key card, map and day cards, whose headers stick under that bar.
 
 const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, overnight: 1 };
 

@@ -51,10 +51,10 @@ export default function TripHeader({ dates, title, account, theme }: { dates: st
 
   return (
     <>
-      <header>
+      <header className="relative z-50">
         <div className="border-b border-it-head-line bg-it-head">
           {/* 56px tall on phones, 60px above: where the account panel expects the bar to end. */}
-          <div className="relative mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center pl-4 pr-2 min-[601px]:h-[60px] md:flex md:justify-between md:pr-4">
+          <div className="relative mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center px-2 min-[601px]:h-[60px] md:flex md:justify-between md:px-4">
             <Logo linked={account !== null}>
               <Image
                 src="/images/logos/wolthers-logo-off-white.svg"
@@ -63,7 +63,7 @@ export default function TripHeader({ dates, title, account, theme }: { dates: st
                 height={32}
                 priority
                 unoptimized
-                className="h-[22px] w-auto max-w-full md:h-[30px]"
+                className="h-[22px] w-auto max-w-full max-[389px]:h-4 md:h-[30px]"
               />
             </Logo>
             <p className="absolute left-1/2 hidden -translate-x-1/2 text-lg font-semibold uppercase tracking-wider text-it-head-ink md:block">
@@ -71,7 +71,7 @@ export default function TripHeader({ dates, title, account, theme }: { dates: st
             </p>
             <div className="col-start-3 row-start-1 flex justify-self-end md:col-auto">
               {account ? (
-                <AccountMenu current="trips" name={account.name} theme={theme} audience={account.audience} email={account.email} />
+                <AccountMenu current="trips" name={account.name} theme={theme} audience={account.audience} email={account.email} panelPosition="right-2 top-[58px] md:right-4" />
               ) : (
                 <VisitorThemeSwitch initial={theme} />
               )}

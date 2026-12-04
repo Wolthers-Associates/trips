@@ -10,17 +10,17 @@ import ThemeSwitch from "./ThemeSwitch";
 const ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 const linkRow = "flex w-full items-center gap-2.5 px-2.5 py-[9px] text-[13.5px] text-ink-2 hover:text-ink [&>svg]:text-ink-3";
 
-type Props = { current: MenuId; name: string; theme: ThemePref; onTheme: (theme: ThemePref) => void; audience?: Audience; email?: string };
+type Props = { current: MenuId; name: string; theme: ThemePref; onTheme: (theme: ThemePref) => void; audience?: Audience; email?: string; position?: string };
 
 // The account panel under the bar. On phones it also carries the menu, since the bar has room only for the current section.
-const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current, name, theme, onTheme, audience = "staff", email }, ref) {
+const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current, name, theme, onTheme, audience = "staff", email, position = "right-6 top-[58px]" }, ref) {
   return (
     <div
       ref={ref}
       id="account-panel"
       role="dialog"
       aria-label="Account"
-      className="absolute right-6 top-[58px] w-[270px] rounded-[14px] border border-line bg-card p-1.5 text-ink shadow-[0_22px_44px_-18px_rgb(0_0_0/.4)] max-[600px]:inset-x-0 max-[600px]:top-14 max-[600px]:max-h-[calc(100vh-56px)] max-[600px]:w-auto max-[600px]:overflow-auto max-[600px]:rounded-none max-[600px]:rounded-b-2xl max-[600px]:border-x-0 max-[600px]:border-t-0 max-[600px]:p-2"
+      className={`absolute ${position} w-[270px] rounded-[14px] border border-line bg-card p-1.5 text-ink shadow-[0_22px_44px_-18px_rgb(0_0_0/.4)] max-[600px]:inset-x-0 max-[600px]:top-14 max-[600px]:max-h-[calc(100vh-56px)] max-[600px]:w-auto max-[600px]:overflow-auto max-[600px]:rounded-none max-[600px]:rounded-b-2xl max-[600px]:border-x-0 max-[600px]:border-t-0 max-[600px]:p-2`}
     >
       <div className="mb-1 hidden flex-wrap gap-x-[22px] gap-y-1 border-b border-line px-2.5 pb-1.5 pt-0.5 max-[600px]:flex">
         {menuFor(audience).map((m) =>

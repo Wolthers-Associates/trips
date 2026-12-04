@@ -22,7 +22,7 @@ export default function VisitorThemeSwitch({ initial }: { initial: ThemePref }) 
               applyTheme(o.value);
               setTheme(o.value);
             }}
-            className={`grid h-11 w-11 place-items-center rounded-full text-on-bar [&>svg]:h-[17px] [&>svg]:w-[17px] ${
+            className={`grid h-11 w-11 place-items-center max-[400px]:w-10 rounded-full text-on-bar [&>svg]:h-[17px] [&>svg]:w-[17px] ${
               on ? "bg-on-bar/20" : "hover:bg-on-bar/10"
             }`}
           >
