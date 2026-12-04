@@ -3,7 +3,8 @@ import type { PlanItemKind } from "@/lib/trips/types";
 import { daysAround } from "./days-around";
 import { replanDay } from "./replan";
 
-function datesBetween(start: string, end: string): string[] {
+function datesBetween(start: string, end: string | null): string[] {
+  if (!start || !end) return []; // No end date: no days (as tripDays), not an endless loop.
   const out: string[] = [];
   const [y, m, d] = start.split("-").map(Number);
   for (let t = Date.UTC(y, m - 1, d); ; t += 86_400_000) {

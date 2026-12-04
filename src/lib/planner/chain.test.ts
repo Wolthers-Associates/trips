@@ -70,6 +70,13 @@ describe("driveWarnings, driveEnds and mapsUrl", () => {
     expect(driveWarnings([pickup, { ...coox, startMin: 665 }, drive]).has("d")).toBe(false);
   });
 
+  it("counts the shortfall from the real arrival, not the end capped at 23:59 (Review Focus 1)", () => {
+    const late = item({ id: "l", day: D, kind: "visit", startMin: 1230, endMin: 1350, place: guaxupe });
+    const next = item({ id: "n", day: D, kind: "stop", startMin: 1425, endMin: 1439, place: tivoli });
+    const drive = item({ id: "ld", day: D, kind: "drive", startMin: 1350, endMin: 1439, durationS: 3 * 3600, sort: 1 });
+    expect(driveWarnings([late, next, drive]).get("ld")).toBe("105 min short");
+  });
+
   it("warns of an early start", () => {
     const m = item({ id: "m", day: D, kind: "drive", startMin: 290, endMin: 540, sort: 0 });
     expect(driveWarnings([coox, m]).get("m")).toBe("early start");

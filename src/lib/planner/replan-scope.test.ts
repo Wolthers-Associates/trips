@@ -30,6 +30,12 @@ describe("replanFor", () => {
     expect(days(h.replanDay.mock.calls)).toEqual(["2026-12-18"]);
   });
 
+  it("rebuilds nothing, and returns, for a trip with no end date", async () => {
+    h.admin = fakeAdmin({ trips: [{ id: "t", start_date: "2026-12-13", end_date: null }] }).client;
+    await replanGroup("t", "g");
+    expect(h.replanDay).not.toHaveBeenCalled();
+  });
+
   it("replanGroup rebuilds every day", async () => {
     await replanGroup("t", "g");
     expect(h.replanDay).toHaveBeenCalledTimes(6);

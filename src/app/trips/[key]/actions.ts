@@ -99,8 +99,9 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
       .update({ day, starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + length)), updated_at: new Date().toISOString() })
       .eq("id", itemId);
 
-    await replanFor(item.trip_id, item.group_id, [item.kind], [oldDay, day]);
+    // Mirror first: a day after a finish with no hotel starts from the trip's start.
     if (item.kind === "start" || item.kind === "finish") await mirrorTripEnds(item.trip_id, item.group_id);
+    await replanFor(item.trip_id, item.group_id, [item.kind], [oldDay, day]);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });

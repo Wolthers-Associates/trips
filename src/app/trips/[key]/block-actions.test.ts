@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
 const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/planner/replan", () => ({ replanDay: h.replanDay }));
@@ -100,6 +101,39 @@ describe("block actions", () => {
     seed([prev()]);
     expect(await moveItemAction("p", "2026-12-14", 360)).toEqual({ ok: true });
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
+  });
+
+  describe("a new trip start is mirrored before the days are rebuilt", () => {
+    // What the trip's start_place said each time a day was rebuilt.
+    function watchStart(fake: ReturnType<typeof seed>) {
+      const seen: string[] = [];
+      h.replanDay.mockImplementation(async () => {
+        seen.push((fake.tables.trips[0].start_place as { label: string }).label);
+      });
+      return seen;
+    }
+
+    it("when a pickup is added", async () => {
+      const fake = seed([prev()]);
+      const seen = watchStart(fake);
+      await addBlockAction("K", "start", tivoli, { day: "2026-12-13", startMin: 480 });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(new Set(seen)).toEqual(new Set(["Tivoli São Paulo"]));
+    });
+
+    it("when a pickup is edited", async () => {
+      const fake = seed([prev({ place_name: "Tivoli São Paulo", day: "2026-12-15" })]);
+      const seen = watchStart(fake);
+      await updateBlockAction("p", { place: { name: "Hotel Unique", placeId: "p9", lat: -23.5, lng: -46.6, town: "São Paulo" } });
+      expect(new Set(seen)).toEqual(new Set(["Hotel Unique"]));
+    });
+
+    it("when a pickup is dragged", async () => {
+      const fake = seed([prev({ place_name: "A" }), prev({ id: "q", day: "2026-12-16", place_name: "B" })]);
+      const seen = watchStart(fake);
+      await moveItemAction("q", "2026-12-13", 480);
+      expect(new Set(seen)).toEqual(new Set(["B"]));
+    });
   });
 
   it("is staff only", async () => {

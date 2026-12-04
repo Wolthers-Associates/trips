@@ -33,8 +33,9 @@ export async function addBlockAction(key: string, kind: PlaceKind, place: BlockP
       .select("id")
       .single();
     if (error || !data) throw new Error(error?.message ?? "Could not add the block");
-    await replanFor(tripId, when.groupId, [kind], [when.day]);
+    // Mirror first: a day after a finish with no hotel starts from the trip's start.
     if (kind !== "stop") await mirrorTripEnds(tripId, when.groupId);
+    await replanFor(tripId, when.groupId, [kind], [when.day]);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
     return { id: data.id as string, title };
@@ -102,8 +103,8 @@ export async function updateBlockAction(itemId: string, patch: BlockPatch): Prom
 
     const { error } = await admin.from("trip_plan_items").update(update).eq("id", itemId);
     if (error) throw new Error(error.message);
-    await replanFor(row.trip_id, row.group_id, [kind], [oldDay, day]);
     if (kind !== "stop") await mirrorTripEnds(row.trip_id, row.group_id);
+    await replanFor(row.trip_id, row.group_id, [kind], [oldDay, day]);
     await touchPlan(row.trip_id);
     await revalidateTrip(row.trip_id);
   });

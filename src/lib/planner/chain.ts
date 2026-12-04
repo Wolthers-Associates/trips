@@ -44,8 +44,10 @@ export function driveWarnings(groupItems: PlanItem[]): Map<string, string> {
       if (d.kind !== "drive" || d.sort == null) continue;
       if (d.sort === 0) {
         if (d.startMin != null && d.startMin < EARLY_START_MIN) out.set(d.id, "early start");
-      } else if (d.sort < blocks.length && d.endMin != null) {
-        const short = d.endMin - blocks[d.sort].startMin!;
+      } else if (d.sort < blocks.length) {
+        // The stored end is capped at 23:59 (replan.ts); the arrival isn't.
+        const arrive = d.startMin != null && d.durationS != null ? d.startMin + Math.round(d.durationS / 60) : d.endMin;
+        const short = arrive == null ? 0 : arrive - blocks[d.sort].startMin!;
         if (short > 0) out.set(d.id, `${short} min short`);
       }
     }
