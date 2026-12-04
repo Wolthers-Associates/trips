@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const jobs: Array<() => Promise<void>> = [];
+vi.mock("next/server", () => ({ after: (fn: () => Promise<void>) => { jobs.push(fn); } }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/trips/keys", () => ({ resolveTripKey: vi.fn() }));
 vi.mock("@/lib/auth/sign-in-code", () => ({ sendSignInCodeIfOnATrip: vi.fn() }));
 
@@ -32,6 +35,7 @@ describe("openTrip", () => {
 describe("requestSignInCode", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    jobs.length = 0;
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => {
@@ -39,24 +43,49 @@ describe("requestSignInCode", () => {
     vi.restoreAllMocks();
   });
 
+  async function answerTime(email: string) {
+    let done = false;
+    const p = requestSignInCode(email).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(MIN_ANSWER_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(done).toBe(true);
+  }
+
   for (const sent of [true, false]) {
-    it(`takes at least ${MIN_ANSWER_MS}ms when a code was ${sent ? "" : "not "}sent`, async () => {
+    it(`takes ${MIN_ANSWER_MS}ms when a code was ${sent ? "" : "not "}sent`, async () => {
       send.mockResolvedValue(sent);
-      let done = false;
-      const p = requestSignInCode("a@b.com").then(() => { done = true; });
-      await vi.advanceTimersByTimeAsync(MIN_ANSWER_MS - 1);
-      expect(done).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      await p;
-      expect(done).toBe(true);
+      await answerTime(`timing-${sent}@x.com`);
+      await jobs[0]();
     });
   }
 
-  it("swallows a sending error", async () => {
+  it("answers after MIN_ANSWER_MS even when sending never finishes", async () => {
+    send.mockReturnValue(new Promise(() => {}));
+    await answerTime("never@x.com");
+  });
+
+  it("The background job sends to the email", async () => {
+    send.mockResolvedValue(true);
+    await answerTime("job@x.com");
+    await jobs[0]();
+    expect(send).toHaveBeenCalledWith("job@x.com");
+  });
+
+  it("A sending error in the background is logged, not thrown", async () => {
     send.mockRejectedValue(new Error("smtp down"));
-    const p = requestSignInCode("a@b.com");
-    await vi.advanceTimersByTimeAsync(MIN_ANSWER_MS);
-    await expect(p).resolves.toBeUndefined();
+    await answerTime("err@x.com");
+    await expect(jobs[0]()).resolves.toBeUndefined();
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it("a second request for the same email within 30s sends nothing", async () => {
+    send.mockClear();
+    send.mockResolvedValue(true);
+    await answerTime("twice@x.com");
+    await answerTime("Twice@x.com ");
+    for (const j of jobs) await j();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
