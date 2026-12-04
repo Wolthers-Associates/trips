@@ -1,6 +1,6 @@
 # Calendar: start, finish and stops, with a right-click menu
 
-Date: 2026-12-04. Status: draft for Daniel's approval.
+Date: 2026-12-04. Status: **approved by Daniel 2026-12-04** ("ok, approved"), with the group rule in 7.6.
 Builds on: [2026-12-04-calendar-and-trip-page-redo-design.md](2026-12-04-calendar-and-trip-page-redo-design.md) (Slices A and B are live).
 
 ## 1. Intent
@@ -34,6 +34,7 @@ The case that started it is RIC-DEC26 (13–18 Dec 2026):
 - Grouping Cooxupé and EISA branches into one company with several locations. That is the "locations panel", a separate piece after this one.
 - Resizing blocks by dragging their edge. Times change in the Edit dialog.
 - A separate start and finish per car or group. New blocks go to the trip's first group, as hotels do today.
+- Groups splitting, merging and rejoining, with a view per group. That gets its own design, being worked out with Daniel now. Every trip today has one group, "Main", and this design must not get in its way (see the rule at the end of 7.6).
 - Undo.
 - The New trip page redo (Slice C). It comes after this.
 
@@ -164,6 +165,8 @@ For one group, all placed blocks (visits, meals, starts, stops, finishes) are pu
    - Otherwise this is the last day with blocks, and the drive goes to the trip's end (`end_place`, else `start_place`). This is today's rule, but only when the trip has **no** finish block.
    - Once the trip has a finish block, there's no automatic drive "home" from anywhere.
 4. **Rebuilding:** adding, moving or deleting a **start** or a **finish** rebuilds **every** day of the group, because the origin of later days can change. Trips are 3–10 days and legs are cached, so this is cheap. Other changes rebuild the day and the day after, as today.
+
+5. **Group membership in one place (Daniel's approval condition).** Route code finds a group's blocks only through one function, for example `blocksOfGroup(items, groupId)` in `src/lib/planner/`. That covers replanDay, layoutDrives, the warnings, Plan route and the mirroring. Nothing else filters on `item.groupId` for route purposes. Later, a block may belong to several groups (groups merging at a shared visit and splitting again), and then only that function changes. Today it returns `items.filter(i => i.groupId === groupId)`.
 
 ### 7.7 A hotel for any night
 
