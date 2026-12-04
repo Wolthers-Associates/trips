@@ -4,7 +4,14 @@ This picks up where [`2026-12-03-dashboard-and-themes-handoff.md`](2026-12-03-da
 
 > **Update, 2026-12-03, later the same day: the plan is EXECUTED.** All seven tasks are built and reviewed, plus a final whole-branch review and one fix wave. Nothing is pushed. The section "Execution result" just below supersedes the old resume point. The rest of this doc is the original pre-execution handoff, kept for its locked decisions and anchors.
 
-**Resume point: WAIT for Daniel. (1) He runs the pre-ship checks P1–P5 below and pastes the results. (2) Then he decides when to push: sys branch `fix/reject-logins-without-portal-access` → sys `main`, then `feat/trip-planner` → trips `main`, after the RIC-DEC26 calendar fixes and never 13–18 Dec. Remind him the RIC-DEC26 calendar fixes must land before 13 Dec.**
+**Resume point: SHIPPED. Nothing to resume here; the next work is [`2026-12-03-calendar-redo-handoff.md`](2026-12-03-calendar-redo-handoff.md).** Daniel had both repos pushed to `main` on 2026-12-03. He confirmed on 2026-12-04 that trips `/login` works and `ric-dec26` opens. Pre-ship results:
+- **P1:** 0 rows. sys turns no existing user away.
+- **P2:** 0 rows. No traveller has an unconfirmed login.
+- **P3:** "Confirm email" is ON and the email OTP length is 6. The OTP expiry stays at 1 hour by choice: Supabase caps it at 24h, and the setting is shared with sys and WAQC reset and invite links.
+- **P5:** `confirmed: true, count: 2`.
+- **P4:** the client smoke test on live is still for Daniel to run.
+
+The text below was written before the push and is kept for its rulings, follow-ups and anchors.
 
 ## Execution result (2026-12-03)
 

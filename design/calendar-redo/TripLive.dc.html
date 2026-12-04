@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trip page during the trip</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #f4f5f4; color: #1b1d1c; font-family: Inter, system-ui, sans-serif">
+
+<header style="position: absolute; top: 0; left: 0; right: 0; z-index: 4; height: 44px; background: #2D5A47; color: #f8f5eb; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; font-size: 14px">
+<span style="white-space: nowrap; color: rgba(248,245,235,0.8)">13 – 18 Dec</span>
+<span style="color: rgba(248,245,235,0.5)">|</span>
+<span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Brazil coffee trip, Dec 2026</span>
+</header>
+
+<div style="position: absolute; top: 44px; left: 0; right: 0; z-index: 3; height: 44px; box-sizing: border-box; background: #b45309; color: #ffffff; padding: 0 0 0 12px; display: flex; align-items: center; gap: 8px; white-space: nowrap; box-shadow: 0 4px 10px -4px rgba(0,0,0,0.35)">
+<span style="height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.2); display: grid; place-items: center; font-size: 12px; font-weight: 600">Today</span>
+<h3 style="margin: 0; font-size: 14px; font-weight: 600">Mon, 14 Dec</h3>
+<span style="font-size: 12px; color: rgba(255,255,255,0.88)">· 1 visit · 5h 30 drive</span>
+<button type="button" aria-label="Add this day to your calendar" style="margin-left: auto; width: 44px; height: 44px; flex: none; border: 0; background: transparent; color: #ffffff; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"></path></svg></button>
+</div>
+
+<div style="position: absolute; top: 60px; left: 0; right: 0; display: flex; flex-direction: column; gap: 16px">
+<section style="background: #ffffff; box-shadow: 0 0 0 2px rgba(180,83,9,0.45)">
+<sc-for list="{{today}}" as="r" hint-placeholder-count="4">
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: {{r.bg}}; border-top: 1px solid #eceeed">
+<div style="width: 48px; flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 14px; color: {{r.timeInk}}">{{r.time}}</div>
+<div style="min-width: 0; flex: 1">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<h4 style="margin: 0; font-size: 14px; font-weight: {{r.weight}}; color: {{r.titleInk}}">{{r.title}}</h4>
+<span style="white-space: nowrap; font-size: 12px; color: {{r.statusInk}}">{{r.status}}</span>
+</div>
+<p style="margin: 2px 0 0; font-size: 12px; color: #6b716d">{{r.sub}}</p>
+</div>
+</div>
+</sc-for>
+</section>
+
+<sc-for list="{{days}}" as="d" hint-placeholder-count="2">
+<section style="background: #ffffff; box-shadow: 0 0 0 1px #e4e6e4">
+<div style="height: 44px; box-sizing: border-box; background: #2D5A47; color: #ffffff; padding: 0 0 0 12px; display: flex; align-items: center; gap: 8px; white-space: nowrap">
+<span style="height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.2); display: grid; place-items: center; font-size: 12px; font-weight: 600">{{d.n}}</span>
+<h3 style="margin: 0; font-size: 14px; font-weight: 600">{{d.date}}</h3>
+<span style="font-size: 12px; color: rgba(255,255,255,0.88)">· {{d.count}}</span>
+<button type="button" aria-label="Add this day to your calendar" style="margin-left: auto; width: 44px; height: 44px; flex: none; border: 0; background: transparent; color: #ffffff; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"></path></svg></button>
+</div>
+<sc-for list="{{d.rows}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: {{r.bg}}; border-top: 1px solid #eceeed">
+<div style="width: 48px; flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 14px; color: {{r.timeInk}}">{{r.time}}</div>
+<div style="min-width: 0; flex: 1">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<h4 style="margin: 0; font-size: 14px; font-weight: {{r.weight}}; color: {{r.titleInk}}">{{r.title}}</h4>
+<span style="white-space: nowrap; font-size: 12px; color: {{r.statusInk}}">{{r.status}}</span>
+</div>
+<p style="margin: 2px 0 0; font-size: 12px; color: #6b716d">{{r.sub}}</p>
+</div>
+</div>
+</sc-for>
+</section>
+</sc-for>
+</div>
+
+<button type="button" aria-label="Add a receipt" style="position: absolute; right: 16px; bottom: 24px; z-index: 5; width: 56px; height: 56px; border: 0; border-radius: 50%; background: #2D5A47; color: #ffffff; display: grid; place-items: center; box-shadow: 0 10px 24px -6px rgba(0,0,0,0.35)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg>
+</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const row = (kind, time, title, sub, status) => ({
+      time, title, sub: sub || '', status: status || '',
+      bg: kind === 'night' ? '#f4f5f4' : 'transparent',
+      timeInk: kind === 'drive' ? '#6b716d' : '#2D5A47',
+      titleInk: kind === 'drive' || kind === 'night' ? '#4a4f4c' : '#1b1d1c',
+      statusInk: status === 'Confirmed' ? '#2f7a55' : '#6b716d',
+      weight: kind === 'visit' ? '600' : kind === 'meal' ? '500' : '400'
+    });
+    return {
+      today: [
+        row('drive', '08:00', 'Drive to Carmo do Paranaíba', '1h · 85 km (MG-230)'),
+        row('visit', '09:00', 'CARPEC', 'Carmo do Paranaíba (2h) · Hosted by Daniel Paulo', 'Confirmed'),
+        row('meal', '12:00', 'Lunch', 'Restaurante near Carmo do Paranaíba'),
+        row('drive', '14:00', 'Drive to Guaxupé', '4h 30 · 380 km (MG-050, BR-146)'),
+        row('night', '', 'Overnight · Hotel in Guaxupé')
+      ],
+      days: [
+        { n: 'Day 3', date: 'Tue, 15 Dec', count: '1 visit', rows: [
+          row('visit', '09:30', 'COOXUPÉ', 'Guaxupé (2h 30) · Hosted by [host]', 'Confirmed'),
+          row('meal', '12:00', 'Lunch'),
+          row('night', '', 'Overnight · Hotel in Guaxupé')] },
+        { n: 'Day 4', date: 'Wed, 16 Dec', count: '1 visit · 2h drive', rows: [
+          row('drive', '08:00', 'Drive to Varginha', '2h · 150 km (MG-050)'),
+          row('visit', '10:00', 'MINASUL', 'Varginha (2h) · Hosted by [host]', 'Confirmed')] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

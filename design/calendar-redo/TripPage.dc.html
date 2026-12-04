@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trip page on a phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 1340px; overflow: hidden; background: {{p.page}}; color: {{p.ink}}; font-family: Inter, system-ui, sans-serif">
+
+<header>
+<div style="background: {{p.head}}; border-bottom: 1px solid {{p.headLine}}; padding: 10px 8px 10px 16px; display: flex; align-items: center">
+<a href="#"><img src="/_blob/98e72290a2a0247421c60ad1d011c2ef" alt="Wolthers &amp; Associates" style="height: 30px; width: auto; display: block"></a>
+<sc-if value="{{signedIn}}" hint-placeholder-val="{{ false }}">
+<button type="button" aria-haspopup="dialog" style="margin-left: auto; height: 44px; display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0 8px; color: #f8f5eb; font: inherit; font-size: 13px; font-weight: 500">
+<span style="width: 30px; height: 30px; border-radius: 50%; background: #f8f5eb; color: #2D5A47; display: grid; place-items: center; font-size: 11px; font-weight: 600">DW</span>Daniel
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+</button>
+</sc-if>
+<sc-if value="{{showSwitch}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Theme" style="margin-left: auto; display: flex; border-radius: 999px; background: rgba(0,0,0,0.18); padding: 2px">
+<button type="button" aria-label="Light" aria-pressed="false" style="width: 44px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: #f8f5eb; display: grid; place-items: center">
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+</button>
+<button type="button" aria-label="Dark" aria-pressed="false" style="width: 44px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: #f8f5eb; display: grid; place-items: center">
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"></path></svg>
+</button>
+<button type="button" aria-label="Auto, follows this phone" aria-pressed="true" style="width: 44px; height: 40px; border: 0; border-radius: 999px; background: rgba(248,245,235,0.2); color: #f8f5eb; display: grid; place-items: center">
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></svg>
+</button>
+</div>
+</sc-if>
+</div>
+<div style="background: {{p.sub}}; border-bottom: 1px solid {{p.subLine}}; padding: 9px 16px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 14px">
+<span style="white-space: nowrap; color: {{p.subDim}}">13 Dec - 18 Dec</span>
+<span style="color: {{p.subDim}}">|</span>
+<span style="font-weight: 600; color: {{p.subInk}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Brazil coffee trip, Dec 2026</span>
+</div>
+</header>
+
+<sc-if value="{{signedIn}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 14px 16px 0">
+<a href="#" style="font-size: 13px; font-weight: 500; color: {{p.link}}; text-decoration: none">← All trips</a>
+</div>
+</sc-if>
+
+<div style="margin: 14px 16px 20px; border: 1px solid {{p.line}}; border-radius: 8px; background: {{p.card}}; padding: 16px; box-shadow: {{p.shadow}}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid {{p.divider}}">
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="font-size: 14px; font-weight: 500; color: {{p.ink2}}">Trip Key:</span>
+<span style="border-radius: 4px; background: {{p.chip}}; color: {{p.chipInk}}; padding: 3px 8px; font-family: ui-monospace, Menlo, monospace; font-size: 14px">RIC-DEC26</span>
+</div>
+<a href="#" style="font-size: 14px; color: {{p.link}}; text-decoration: none">Calendar view</a>
+</div>
+<p style="margin: 0 0 14px; font-size: 15px; font-weight: 500; line-height: 1.5; color: {{p.ink}}">Six days across the Cerrado Mineiro and the south of Minas, ending with a cupping in Santos.</p>
+<p style="margin: 0 0 4px; font-size: 14px"><span style="color: {{p.dim}}; margin-right: 8px">Wolthers Staff:</span><span style="color: {{p.ink2}}">Daniel</span></p>
+<p style="margin: 0; font-size: 14px"><span style="color: {{p.dim}}; margin-right: 8px">Guests:</span><span style="color: {{p.ink2}}">[guest names]</span></p>
+</div>
+
+<div style="margin: 0 0 20px; height: 170px; background: {{p.map}}; display: grid; place-items: center; font-size: 13px; color: {{p.dim}}">Route map, as today</div>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="2">
+<section style="background: {{p.card}}; box-shadow: {{p.dayRing}}; overflow: hidden">
+<div style="height: 44px; box-sizing: border-box; background: {{p.dayHead}}; color: #ffffff; padding: 0 0 0 12px; display: flex; align-items: center; gap: 8px; white-space: nowrap">
+<span style="height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.2); display: grid; place-items: center; font-size: 12px; font-weight: 600">{{d.n}}</span>
+<h3 style="margin: 0; font-size: 14px; font-weight: 600">{{d.date}}</h3>
+<span style="font-size: 12px; color: rgba(255,255,255,0.88)">· {{d.count}}</span>
+<button type="button" aria-label="Add this day to your calendar" style="margin-left: auto; width: 44px; height: 44px; flex: none; border: 0; background: transparent; color: #ffffff; display: grid; place-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"></path></svg></button>
+</div>
+<sc-for list="{{d.rows}}" as="r" hint-placeholder-count="5">
+<div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: {{r.bg}}; border-top: 1px solid {{p.divider}}">
+<div style="width: 48px; flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 14px; color: {{r.timeInk}}">{{r.time}}</div>
+<div style="min-width: 0; flex: 1">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<h4 style="margin: 0; font-size: 14px; font-weight: {{r.weight}}; color: {{r.titleInk}}">{{r.title}}</h4>
+<span style="white-space: nowrap; font-size: 12px; color: {{r.statusInk}}">{{r.status}}</span>
+</div>
+<p style="margin: 2px 0 0; font-size: 12px; color: {{p.dim}}">{{r.sub}}</p>
+</div>
+</div>
+</sc-for>
+</section>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"signedIn":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1340}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const signedIn = this.props.signedIn === true || this.props.signedIn === 'true';
+    const p = light ? {
+      page: '#f4f5f4', head: '#2D5A47', headLine: '#234a3a', sub: '#e3ede8', subLine: '#cfdcd5', subDim: '#3f5f51', subInk: '#1b3a2e',
+      card: '#ffffff', line: '#e4e6e4', divider: '#eceeed', ink: '#1b1d1c', ink2: '#4a4f4c', dim: '#6b716d', chip: '#eceeed', chipInk: '#1b1d1c',
+      link: '#2D5A47', map: '#e4ebe7', shadow: '0 1px 2px rgba(0,0,0,0.04), 0 8px 24px -16px rgba(0,0,0,0.18)',
+      dayHead: '#2D5A47', dayRing: '0 0 0 1px #e4e6e4', time: '#2D5A47', ok: '#2f7a55', wait: '#6b716d', night: '#f4f5f4', driveInk: '#4a4f4c', titleInk: '#1b1d1c'
+    } : {
+      page: '#212121', head: '#064e3b', headLine: 'rgba(6,95,70,0.6)', sub: '#1E293B', subLine: '#2a3530', subDim: 'rgba(252,211,77,0.8)', subInk: '#fbbf24',
+      card: '#1a1a1a', line: '#2a2a2a', divider: '#2a2a2a', ink: '#e5e7eb', ink2: '#d1d5db', dim: '#9ca3af', chip: '#2a2a2a', chipInk: '#e5e7eb',
+      link: '#34d399', map: '#2a2d2b', shadow: 'none',
+      dayHead: '#059669', dayRing: '0 0 0 2px rgba(16,185,129,0.3)', time: '#34d399', ok: '#34d399', wait: '#9ca3af', night: '#111111', driveInk: '#d1d5db', titleInk: '#ffffff'
+    };
+    const row = (kind, time, title, sub, status) => ({
+      time, title, sub: sub || '', status: status || '',
+      statusInk: status === 'Confirmed' ? p.ok : p.wait,
+      timeInk: kind === 'drive' ? p.dim : p.time,
+      titleInk: kind === 'drive' || kind === 'night' ? p.driveInk : p.titleInk,
+      weight: kind === 'visit' ? '600' : kind === 'meal' ? '500' : '400',
+      bg: kind === 'night' ? p.night : 'transparent'
+    });
+    return {
+      p,
+      signedIn,
+      showSwitch: !signedIn,
+      days: [
+        { n: 'Day 1', date: 'Sun, 13 Dec', count: '2 visits · 1h 30 drive', rows: [
+          row('drive', '09:00', 'Drive to Patrocínio', '1h 30 · 150 km (BR-365)'),
+          row('visit', '11:00', 'EXPOCACCER', 'Patrocínio (2h) · Hosted by João Silva', 'Confirmed'),
+          row('meal', '13:00', 'Lunch'),
+          row('visit', '15:00', 'DATERRA', 'Patrocínio (2h) · Hosted by Marina Costa', 'Awaiting supplier'),
+          row('night', '', 'Overnight · Hotel in Patrocínio')] },
+        { n: 'Day 2', date: 'Mon, 14 Dec', count: '1 visit · 1h drive', rows: [
+          row('drive', '08:00', 'Drive to Carmo do Paranaíba', '1h · 85 km (MG-230)'),
+          row('visit', '09:00', 'CARPEC', 'Carmo do Paranaíba (2h) · Hosted by Daniel Paulo', 'Awaiting supplier'),
+          row('meal', '12:00', 'Lunch'),
+          row('night', '', 'Overnight · Hotel in Carmo do Paranaíba')] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
