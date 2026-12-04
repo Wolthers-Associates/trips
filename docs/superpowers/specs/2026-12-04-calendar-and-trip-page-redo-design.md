@@ -1,6 +1,6 @@
 # Calendar and trip page redo (piece 1 of 2)
 
-**Date:** 2026-12-04 · **Status:** look approved by Daniel on 2026-12-04 ("perfect, design approved, as long as the header doesnt have many lines … And also - change activities to visits"). This document still needs his approval.
+**Date:** 2026-12-04 · **Status:** look approved by Daniel on 2026-12-04 ("perfect, design approved, as long as the header doesnt have many lines … And also - change activities to visits"). His answers to the builder check (2026-12-04, later) are written in below; this document still needs his approval.
 **Approved mockup:** https://claude.ai/artifact/H3RzvwB5hkfvgzC96Hetz7 (a canvas, private to Daniel). Its source files are copied to [`design/calendar-redo/`](../../../design/calendar-redo/) (`Main.dc.html` is the calendar; `TripPage.dc.html` and `TripLive.dc.html` are the trip page; the others import those with a different theme or size). Its names, places and numbers are samples, not real data.
 **Related:** handoff [`../handoffs/2026-12-03-calendar-redo-handoff.md`](../handoffs/2026-12-03-calendar-redo-handoff.md), theme spec [`2026-12-03-dashboard-and-themes-design.md`](2026-12-03-dashboard-and-themes-design.md), sign-in spec [`2026-12-03-sign-in-and-client-trips-design.md`](2026-12-03-sign-in-and-client-trips-design.md).
 **Piece 2**, receipts into sys Finance, and **piece 3**, a note taker for visits (photos, voice memos, meeting recordings, then a trip report), are being designed separately and get their own specs. Piece 3 will make visit rows on the trip page open a visit screen for staff, so keep the visit row a single element that can later become a button.
@@ -20,6 +20,7 @@ Daniel plans and runs his RIC-DEC26 trip (Sun 13 – Fri 18 Dec 2026) on this ca
 7. On the trip page during a trip: "when scrolling, show the day we are at below the trip … fixed, so it shows the day we are looking and the rest below."
 8. "perfect, design approved, as long as the header doesnt have many lines as it has here because of the text. And also - change activities to visits."
 9. "add estimate hours drive too" (in the day header, next to the visit count), and "button of receipt can be just a circular receipt icon".
+10. Builder-check answers: he holds the iPad **sideways**; if time runs short, the **trip page is a must** (anything else waits first); the search shows **any sys company**; hosts' names are shown to **everyone**; suppliers **outside the trip's country leave the suggestions**.
 
 ## Goals
 
@@ -73,14 +74,14 @@ Daniel described outcomes and left the how to Claude. For each part there was on
 
 Mockup: the **Calendar · laptop** and **Calendar · iPad** artboards.
 
-- **Whole-window layout from 768px wide.** The page is exactly the window's height (`h-dvh`, flex column, nothing scrolls the page):
+- **Whole-window layout from 1024px wide** (Tailwind `lg`, where the side panel already moves beside the calendar today). Daniel holds his iPad sideways (about 1180px), so laptops and his iPad both get it. The page is exactly the window's height (`h-dvh`, flex column, nothing scrolls the page):
   1. **App bar** (`AppBar`, `current="trips"`), for anyone signed in. Its user panel holds the theme switch, as on the main page. A link visitor (not signed in) gets the trip page's green header instead: logo and Light / Dark / Auto switch.
   2. **Header line:** "← Trips" (to `/`), title, trip key, **Stage** select, dates · km · driving, then on the right "Rename key", "Itinerary view" and (staff) "Email overview". The Stage control moves here from its own row (`StageControl.tsx`), to give the hours more room. "Rename key" opens the same inline key form as today.
   3. **Body:** the calendar on the left, the side panel (hotels, suppliers) on the right at 268px. The side panel scrolls by itself.
   4. **Calendar:** the day names on top, the hours in the middle, the **hotel row** at the bottom, with a small bed icon in the hour column. Day names and hotel row never scroll away.
   5. **Legend:** a 24px bar at the very bottom of the window, small type (Visit, confirmed · Visit, awaiting supplier · Drive · Meal). Swatches get a thin border so the pale ones show; on the live site today they're almost invisible.
 - **Hours fill the space.** A `ResizeObserver` on the hours area sets `pxPerHour = max(28, height / 15)` (06:00–21:00, `GRID` in `src/lib/planner/layout.ts`). Below 28px per hour the hours area scrolls inside, while day names and hotel row stay put. `blockBox`, `minutesAt`, the hour lines and `DndCalendar`'s drag maths all take the measured value. Today they use the constant `GRID.pxPerHour`. Blocks keep their 18px minimum height.
-- **Under 768px wide (phones):** today's behaviour. The page scrolls, 48px per hour, and the side panel stacks below the calendar.
+- **Under 1024px wide (phones, an iPad held upright):** today's behaviour. The page scrolls, 48px per hour, and the side panel stacks below the calendar.
 - **Visit popover** (`VisitPopover.tsx`, fixed bottom-right) moves up so it never covers the legend.
 - **Read-only calendar** (clients and link visitors, `WeekGrid` without editing) gets the same layout, without the side panel and staff controls.
 
@@ -92,6 +93,9 @@ Rule: a company's display name is `fantasy_name` (trimmed, if not empty), otherw
 - Because the calendar blocks, trip page, popover, side panel's "in the plan" rows and the overview email (`src/lib/email/overview.ts`) all read the trip view, they all follow.
 - **Clients and travellers' companies** in `loadTripView` (`trip_clients` → `companies(name)`, `trip_people` → `companies(name)`): display name.
 - **Suggestions:** `trip_supplier_suggestions` returns `fantasy_name` too (database change, section 8); `suggestSuppliers` uses the display name.
+- **Suggestions stay in the trip's country.** Daniel: leave out suppliers outside the trip's country (trading houses abroad such as Mitsui & Co. Tokyo or Sucafina S.A. showed up for RIC-DEC26). The search still finds them.
+  - **The trip's country** is the country most of the trip's visits' companies have in sys; with no visit that has a country, Brazil. *Claude's call: trips has no country of its own (a `Place` is a label and coordinates).*
+  - Countries are compared without case, accents or surrounding spaces, with "Brasil" and "BR" counted as "Brazil". A supplier with **no country** in sys stays in the list, since nothing says it's abroad.
 - **Search results:** show the display name, with the legal name small under it when the two differ, so a search for part of the legal name still makes sense.
 - Planner messages ("X: needs location", "X: didn't fit"): display name.
 
@@ -100,7 +104,7 @@ Rule: a company's display name is `fantasy_name` (trimmed, if not empty), otherw
 Mockup: the side panel of **Calendar · laptop**.
 
 - Placeholder "+ Add a supplier". It still searches after 2 characters with a 250 ms pause.
-- It searches **every company registered in sys** (role `any`, Wolthers itself excluded as today), not only sellers and exporters. *Claude's call from Daniel's "only ones registered in our system"; Daniel may narrow it back.* Results are ordered by display name (database change, section 8).
+- It searches **every company registered in sys** (role `any`, Wolthers itself excluded as today), not only sellers and exporters. Daniel confirmed this on 2026-12-04. Results are ordered by display name (database change, section 8).
 - A match that is **already in the list** is no longer hidden. It shows "in the list ↑". Clicking it scrolls the side panel to that row and highlights it for a moment, without adding it twice. This was the "carpec found nothing" bug: `SupplierPanel.tsx` ~L108 dropped such matches without a word.
 - The last line of the results, and the only line when nothing matches, is **"+ New company in sys ↗"**. It opens sys Companies (`https://sys.wolthers.com/companies`) in a new tab. After the company is registered there, searching again finds it.
 
@@ -110,8 +114,8 @@ Mockup: the side panel of **Calendar · laptop**.
 - **Choosing:** the visit popover (`VisitPopover.tsx`) gets a "Hosted by" select: "No host yet", then the active contacts of that visit's company (from `contacts`, `is_active`, ordered by name, with the role in brackets when set). It's saved with the existing Save button, through a server action next to `setVisitStatusAction`.
 - **Showing:**
   - **Hover card** (section 5): name and role.
-  - **Trip page:** each visit's subline ends "· Hosted by João Silva", for everyone. This is the name only, never the email or phone. *Claude's call: a host's name isn't sales data, and guests want to know who receives them.*
-  - **Overview email:** the same "Hosted by João Silva" after the visit's town. *Claude's call, for the same reason.*
+  - **Trip page:** each visit's subline ends "· Hosted by João Silva", for everyone. This is the name only, never the email or phone. Daniel confirmed on 2026-12-04 that everyone sees it.
+  - **Overview email:** the same "Hosted by João Silva" after the visit's town.
 - `loadTripView` reads the host's name for every viewer, and the host's role only for staff.
 
 ### 5. Supplier hover card (staff only)
@@ -129,7 +133,7 @@ Mockup: the card beside the side panel in **Calendar · laptop**.
      - "3 years, this client": bags;
      - "Last visit": month and year of the last confirmed visit, as the suggestions already work it out.
   4. Footer "Staff only · from sys contracts".
-- **Data:** a new function `trip_supplier_stats(p_company_id uuid, p_client_ids uuid[])` (section 8) behind a staff-only route, e.g. `GET /api/suppliers/[id]/stats?trip=KEY`. It answers 403 to anyone else and works out the client ids from the trip on the server. The browser keeps each company's answer for as long as the page is open. "This year" is the current calendar year in São Paulo. Count contracts the way `trip_supplier_suggestions` does today (same tables, same filters), so the numbers agree with the side panel.
+- **Data:** a new function `trip_supplier_stats(p_company_id uuid, p_client_ids uuid[])` (section 8) behind a staff-only route, e.g. `GET /api/suppliers/[id]/stats?trip=KEY`. It answers 403 to anyone else and works out the client ids from the trip on the server. The browser keeps each company's answer for as long as the page is open. "This year" is the current calendar year in São Paulo. Count contracts the way `trip_supplier_suggestions` does (the company as seller, the same tables and filters, cancelled contracts left out in both), so the numbers agree with the side panel.
 
 ### 6. Hotels.com link
 
@@ -150,9 +154,10 @@ Mockup: the card beside the side panel in **Calendar · laptop**.
 `supabase/migrations/20261204_calendar_redo.sql`, given to Daniel in chat before the code that needs it ships:
 
 1. `alter table public.trip_plan_items add column if not exists host_contact_id uuid references public.contacts(id) on delete set null;`
-2. `trip_supplier_suggestions`: also return `fantasy_name`. The return type changes, so `drop function` then `create function`. Same body and limits otherwise. Re-apply the `revoke execute … from public, anon, authenticated`.
+2. `trip_supplier_suggestions`: also return `fantasy_name`, and take a new `p_country text default null`. When it's given, keep only suppliers whose country matches it (compared as in section 2) or who have no country. The return type and arguments change, so `drop function` the old `(uuid[], date)` one, then `create function`. Same body and limits otherwise. Re-apply the `revoke execute … from public, anon, authenticated`.
 3. `trip_search_companies`: order by `coalesce(nullif(trim(c.fantasy_name), ''), c.name)` instead of `c.name`. Otherwise unchanged; the client now calls it with role `any`.
 4. New `trip_supplier_stats(p_company_id uuid, p_client_ids uuid[])`, `security definer`, `stable`, returning one row: `bags_year_all, contracts_year_all, bags_year_clients, contracts_year_clients, bags_3y_clients, last_visit`. Revoke execute from `public, anon, authenticated`, like the others.
+5. `trip_supplier_suggestions` and `trip_supplier_stats` both leave out cancelled contracts (`status <> 'cancelled'`). A small helper, `trip_country_key(text)`, does the country comparison.
 
 Code that reads `host_contact_id` or `fantasy_name` from these functions must not ship before Daniel confirms the migration ran.
 
@@ -188,12 +193,12 @@ Mockups: **Trip page · link visitor** (dark), **Trip page · signed in** (light
 1. Hand Daniel the migration (section 8). He applies it and says so.
 2. Calendar: layout and fit (1), names (2), search (3), Hosted by in the popover (4), hover card (5), Hotels.com (6), calendar colours (7).
 3. Trip page: colours (7), header and the trip in progress (9), Hosted by (4).
-4. New trip and the trip error page (7).
+4. New trip, then the trip error page (7).
 5. **Ship in slices, each pushed to `main` on its own once it passes the checks.** There's no staging site, so whatever Daniel checks is already live.
-   - **Slice A:** the migration, then the calendar (steps 2 and 4's New trip). Staff-only screens; low risk.
-   - **Slice B:** the trip page (step 3). Guests see it, so screenshot it in Light and Dark on a phone and a laptop before pushing. If it isn't live and checked by Daniel by **Thu 10 Dec**, it waits until Sat 19 Dec as a whole. A half-converted trip page must not go out.
-   - **Slice C:** the trip error page. It can slip past the trip without harm.
-   - *Claude's call, from the builder check. What to drop if time runs short is Daniel's (see the open questions in the handoff).*
+   - **Slice A:** the migration, then the calendar (step 2). Staff-only screens; low risk.
+   - **Slice B:** the trip page (step 3). **It must be live and checked by Daniel by Thu 10 Dec** (Daniel, 2026-12-04: "trip page is a must"). Guests see it, so screenshot it in Light and Dark on a phone and a laptop before pushing. A half-converted trip page must not go out.
+   - **Slice C:** New trip and the trip error page (step 4).
+   - **If time runs short, what waits until Sat 19 Dec, in this order:** the trip error page, then New trip. Anything beyond that goes back to Daniel before it's dropped.
 
 ## Left to the builder
 
@@ -205,8 +210,8 @@ Mockups: **Trip page · link visitor** (dark), **Trip page · signed in** (light
 
 ## Claude's calls, for Daniel to check
 
-1. The search shows any registered sys company, not only sellers and exporters.
-2. "Hosted by" (name only) is shown to guests on the trip page and in the overview email.
+1. ~~The search shows any registered sys company, not only sellers and exporters.~~ Confirmed by Daniel.
+2. ~~"Hosted by" (name only) is shown to guests on the trip page and in the overview email.~~ Confirmed by Daniel.
 3. Link visitors' theme switch starts on Auto (follow the phone).
 4. Past visits are only greyed: no "Visited" label.
 5. On the calendar, Stage moved into the header line, and "Rename key" moved to the right of it.
@@ -214,12 +219,13 @@ Mockups: **Trip page · link visitor** (dark), **Trip page · signed in** (light
 7. "Add Day to Calendar" on the trip page becomes an icon button, so a day header fits on one line on a phone.
 8. "Estimate hours drive" is read as each day's driving time in the trip page's day header.
 9. On an iPad, the hover card opens from an ⓘ button on supplier rows, and its content sits in the visit popover for visit blocks.
-10. Shipping in three slices, with the trip page going out whole by Thu 10 Dec or waiting until 19 Dec.
+10. Shipping in three slices: calendar, trip page, then New trip and the error page.
+11. The trip's country, for the suggestions, is the country most of its visits' companies have in sys, else Brazil. Suppliers with no country stay in.
+12. Cancelled contracts (`contracts.status = 'cancelled'`) no longer count, in the suggestions or the hover card. Today's suggestions counted them.
 
-## Questions for Daniel from the builder check (open)
+## Questions for Daniel from the builder check (answered 2026-12-04)
 
-1. **The iPad:** which model, and does he hold it upright or sideways? Sideways (about 1180px) fits the mockup. Upright (about 800px) leaves the calendar about 500px next to the 268px side panel, so a 6-day trip would scroll sideways, and an iPad mini upright (744px) would fall into the phone layout, where the hotel row scrolls away again. The answer sets the breakpoints and whether the side panel folds away below about 1024px.
-2. **If time runs short before Thu 10 Dec, what may wait until after the trip?** Proposed order to drop: the trip error page, then New trip's dark mode, then the trip page changes as a whole (guests then see today's page during RIC-DEC26).
-3. **Approval of this document**, in particular calls 1 and 2:
-   - call 1, the search showing any sys company, which overrides the earlier rule that hosts are sellers or exporters;
-   - call 2, showing hosts' names to guests and in the overview email, which decides whether the trip page sends host names to people who aren't signed in.
+1. **The iPad:** he holds it sideways. The whole-window layout starts at 1024px; the side panel doesn't fold away.
+2. **If time runs short:** the trip page is a must. The trip error page waits first, then New trip.
+3. **Calls 1 and 2:** both confirmed. Search shows any sys company; hosts' names are shown to everyone, name only.
+4. **Not from the builder check, asked the same day:** suppliers outside the trip's country leave the suggestions (section 2).
