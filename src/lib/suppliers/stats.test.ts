@@ -18,7 +18,8 @@ describe("loadSupplierStats", () => {
     expect(await loadSupplierStats("c1", ["k1", "k2"])).toEqual({
       name: "Fazenda Sol",
       legalName: "Fazenda Legal Ltda",
-      town: "Franca, SP",
+      town: "Franca",
+      state: "SP",
       bagsYearAll: 12400,
       contractsYearAll: 9,
       bagsYearClients: 3200,
@@ -34,10 +35,10 @@ describe("loadSupplierStats", () => {
     expect(await loadSupplierStats("nope", [])).toBeNull();
   });
 
-  it("falls back to zeros, no visit and a single-part town", async () => {
+  it("falls back to zeros, no visit and a state only", async () => {
     h.admin = fakeAdmin({ companies: [{ id: "c1", name: "Co", fantasy_name: null, city: null, state: "MG" }] }, { trip_supplier_stats: [] }).client;
     const s = await loadSupplierStats("c1", []);
-    expect(s).toMatchObject({ name: "Co", town: "MG", bagsYearAll: 0, contractsYearClients: 0, bags3yClients: 0, lastVisit: null });
+    expect(s).toMatchObject({ name: "Co", town: null, state: "MG", bagsYearAll: 0, contractsYearClients: 0, bags3yClients: 0, lastVisit: null });
   });
 
   it("throws when the rpc fails", async () => {

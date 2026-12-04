@@ -12,7 +12,7 @@ import SupplierHover from "./SupplierHover";
 
 type Host = { name: string; role: string | null };
 
-type Row = { companyId: string; name: string; detail: string; title?: string };
+type Row = { companyId: string; name: string; detail: string };
 
 function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
   // DndCalendar draws the copy that follows the pointer (DragOverlay); the row stays put, dimmed.
@@ -20,7 +20,6 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
   return (
     <div
       id={`supplier-row-${row.companyId}`}
-      title={row.title}
       ref={setNodeRef}
       className={`mt-1.5 flex items-start gap-2 rounded-md border border-cal-line ${highlighted ? "bg-brand-tint" : "bg-cal-card"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""}`}
     >
@@ -90,7 +89,6 @@ export default function SupplierPanel({
     ...suggestions.map((s) => ({
       companyId: s.companyId,
       name: s.name,
-      title: [s.name, s.legalName !== s.name ? s.legalName : null, companyPlace(s.town, s.state)].filter(Boolean).join("\n"),
       detail: [companyPlace(s.town, s.state), `${s.bags.toLocaleString("en-US")} bags`, s.lastVisit ? `last visited ${s.lastVisit.slice(0, 4)}` : "never visited"]
         .filter(Boolean)
         .join(" · "),

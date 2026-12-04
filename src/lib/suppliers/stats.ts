@@ -5,8 +5,8 @@ export interface SupplierStats {
   /** Display name: fantasy name, else legal name. */
   name: string;
   legalName: string;
-  /** "City, ST" */
   town: string | null;
+  state: string | null;
   bagsYearAll: number;
   contractsYearAll: number;
   bagsYearClients: number;
@@ -35,7 +35,8 @@ export async function loadSupplierStats(companyId: string, clientIds: string[]):
   return {
     name: companyDisplayName(company.name, company.fantasy_name),
     legalName: company.name,
-    town: company.city && company.state ? `${company.city}, ${company.state}` : (company.city ?? company.state ?? null),
+    town: company.city ?? null,
+    state: company.state ?? null,
     bagsYearAll: Number(r.bags_year_all ?? 0),
     contractsYearAll: Number(r.contracts_year_all ?? 0),
     bagsYearClients: Number(r.bags_year_clients ?? 0),

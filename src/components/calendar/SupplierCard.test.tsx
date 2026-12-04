@@ -8,7 +8,8 @@ import SupplierHover from "./SupplierHover";
 const stats = {
   name: "EXPOCACCER",
   legalName: "Cooperativa dos Cafeicultores Ltda",
-  town: "Patrocínio, MG",
+  town: "Patrocínio",
+  state: "MG",
   bagsYearAll: 12400,
   contractsYearAll: 9,
   bagsYearClients: 3200,

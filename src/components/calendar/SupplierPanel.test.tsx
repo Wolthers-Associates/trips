@@ -76,6 +76,10 @@ describe("SupplierPanel", () => {
       expect(row.title).toContain("Santos, SP, Brazil");
       expect(row.title.split("\n")[0]).toBe("COOXUPE");
     });
+    it("leaves the popup on suggestion rows to the hover card", () => {
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
+      expect(document.getElementById("supplier-row-a")!.hasAttribute("title")).toBe(false);
+    });
     it("uses the place for a supplier added from search", async () => {
       await search([hit({ id: "s", name: "COOP LTDA", fantasyName: "COOXUPE", city: "Santos", state: "SP" })], "coo");
       fireEvent.click(screen.getByText("COOXUPE"));

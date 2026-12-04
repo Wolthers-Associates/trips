@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { companyPlace } from "@/lib/companies/display";
 import type { SupplierStats } from "@/lib/suppliers/stats";
 
 // Staff only: sales numbers for one supplier. Fetched on demand, kept for the life of the page.
@@ -84,7 +85,7 @@ export default function SupplierCard({
   const stats = useSupplierStats(companyId, tripKey);
   const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
   const data = typeof stats === "object" && stats !== null ? stats : null;
-  const sub = data ? [data.legalName !== data.name ? data.legalName : null, data.town].filter(Boolean).join(" · ") : "";
+  const sub = data ? [data.legalName !== data.name ? data.legalName : null, companyPlace(data.town, data.state)].filter(Boolean).join(" · ") : "";
 
   return (
     <div className="w-full rounded-xl border border-cal-border bg-cal-card p-3.5 text-cal-ink">
