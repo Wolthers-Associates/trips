@@ -6,7 +6,9 @@ const h = vi.hoisted(() => ({
   locateCompany: vi.fn(),
   computeDurationMatrix: vi.fn(),
   getLeg: vi.fn(),
+  replanGroup: vi.fn(),
 }));
+vi.mock("@/lib/planner/replan-scope", () => ({ replanGroup: h.replanGroup }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 vi.mock("@/lib/geo/locate", () => ({ locateCompany: h.locateCompany }));
 vi.mock("@/lib/routing/google", () => ({ computeDurationMatrix: h.computeDurationMatrix }));
@@ -36,6 +38,7 @@ describe("planTrip", () => {
     h.locateCompany.mockReset();
     h.computeDurationMatrix.mockReset();
     h.getLeg.mockReset();
+    h.replanGroup.mockReset();
     h.locateCompany.mockImplementation(async (c: { id: string; city: string }) =>
       c.id === "c" ? null : { lat: c.id === "a" ? -21.3 : -21.55, lng: -46, town: c.city, precision: "address" },
     );
@@ -117,5 +120,49 @@ describe("planTrip", () => {
     const rows = fake.tables.trip_plan_items;
     expect(rows.find((r) => r.kind === "visit" && r.company_id === "a")).toMatchObject({ status: "proposed", host_contact_id: "h1" });
     expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")?.host_contact_id ?? null).toBeNull();
+  });
+
+  const pickup = { id: "start-1", trip_id: "t1", group_id: "g1", kind: "start", day: "2027-07-07", starts_at: "06:00", ends_at: "06:15", title: "Pick up · Tivoli", lat: -22.9, lng: -47.0 };
+
+  it("keeps a pickup and plans from it", async () => {
+    const fake = seed([pickup, { id: "old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06" }]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    const rows = fake.tables.trip_plan_items;
+    expect(rows.find((r) => r.id === "start-1")).toBeDefined();
+    expect(rows.find((r) => r.id === "old")).toBeUndefined();
+    const planned = rows.filter((r) => r.id !== "start-1" && r.kind !== "start");
+    expect(planned.some((r) => r.day === "2027-07-06")).toBe(false);
+    const firstVisit = planned.filter((r) => r.kind === "visit" && r.day === "2027-07-07").sort((x, y) => String(x.starts_at).localeCompare(String(y.starts_at)))[0];
+    expect(firstVisit).toBeDefined();
+    expect(String(firstVisit.starts_at) > "06:15").toBe(true);
+  });
+
+  it("rebuilds the drives through kept blocks", async () => {
+    seed([pickup]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    expect(h.replanGroup).toHaveBeenCalledTimes(1);
+    expect(h.replanGroup).toHaveBeenCalledWith("t1", "g1");
+  });
+
+  it("does not rebuild drives when the group has no blocks", async () => {
+    seed();
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });
+    expect(h.replanGroup).not.toHaveBeenCalled();
+  });
+
+  it("drives carry the sort convention", async () => {
+    const fake = seed();
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: false });
+    const day = fake.tables.trip_plan_items.filter((r) => r.day === "2027-07-06");
+    let blocks = 0;
+    const sorts: number[] = [];
+    for (const r of day) {
+      if (r.kind === "drive") {
+        expect(r.sort).toBe(blocks);
+        sorts.push(r.sort as number);
+      } else if (r.kind === "visit" || r.kind === "meal") blocks++;
+    }
+    expect(sorts[0]).toBe(0);
+    expect(Math.max(...sorts)).toBeGreaterThan(0);
   });
 });

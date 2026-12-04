@@ -66,4 +66,18 @@ describe("buildSchedule", () => {
     expect(r.items[r.items.length - 1]).toMatchObject({ kind: "drive", title: "Depart for Santos" });
     expect(r.items.some((i) => i.kind === "overnight" && i.day === "2027-07-06")).toBe(false);
   });
+
+  it("starts the first drive at firstDayStartMin", () => {
+    const a = stop("a", "Farm", "Guaxupé");
+    const r = buildSchedule({ days: ["2027-07-06"], start: santos, end: santos, stops: [a], legs: [leg(60, 50), leg(60, 50)], firstDayStartMin: 315 });
+    expect(r.items.find((i) => i.kind === "drive")).toMatchObject({ startMin: 315 });
+  });
+
+  it("uses lastDayHomeByMin as the latest time to be home on the last day", () => {
+    const a = stop("a", "Farm", "Guaxupé");
+    const input = { days: ["2027-07-06"], start: santos, end: santos, stops: [a], legs: [leg(360, 300), leg(120, 100)] };
+    // Visit ends at 16:00 (420 + 360, lunch 60, visit 120 = 960); 2 h home means 18:00.
+    expect(buildSchedule(input).unscheduled).toEqual([]);
+    expect(buildSchedule({ ...input, lastDayHomeByMin: 900 }).unscheduled.map((s) => s.id)).toEqual(["a"]);
+  });
 });

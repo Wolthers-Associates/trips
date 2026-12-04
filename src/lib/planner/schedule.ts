@@ -36,13 +36,17 @@ export interface ScheduleInput {
   toEndMin?: number[];
   dayStartMin?: number;
   latestVisitEndMin?: number;
+  /** When the first day's driving begins (after a pickup); defaults to dayStartMin. */
+  firstDayStartMin?: number;
+  /** The latest time to be home on the last day; defaults to 23:00. */
+  lastDayHomeByMin?: number;
 }
 
 const LUNCH_FROM = 690; // 11:30
 const LUNCH_UNTIL = 900; // 15:00
 const LUNCH_MIN = 60;
 const LATEST_FINAL_ARRIVAL = 1260; // 21:00: later than this, sleep first and drive in the morning
-const LAST_DAY_HOME_BY = 1380; // 23:00: the trip's last day must still get everyone home
+const LAST_DAY_HOME_BY = 1380; // 23:00 by default: the trip's last day must still get everyone home
 const MIN_DRIVE_M = 2000;
 
 type Position = { label: string; town?: string | null; lat: number; lng: number };
@@ -62,7 +66,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
 
   const items: ScheduledItem[] = [];
   let d = 0;
-  let t = dayStart;
+  let t = input.firstDayStartMin ?? dayStart;
   let pos: Position = start;
   let lunch = false;
   let firstDriveOfDay = true;
@@ -113,7 +117,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
 
     const lunchNow = !lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
     const visitEnd = visitStart + (lunchNow ? LUNCH_MIN : 0) + s.visitMin;
-    if (d === days.length - 1 && visitEnd + toEnd(i) > LAST_DAY_HOME_BY) {
+    if (d === days.length - 1 && visitEnd + toEnd(i) > (input.lastDayHomeByMin ?? LAST_DAY_HOME_BY)) {
       unscheduled.push(...stops.slice(i));
       break;
     }

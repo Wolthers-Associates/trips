@@ -4,9 +4,13 @@ import type { CompanyHit } from "@/lib/companies/search";
 import { locateCompany, type Located } from "@/lib/geo/locate";
 import { computeDurationMatrix, type LatLng } from "@/lib/routing/google";
 import { estimateLeg, getLeg } from "@/lib/routing/legs";
-import { formatClock, tripDays } from "@/lib/trips/format";
-import type { Place } from "@/lib/trips/types";
+import { formatClock } from "@/lib/trips/format";
+import { loadTripView } from "@/lib/trips/load";
+import { isPlaceKind, type Place } from "@/lib/trips/types";
+import { planFrame } from "./anchors";
+import { blocksOfGroup } from "./membership";
 import { orderStops } from "./order";
+import { replanGroup } from "./replan-scope";
 import { buildSchedule, type ScheduledItem, type Stop } from "./schedule";
 
 export const DEFAULT_VISIT_MIN = 120;
@@ -46,9 +50,15 @@ async function durations(points: LatLng[]): Promise<number[][]> {
 // location precision and a "proposed" status until the supplier confirms.
 function toRows(items: ScheduledItem[], ctx: { tripId: string; groupId: string; stops: Map<string, Stop & { precision: Located["precision"] }> }) {
   const sortByDay = new Map<string, number>();
+  // A drive's sort is the number of placed blocks (visit or meal with a place
+  // and a start) before it that day: the convention at the top of drives.ts.
+  const blocksByDay = new Map<string, number>();
   return items.map((item) => {
-    const sort = sortByDay.get(item.day) ?? 0;
-    sortByDay.set(item.day, sort + 1);
+    const running = sortByDay.get(item.day) ?? 0;
+    sortByDay.set(item.day, running + 1);
+    const blocks = blocksByDay.get(item.day) ?? 0;
+    if ((item.kind === "visit" || item.kind === "meal") && item.place && item.startMin != null) blocksByDay.set(item.day, blocks + 1);
+    const sort = item.kind === "drive" ? blocks : running;
     const stop = item.stopId ? ctx.stops.get(item.stopId) : undefined;
     return {
       trip_id: ctx.tripId,
@@ -103,16 +113,22 @@ export async function planTrip(args: {
   const hosts = new Map<string, string>(
     previous.filter((r) => r.kind === "visit" && r.company_id && r.host_contact_id).map((r) => [r.company_id, r.host_contact_id]),
   );
-  const oldIds: string[] = previous.filter((r) => !keptNights.includes(r)).map((r) => r.id);
+  // Hand-placed pickups, stops and drop-offs are never replaced.
+  const oldIds: string[] = previous.filter((r) => !keptNights.includes(r) && !isPlaceKind(r.kind)).map((r) => r.id);
 
   const { data: trip } = await admin
     .from("trips")
     .select("start_date, end_date, start_place, end_place")
     .eq("id", tripId)
     .single();
-  if (!trip?.start_place) throw new Error("TRIP_HAS_NO_START");
-  const start: Place = trip.start_place;
-  const end: Place = trip.end_place ?? trip.start_place;
+  const groupBlocks = blocksOfGroup((await loadTripView(tripId, { kind: "public" })).items, groupId);
+  const hasAnchors = groupBlocks.some((i) => isPlaceKind(i.kind));
+  const frame = trip
+    ? planFrame(groupBlocks, { startDate: trip.start_date, endDate: trip.end_date, startPlace: trip.start_place ?? null, endPlace: trip.end_place ?? null })
+    : null;
+  if (!frame) throw new Error("TRIP_HAS_NO_START");
+  const start: Place = frame.origin;
+  const end: Place = frame.destination;
 
   const { data: companyRows } = await admin
     .from("companies")
@@ -137,11 +153,13 @@ export async function planTrip(args: {
   const legs = await Promise.all(points.slice(1).map((to, i) => getLeg(points[i], to)));
 
   const schedule = buildSchedule({
-    days: tripDays(trip.start_date, trip.end_date),
+    days: frame.days,
     start,
     end,
     stops: ordered,
     legs,
+    firstDayStartMin: frame.firstDayStartMin,
+    lastDayHomeByMin: frame.arriveByMin,
     toEndMin: toEndMin.some((m) => m === undefined) ? undefined : (toEndMin as number[]),
   });
 
@@ -167,6 +185,8 @@ export async function planTrip(args: {
     if (error) throw new Error(`Saving the plan failed: ${error.message}`);
   }
   if (replace && oldIds.length) await admin.from("trip_plan_items").delete().in("id", oldIds);
+  // Drives join through the kept blocks, and any clash shows as a warning.
+  if (hasAnchors) await replanGroup(tripId, groupId);
   await admin.from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
 
   return {
