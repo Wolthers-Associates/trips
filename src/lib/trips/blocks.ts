@@ -1,3 +1,4 @@
+import { formatShortDate } from "./format";
 import type { Place, PlaceKind, PlanItem } from "./types";
 
 // Pure helpers shared by the calendar (client) and the block actions (server).
@@ -39,4 +40,20 @@ export function mirrorUpdates(groupItems: PlanItem[]): { startPlace?: Place; end
   if (first?.kind === "start" && first.place) out.startPlace = first.place;
   if (last?.kind === "finish" && last.place) out.endPlace = last.place;
   return out;
+}
+
+export type BlockPatch = { title?: string; place?: BlockPlace; day?: string; startMin?: number; endMin?: number; notes?: string | null };
+
+/** What the delete dialog says, by what goes with the item. */
+export function deleteConfirm(item: PlanItem): { text: string; confirmLabel: "Delete" | "Remove" } {
+  if (item.kind === "overnight") {
+    const hotel = item.title.replace(/^Overnight · /, "");
+    return { text: `Remove ${hotel} from ${formatShortDate(item.day)}?`, confirmLabel: "Remove" };
+  }
+  if (item.kind === "visit") {
+    if (item.status === "confirmed") return { text: `${item.title} has confirmed this visit. Delete it anyway?`, confirmLabel: "Delete" };
+    if (item.status === "declined") return { text: `${item.title} has declined this visit. Delete it anyway?`, confirmLabel: "Delete" };
+    if (item.statusNote || item.hostName || item.hostContactId) return { text: `Delete ${item.title}? Its note and host go with it.`, confirmLabel: "Delete" };
+  }
+  return { text: `Delete ${item.title}?`, confirmLabel: "Delete" };
 }

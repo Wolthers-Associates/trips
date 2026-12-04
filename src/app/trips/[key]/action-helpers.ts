@@ -26,6 +26,9 @@ export const MESSAGES: Record<string, string> = {
   CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
   COMPANY_NOT_FOUND: "That company is no longer in sys.",
   LOCATION_HAS_NO_COORDINATES: "That site has no map position in sys yet.",
+  BAD_BLOCK: "Only pick-ups, stops and drop-offs are edited here.",
+  BAD_TIMES: "The end time must be after the start time.",
+  DRIVE_IS_CALCULATED: "Drives are calculated from the plan and can't be deleted.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
 };
 

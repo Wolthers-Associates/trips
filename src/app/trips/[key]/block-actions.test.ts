@@ -17,7 +17,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { addBlockAction, addLunchAction } from "./block-actions";
+import { addBlockAction, addLunchAction, deleteItemAction, updateBlockAction } from "./block-actions";
 import { addVisitAction, moveItemAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
@@ -106,5 +106,89 @@ describe("block actions", () => {
     seed();
     h.staff = false;
     expect(await addLunchAction("K", "2026-12-14", 720)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+  });
+
+  it("refuses a kind that is not a pickup, stop or drop-off", async () => {
+    const fake = seed();
+    expect(await addBlockAction("K", "visit" as never, tivoli, { day: "2026-12-14", startMin: 600 })).toEqual({
+      ok: false, error: "Only pick-ups, stops and drop-offs are edited here.",
+    });
+    expect(fake.tables.trip_plan_items).toHaveLength(0);
+  });
+
+  it("reports a failed visit insert instead of success", async () => {
+    const fake = fakeAdmin(
+      { trips: [{ id: "t1", access_code: "K", start_date: "2026-12-13", end_date: "2026-12-18" }], trip_groups: [{ id: "g1", trip_id: "t1", name: "Main", sort: 0 }], companies: [{ id: "c1", name: "Fazenda Alpha", fantasy_name: null }], trip_plan_items: [] },
+      {},
+      { "trip_plan_items:insert": "boom" },
+    );
+    h.admin = fake.client;
+    expect(await addVisitAction("K", "c1", { day: "2026-12-14", startMin: 600 })).toEqual({ ok: false, error: "Something went wrong. Try again, or reload the page." });
+    expect(h.replanDay).not.toHaveBeenCalled();
+  });
+
+  const stop = (over: Record<string, unknown> = {}) =>
+    prev({ id: "s1", kind: "stop", day: "2026-12-15", starts_at: "10:00", ends_at: "10:30", title: "Pick up · Tivoli São Paulo", place_name: "Tivoli São Paulo", ...over });
+
+  it("moves a stop to another day and rebuilds both days and the ones after", async () => {
+    const fake = seed([stop()]);
+    expect(await updateBlockAction("s1", { day: "2026-12-17" })).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2026-12-17", starts_at: "10:00", ends_at: "10:30" });
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  });
+
+  it("keeps the length when only the start changes", async () => {
+    const fake = seed([stop()]);
+    await updateBlockAction("s1", { startMin: 660 });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ starts_at: "11:00", ends_at: "11:30" });
+  });
+
+  it("refuses an end before the start", async () => {
+    const fake = seed([stop()]);
+    expect(await updateBlockAction("s1", { startMin: 600, endMin: 540 })).toEqual({ ok: false, error: "The end time must be after the start time." });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ starts_at: "10:00", ends_at: "10:30" });
+  });
+
+  it("refuses a day outside the trip", async () => {
+    seed([stop()]);
+    expect(await updateBlockAction("s1", { day: "2026-12-30" })).toEqual({ ok: false, error: "That day is outside the trip." });
+  });
+
+  it("renames a default title when the place changes", async () => {
+    const fake = seed([stop({ kind: "start" })]);
+    await updateBlockAction("s1", { place: { name: "Hotel Unique", placeId: "p9", lat: -23.5, lng: -46.6, town: "São Paulo" } });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ title: "Pick up · Hotel Unique", place_name: "Hotel Unique", place_id: "p9" });
+  });
+
+  it("keeps a custom title when the place changes, and a blank title keeps the old one", async () => {
+    const fake = seed([stop({ kind: "start", title: "Meet the group" })]);
+    await updateBlockAction("s1", { title: "   ", place: { name: "Hotel Unique", placeId: null, lat: 1, lng: 2, town: null } });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ title: "Meet the group", place_name: "Hotel Unique" });
+  });
+
+  it("refuses to edit a visit here", async () => {
+    seed([stop({ kind: "visit" })]);
+    expect(await updateBlockAction("s1", { title: "x" })).toEqual({ ok: false, error: "Only pick-ups, stops and drop-offs are edited here." });
+  });
+
+  it("deletes a confirmed visit and its answer", async () => {
+    const fake = seed([stop({ kind: "visit", status: "confirmed", status_note: "yes" })]);
+    expect(await deleteItemAction("s1")).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items).toHaveLength(0);
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-15", "2026-12-16"]);
+  });
+
+  it("refuses to delete a drive", async () => {
+    const fake = seed([stop({ kind: "drive" })]);
+    expect(await deleteItemAction("s1")).toEqual({ ok: false, error: "Drives are calculated from the plan and can't be deleted." });
+    expect(fake.tables.trip_plan_items).toHaveLength(1);
+  });
+
+  it("deleting the finish rebuilds every day and leaves end_place", async () => {
+    const fake = seed([stop({ kind: "finish" })]);
+    fake.tables.trips[0].end_place = { label: "GRU", lat: 1, lng: 2 };
+    expect(await deleteItemAction("s1")).toEqual({ ok: true });
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
+    expect(fake.tables.trips[0].end_place).toEqual({ label: "GRU", lat: 1, lng: 2 });
   });
 });

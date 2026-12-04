@@ -2,15 +2,17 @@
 
 import { requireStaff } from "@/lib/auth/viewer";
 import { replanFor } from "@/lib/planner/replan-scope";
-import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPlace } from "@/lib/trips/blocks";
+import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPatch, type BlockPlace } from "@/lib/trips/blocks";
 import { formatClock } from "@/lib/trips/format";
-import type { PlaceKind } from "@/lib/trips/types";
+import { timeToMin } from "@/lib/trips/load";
+import { PLACE_KINDS, type PlaceKind } from "@/lib/trips/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
 export async function addBlockAction(key: string, kind: PlaceKind, place: BlockPlace, at: BlockAt): Promise<ActionResult<{ id: string; title: string }>> {
   return attempt(async () => {
     await requireStaff();
+    if (!(PLACE_KINDS as readonly string[]).includes(kind)) throw new Error("BAD_BLOCK");
     const { tripId } = await tripForKey(key);
     const when = await resolveAt(tripId, at, place, BLOCK_MINUTES[kind]);
     const title = blockTitle(kind, place.name);
@@ -51,5 +53,68 @@ export async function addLunchAction(key: string, day: string, startMin: number)
     await touchPlan(tripId);
     await revalidateTrip(tripId);
     return { id: data.id as string };
+  });
+}
+
+export async function updateBlockAction(itemId: string, patch: BlockPatch): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const admin = createAdminClient();
+    const { data: row } = await admin
+      .from("trip_plan_items")
+      .select("id, trip_id, group_id, day, kind, starts_at, ends_at, title, place_name")
+      .eq("id", itemId)
+      .single();
+    if (!row) throw new Error("ITEM_NOT_FOUND");
+    if (!(PLACE_KINDS as readonly string[]).includes(row.kind)) throw new Error("BAD_BLOCK");
+    const kind = row.kind as PlaceKind;
+    const oldDay: string = row.day;
+
+    const day = patch.day ?? row.day;
+    const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", row.trip_id).single();
+    if (!dates || day < dates.start_date || day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");
+
+    const oldStart = timeToMin(row.starts_at) ?? 0;
+    const oldEnd = timeToMin(row.ends_at) ?? oldStart + BLOCK_MINUTES[kind];
+    const start = patch.startMin ?? oldStart;
+    const end = patch.endMin ?? (patch.startMin != null ? Math.min(1439, start + (oldEnd - oldStart)) : oldEnd);
+    if (end <= start) throw new Error("BAD_TIMES");
+
+    const update: Record<string, unknown> = { day, starts_at: formatClock(start), ends_at: formatClock(end), updated_at: new Date().toISOString() };
+    const typed = patch.title?.trim();
+    let title: string = typed || row.title;
+    if (patch.place) {
+      const wasDefault = row.title === blockTitle(kind, row.place_name ?? "");
+      if (!typed && wasDefault) title = blockTitle(kind, patch.place.name);
+      Object.assign(update, {
+        place_name: patch.place.name, place_id: patch.place.placeId, town: patch.place.town,
+        lat: patch.place.lat, lng: patch.place.lng, location_precision: "place",
+      });
+    }
+    update.title = title;
+    if (patch.notes !== undefined) update.notes = patch.notes?.trim() || null;
+
+    const { error } = await admin.from("trip_plan_items").update(update).eq("id", itemId);
+    if (error) throw new Error(error.message);
+    await replanFor(row.trip_id, row.group_id, [kind], [oldDay, day]);
+    if (kind !== "stop") await mirrorTripEnds(row.trip_id, row.group_id);
+    await touchPlan(row.trip_id);
+    await revalidateTrip(row.trip_id);
+  });
+}
+
+export async function deleteItemAction(itemId: string): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const admin = createAdminClient();
+    const { data: row } = await admin.from("trip_plan_items").select("id, trip_id, group_id, day, kind").eq("id", itemId).single();
+    if (!row) throw new Error("ITEM_NOT_FOUND");
+    if (row.kind === "drive") throw new Error("DRIVE_IS_CALCULATED");
+    const { error } = await admin.from("trip_plan_items").delete().eq("id", itemId);
+    if (error) throw new Error(error.message);
+    // No mirroring: the trip's start and finish stay as they were.
+    await replanFor(row.trip_id, row.group_id, [row.kind], [row.day]);
+    await touchPlan(row.trip_id);
+    await revalidateTrip(row.trip_id);
   });
 }

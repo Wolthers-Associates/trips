@@ -130,12 +130,13 @@ async function addVisit(key: string, companyId: string, at: BlockAt): Promise<st
   if (!located) return `${displayName} has no address or city in sys yet.`;
 
   const when = await resolveAt(tripId, at, located, DEFAULT_VISIT_MIN);
-  await admin.from("trip_plan_items").insert({
+  const { error } = await admin.from("trip_plan_items").insert({
     trip_id: tripId, group_id: when.groupId, day: when.day, kind: "visit",
     starts_at: formatClock(when.start), ends_at: formatClock(when.end),
     title: displayName, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
     location_precision: located.precision, status: "proposed",
   });
+  if (error) throw new Error(error.message);
   await replanFor(tripId, when.groupId, ["visit"], [when.day]);
   await touchPlan(tripId);
   await revalidateTrip(tripId);
