@@ -13,6 +13,8 @@ export interface TravellerRow {
 
 export interface ClientAccess {
   tripIds: string[];
+  /** The companies this person's own traveller rows belong to, sorted. */
+  companyIds: string[];
   name: string;
 }
 
@@ -52,7 +54,7 @@ export function accessFor(email: string, rows: TravellerRow[]): ClientAccess | n
   const name = own
     .map((r) => firstText(r.user_profiles?.full_name, r.contacts?.name, r.guest_name))
     .find((n) => n !== null);
-  return { tripIds: [...tripIds].sort(), name: name ?? wanted };
+  return { tripIds: [...tripIds].sort(), companyIds: [...companies].sort(), name: name ?? wanted };
 }
 
 /** Every traveller row on every trip. Staff are left out: they never open a trip as a client. */
