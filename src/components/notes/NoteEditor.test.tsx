@@ -63,6 +63,8 @@ describe("NoteEditor", () => {
     const bold = screen.getByRole("button", { name: "Bold" });
     // Tapping a toolbar button must not take focus (and the iPhone keyboard) away from the text.
     expect(fireEvent.mouseDown(bold)).toBe(false);
+    // On iOS the tap arrives as a pointer event first; letting it through blurs the text and drops the keyboard.
+    expect(fireEvent.pointerDown(bold)).toBe(false);
     fireEvent.click(bold);
     expect(bold).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Italic" }));

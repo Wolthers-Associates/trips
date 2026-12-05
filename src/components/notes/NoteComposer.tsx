@@ -36,6 +36,8 @@ export default function NoteComposer({
   const [template, setTemplate] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Photos going up: Save and Cancel wait, so the composer can't close under them (NotePhotos shows "Uploading…").
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
   const startedWith = useRef(doc);
@@ -144,6 +146,7 @@ export default function NoteComposer({
         surface={surface}
         ensureNoteId={ensureNoteId}
         onChanged={onChanged}
+        onBusyChange={setUploading}
       />
       <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
         <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
@@ -155,12 +158,17 @@ export default function NoteComposer({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={() => void cancel()} className={`rounded-md px-3 py-1.5 text-xs ${tone.secondary} ${TAP}`}>
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => void cancel()}
+          className={`rounded-md px-3 py-1.5 text-xs disabled:opacity-50 ${tone.secondary} ${TAP}`}
+        >
           Cancel
         </button>
         <button
           type="button"
-          disabled={saving || (noteId === null && empty)}
+          disabled={saving || uploading || (noteId === null && empty)}
           onClick={() => void save()}
           className={`rounded-md px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${tone.primary} ${TAP}`}
         >

@@ -49,10 +49,14 @@ function choose(files: File[]) {
   fireEvent.change(fileInput(), { target: { files } });
 }
 
-function setup(props: Partial<Parameters<typeof NotePhotos>[0]> = {}) {
+type Props = Parameters<typeof NotePhotos>[0];
+function setup(props: Partial<Props> = {}) {
   const onChanged = vi.fn();
-  render(<NotePhotos noteId="n1" photos={[]} canEdit={false} canRetry={false} surface="calendar" onChanged={onChanged} {...props} />);
-  return { onChanged };
+  const element = (more: Partial<Props> = {}) => (
+    <NotePhotos noteId="n1" photos={[]} canEdit={false} canRetry={false} surface="calendar" onChanged={onChanged} {...props} {...more} />
+  );
+  const view = render(element());
+  return { onChanged, rerender: (more: Partial<Props> = {}) => view.rerender(element(more)), unmount: view.unmount };
 }
 
 beforeEach(() => {
@@ -155,6 +159,35 @@ describe("NotePhotos: viewing and removing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Photo 1" })).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("puts the larger view on the page body, so no popover or card can clip it", () => {
+    setup({ photos: [photo("p1")] });
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    expect(screen.getByRole("dialog", { name: "Photo 1" }).parentElement).toBe(document.body);
+  });
+
+  it("gives focus to Close on opening, and back to the thumbnail on closing", () => {
+    setup({ photos: [photo("p1"), photo("p2")] });
+    const thumb = screen.getByRole("button", { name: "Open photo 2" });
+    fireEvent.click(thumb);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(thumb).toHaveFocus();
+    fireEvent.click(thumb);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(thumb).toHaveFocus();
+  });
+
+  it("doesn't take focus again when the photos reload while it is open", () => {
+    const { rerender } = setup({ photos: [photo("p1")] });
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toHaveFocus();
+    close.blur();
+    rerender({ photos: [photo("p1", { transcript: "new" })], onChanged: vi.fn() });
+    expect(screen.getByRole("dialog", { name: "Photo 1" })).toBeInTheDocument();
+    expect(close).not.toHaveFocus();
   });
 
   it("lets the author remove a photo after confirming", async () => {
@@ -269,6 +302,45 @@ describe("NotePhotos: adding photos", () => {
     choose([file("a.jpg")]);
     expect(await screen.findByText(LIMIT)).toBeInTheDocument();
     expect(h.upload).not.toHaveBeenCalled();
+  });
+
+  it("says when a batch starts and when it ends", async () => {
+    const upload = deferred<void>();
+    h.upload.mockReturnValueOnce(upload.promise);
+    const onBusyChange = vi.fn();
+    setup({ canEdit: true, onBusyChange });
+    choose([file("a.jpg")]);
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    expect(onBusyChange.mock.calls).toEqual([[true]]);
+    await act(async () => upload.resolve());
+    await waitFor(() => expect(onBusyChange.mock.calls).toEqual([[true], [false]]));
+  });
+
+  it("stops after the photo in flight when it is closed, and leaves no preview link behind", async () => {
+    // jsdom has no object URLs: lend it a pair for this test only.
+    const saved = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+    const create = vi.fn(() => `blob:preview-${create.mock.calls.length}`);
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    try {
+      const second = deferred<void>();
+      h.upload.mockResolvedValueOnce(undefined).mockReturnValueOnce(second.promise);
+      const { unmount } = setup({ canEdit: true });
+      choose([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
+      await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(2));
+      expect(create).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(revoke.mock.calls).toEqual([["blob:preview-1"]]);
+      // The upload in flight finishes, so its file and row match; nothing after it starts.
+      await act(async () => second.resolve());
+      await act(async () => {});
+      expect(h.resize).toHaveBeenCalledTimes(2);
+      expect(h.uploads).toHaveBeenCalledTimes(2);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(h.deletePhoto).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(URL, saved);
+    }
   });
 
   it("adds only as many as fit under 10, and says so", async () => {

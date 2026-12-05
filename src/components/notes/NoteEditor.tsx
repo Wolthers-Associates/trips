@@ -185,7 +185,9 @@ export default function NoteEditor({
             aria-label={b.label}
             aria-pressed={active[b.key]}
             disabled={!editor}
-            // Keep focus (and the phone keyboard) in the text while tapping a button.
+            // Keep focus (and the phone keyboard) in the text while tapping a button: iOS sends the pointer
+            // event first, desktops the mouse one. The click still comes.
+            onPointerDown={(e) => e.preventDefault()}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor && b.run(editor)}
             className={`grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-sm ${tone.ink2} ${tone.pressed} ${TAP} [@media(hover:none)]:min-w-11`}

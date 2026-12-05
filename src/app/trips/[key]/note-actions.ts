@@ -44,7 +44,7 @@ export async function saveVisitNoteAction(
     if (input.noteId) {
       const { data: note, error } = await admin
         .from("company_visit_notes")
-        .select("id, trip_id, plan_item_id, author_profile_id, author_email")
+        .select("id, trip_id, plan_item_id, author_profile_id, author_email, template")
         .eq("id", input.noteId)
         .maybeSingle();
       if (error) throw new Error(`Note read failed: ${error.message}`);
@@ -55,9 +55,11 @@ export async function saveVisitNoteAction(
         if (photoError) throw new Error(`Photos read failed: ${photoError.message}`);
         if (!photos || photos.length === 0) throw new Error("EMPTY_NOTE");
       }
+      // A note first saved for its photos has no template yet; the first one picked is kept. A set one never changes.
+      const template = note.template == null && typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
       const { error: updateError } = await admin
         .from("company_visit_notes")
-        .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString() })
+        .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString(), ...template })
         .eq("id", note.id);
       if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
       await revalidateTrip(item.trip_id);

@@ -178,6 +178,27 @@ describe("saveVisitNoteAction: edit", () => {
     expect(fake.tables.company_visit_notes[2]).toMatchObject({ body_text: "changed" });
   });
 
+  it("sets the template of a note first saved for its photos, when it has none", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push({ ...fake.tables.company_visit_notes[0], id: "n4", template: null });
+    expect((await saveVisitNoteAction("i1", { noteId: "n4", content: doc("Strengths"), shareWithHost: false, template: "swot" })).ok).toBe(true);
+    expect(fake.tables.company_visit_notes.find((n) => n.id === "n4")).toMatchObject({ template: "swot", body_text: "Strengths" });
+  });
+
+  it("never changes a stored template, and ignores an unknown or missing one", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push({ ...fake.tables.company_visit_notes[0], id: "n4", template: null });
+    await saveVisitNoteAction("i1", { noteId: "n1", content: doc("a"), shareWithHost: false, template: "swot" });
+    await saveVisitNoteAction("i1", { noteId: "n4", content: doc("b"), shareWithHost: false, template: "x".repeat(50) });
+    await saveVisitNoteAction("i1", { noteId: "n4", content: doc("c"), shareWithHost: false, template: null });
+    await saveVisitNoteAction("i1", { noteId: "n4", content: doc("d"), shareWithHost: false });
+    expect(fake.tables.company_visit_notes.find((n) => n.id === "n1")?.template).toBe("minutes");
+    expect(fake.tables.company_visit_notes.find((n) => n.id === "n4")?.template).toBeNull();
+    const updates = fake.calls.filter((c) => c.table === "company_visit_notes" && c.op === "update");
+    expect(updates).toHaveLength(4);
+    for (const u of updates) expect(Object.keys(u.payload as object)).not.toContain("template");
+  });
+
   it("allows empty text when the note has a photo, otherwise not", async () => {
     const fake = seed();
     expect((await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).ok).toBe(true);

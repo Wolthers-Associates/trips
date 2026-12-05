@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { deletePhotoAction, photoUploadsAction, setTranscriptAction } from "@/app/trips/[key]/note-actions";
 import { resizeToJpeg } from "@/lib/notes/resize";
 import { uploadNotePhoto } from "@/lib/notes/upload";
@@ -37,6 +38,7 @@ export default function NotePhotos({
   surface,
   ensureNoteId,
   onChanged,
+  onBusyChange,
 }: {
   noteId: string | null;
   photos: NotePhoto[];
@@ -49,6 +51,8 @@ export default function NotePhotos({
   ensureNoteId?: () => Promise<string | null>;
   /** Something changed on the server: reload the notes. */
   onChanged: () => void;
+  /** A batch of photos started (true) or ended (false): the composer holds Save and Cancel meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const tone = TONES[surface];
   const [added, setAdded] = useState<NotePhoto[]>([]);
@@ -58,12 +62,24 @@ export default function NotePhotos({
   const [busy, setBusy] = useState(false);
   const [cut, setCut] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<string | null>(null);
+  // The photo in the larger view, and the thumbnail that opened it (focus goes back there).
+  const [viewing, setViewing] = useState<{ id: string; from: HTMLElement } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const working = useRef(false);
   const objectUrls = useRef<string[]>([]);
+  const mounted = useRef(false);
+  const closeViewer = useCallback(() => setViewing(null), []);
 
-  useEffect(() => () => objectUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  // Closed mid-batch (the popover, a page change): the loop stops after the photo in flight, and the previews go.
+  useEffect(() => {
+    mounted.current = true;
+    const urls = objectUrls.current;
+    return () => {
+      mounted.current = false;
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.length = 0;
+    };
+  }, []);
 
   // The server's photos win; photos uploaded here show until the server has them, then theirs replace them.
   const known = new Set(photos.map((p) => p.id));
@@ -99,6 +115,7 @@ export default function NotePhotos({
     if (working.current || files.length === 0) return;
     working.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     setMessage(null);
     const room = MAX_PHOTOS - shown.length;
     setCut(files.length > room);
@@ -109,6 +126,7 @@ export default function NotePhotos({
       const id = noteId ?? (ensureNoteId ? await ensureNoteId() : null);
       if (!id) return;
       for (const file of batch) {
+        if (!mounted.current) break;
         let photo: Awaited<ReturnType<typeof resizeToJpeg>>;
         try {
           photo = await resizeToJpeg(file);
@@ -116,6 +134,8 @@ export default function NotePhotos({
           setMessage(COPY.notAPhoto);
           continue;
         }
+        // Closed while resizing: no row for a photo that won't be sent.
+        if (!mounted.current) break;
         let slots: Awaited<ReturnType<typeof photoUploadsAction>>;
         try {
           slots = await photoUploadsAction(id, [{ width: photo.width, height: photo.height }]);
@@ -137,14 +157,18 @@ export default function NotePhotos({
           setMessage(COPY.noSignal);
           break;
         }
-        const url = blobUrl(photo.blob);
-        if (url) objectUrls.current.push(url);
-        setAdded((a) => [...a, { id: slot.photoId, url, width: photo.width, height: photo.height, transcript: null, status: "pending" }]);
+        // The upload in flight always finishes, so its file and row match; it is read even if this has closed.
+        if (mounted.current) {
+          const url = blobUrl(photo.blob);
+          if (url) objectUrls.current.push(url);
+          setAdded((a) => [...a, { id: slot.photoId, url, width: photo.width, height: photo.height, transcript: null, status: "pending" }]);
+        }
         void read(slot.photoId);
       }
     } finally {
       working.current = false;
       setBusy(false);
+      onBusyChange?.(false);
       if (changed) onChanged();
     }
   }
@@ -159,11 +183,11 @@ export default function NotePhotos({
       return setMessage(COPY.offline);
     }
     setGone((g) => [...g, photo.id]);
-    if (viewing === photo.id) setViewing(null);
+    if (viewing?.id === photo.id) closeViewer();
     onChanged();
   }
 
-  const open = shown.findIndex((p) => p.id === viewing);
+  const open = viewing ? shown.findIndex((p) => p.id === viewing.id) : -1;
 
   return (
     <div className="mt-2">
@@ -174,7 +198,7 @@ export default function NotePhotos({
               <button
                 type="button"
                 aria-label={`Open photo ${i + 1}`}
-                onClick={() => setViewing(p.id)}
+                onClick={(e) => setViewing({ id: p.id, from: e.currentTarget })}
                 className={`grid h-20 w-20 flex-none place-items-center overflow-hidden rounded-md border ${tone.line} ${tone.panel}`}
               >
                 {p.url ? (
@@ -240,7 +264,7 @@ export default function NotePhotos({
         </p>
       )}
 
-      {open >= 0 && <PhotoViewer photo={shown[open]} n={open + 1} onClose={() => setViewing(null)} />}
+      {open >= 0 && <PhotoViewer photo={shown[open]} n={open + 1} onClose={closeViewer} returnTo={viewing?.from ?? null} />}
     </div>
   );
 }
@@ -322,16 +346,21 @@ function TranscriptField({ photoId, n, text, tone, onSaved }: { photoId: string;
   );
 }
 
-function PhotoViewer({ photo, n, onClose }: { photo: NotePhoto; n: number; onClose: () => void }) {
+// On the page body, so a popover or card that clips or transforms can't trap it. Focus moves in once, when it
+// opens (not on every reload of the list), and goes back to the thumbnail that opened it.
+function PhotoViewer({ photo, n, onClose, returnTo }: { photo: NotePhoto; n: number; onClose: () => void; returnTo: HTMLElement | null }) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     close.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      returnTo?.focus();
+    };
+  }, [onClose, returnTo]);
 
-  return (
+  return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`Photo ${n}`} className="fixed inset-0 z-50 flex flex-col bg-black/90 p-2" onClick={onClose}>
       <div className="flex justify-end">
         <button ref={close} type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-white [@media(hover:none)]:min-h-11">
@@ -346,6 +375,7 @@ function PhotoViewer({ photo, n, onClose }: { photo: NotePhoto; n: number; onClo
           <p className="text-sm text-white">This photo can&apos;t be shown right now.</p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

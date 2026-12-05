@@ -258,6 +258,16 @@ describe("VisitNotes: writing a note", () => {
     expect(composerBox()).toHaveTextContent("Long text");
   });
 
+  it("says there's no signal when saving can't reach the server, and keeps the text", async () => {
+    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    paste(openComposer(), "Field notes");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
+    expect(composerBox()).toHaveTextContent("Field notes");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
   it("says the note was saved when the list can't be reloaded", async () => {
     listReplies.push(new TypeError("Failed to fetch"));
     show({ initial: [NEWER] });
@@ -323,6 +333,42 @@ describe("VisitNotes: photos on a new note", () => {
     expect(composerBox()).toHaveTextContent("Whiteboard");
   });
 
+  it("holds Save and Cancel while photos are uploading, and frees them after", async () => {
+    let finish!: () => void;
+    h.upload.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    show();
+    paste(openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByText("Uploading…")).toBeInTheDocument();
+    await act(async () => finish());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.queryByText("Uploading…")).toBeNull();
+  });
+
+  it("discards a new note already saved for its photos on Cancel, after asking", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    show();
+    paste(openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).toHaveBeenLastCalledWith("Discard this note and its photos?");
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    expect(composerBox()).toHaveTextContent("Whiteboard");
+
+    confirm.mockReturnValue(true);
+    const before = listCalls().length;
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("n-new"));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull());
+    expect(listCalls().length).toBeGreaterThan(before);
+  });
+
   it("keeps the typed text when the photo doesn't upload, and removes the photo's row", async () => {
     h.upload.mockRejectedValue(new Error("Failed to fetch"));
     show();
@@ -381,6 +427,15 @@ describe("VisitNotes: editing and deleting", () => {
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Only the author can change this note.")).toBeInTheDocument();
     expect(cards()).toHaveLength(1);
+  });
+
+  it("says there's no signal when deleting can't reach the server, and keeps the note", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
+    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
   });
 
   it("keeps the current list when reloading it fails", async () => {
