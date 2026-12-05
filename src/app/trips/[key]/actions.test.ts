@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction } from "./actions";
+import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction } from "./actions";
 
 function seed(failures: Record<string, string> = {}) {
   const fake = fakeAdmin({
@@ -230,5 +230,107 @@ describe("calendar actions", () => {
     fake.tables.contacts = [{ id: "h1", company_id: "c1", name: "João" }];
     expect((await setVisitHostAction("i1", "h1")).ok).toBe(false);
     expect((await setVisitHostAction("i1", null)).ok).toBe(false);
+  });
+
+  describe("addVisitHostAction", () => {
+    function seedVisit(contacts: Record<string, unknown>[] = [], failures: Record<string, string> = {}) {
+      const fake = fakeAdmin(
+        {
+          trips: [{ id: "t1", access_code: "JOH-JUL27", start_date: "2027-07-06", end_date: "2027-07-09" }],
+          trip_plan_items: [{ id: "i1", trip_id: "t1", company_id: "co1", kind: "visit" }],
+          contacts,
+        },
+        {},
+        failures,
+      );
+      h.admin = fake.client;
+      return fake;
+    }
+    const ana = { name: "  Ana Souza ", role: "Trader", email: "Ana@Coop.com.br", phone: "+55 35 9999" };
+
+    it("saves a new person under the visited office and makes them host", async () => {
+      const fake = seedVisit();
+      const result = await addVisitHostAction("i1", ana);
+      const inserts = fake.calls.filter((c) => c.table === "contacts" && c.op === "insert");
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0].payload).toEqual({ company_id: "co1", name: "Ana Souza", role: "Trader", email: "Ana@Coop.com.br", phone: "+55 35 9999", is_active: true, created_by: "u1" });
+      const id = fake.tables.contacts[0].id as string;
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBe(id);
+      expect(result).toEqual({ ok: true, value: { contactId: id, existing: false } });
+    });
+
+    it("reuses a contact the office already has under that email, in any letter case", async () => {
+      const fake = seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: true }]);
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: true, value: { contactId: "c9", existing: true } });
+      expect(fake.calls.some((c) => c.table === "contacts" && c.op === "insert")).toBe(false);
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("c9");
+    });
+
+    it("escapes wildcards in the email lookup", async () => {
+      const fake = seedVisit([{ id: "c9", company_id: "co1", name: "Xavier", email: "xavier@coop.com.br", is_active: true }]);
+      await addVisitHostAction("i1", { name: "Ana", email: "x_vier@coop.com.br" });
+      expect(fake.tables.trip_plan_items[0].host_contact_id).not.toBe("c9");
+      expect(fake.calls.some((c) => c.table === "contacts" && c.op === "insert")).toBe(true);
+    });
+
+    it("reactivates an inactive contact with that email", async () => {
+      const fake = seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: false }]);
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: true, value: { contactId: "c9", existing: true } });
+      expect(fake.tables.contacts[0].is_active).toBe(true);
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("c9");
+    });
+
+    it("reports a failed reactivation", async () => {
+      seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: false }], { "contacts:update": "boom" });
+      expect((await addVisitHostAction("i1", ana)).ok).toBe(false);
+    });
+
+    it("reuses the existing contact when two people add the same email at once", async () => {
+      const fake = seedVisit();
+      const real = h.admin as { from: (t: string) => unknown };
+      h.admin = {
+        ...real,
+        from: (t: string) => {
+          if (t !== "contacts") return real.from(t);
+          const reader = real.from(t) as { insert: unknown };
+          const racer: Record<string, unknown> = {
+            ...(reader as object),
+            insert: () => {
+              // The other person's insert lands first; ours hits the unique index.
+              fake.tables.contacts.push({ id: "c-other", company_id: "co1", name: "Ana S.", email: "ana@coop.com.br", is_active: true });
+              const failed: Record<string, unknown> = {
+                select: () => failed,
+                single: () => failed,
+                then: (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "contacts_company_email_unique"' } }).then(res),
+              };
+              return failed;
+            },
+          };
+          return racer;
+        },
+      };
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: true, value: { contactId: "c-other", existing: true } });
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("c-other");
+    });
+
+    it("explains bad input", async () => {
+      seedVisit();
+      expect(await addVisitHostAction("i1", { name: "  " })).toEqual({ ok: false, error: "Give the host a name." });
+      expect(await addVisitHostAction("i1", { name: "Ana", email: "Ana <ana@x.com>" })).toEqual({ ok: false, error: "That email address doesn't look right." });
+      expect(await addVisitHostAction("i1", { name: "Ana", role: "r".repeat(51) })).toEqual({ ok: false, error: "Keep the role under 50 characters." });
+      expect(await addVisitHostAction("i1", { name: "Ana", phone: "1".repeat(31) })).toEqual({ ok: false, error: "Keep the phone number under 30 characters." });
+    });
+
+    it("fails without touching the visit when the insert fails", async () => {
+      const fake = seedVisit([], { "contacts:insert": "boom" });
+      expect((await addVisitHostAction("i1", ana)).ok).toBe(false);
+      expect(fake.calls.some((c) => c.table === "trip_plan_items" && c.op === "update")).toBe(false);
+    });
+
+    it("is staff only", async () => {
+      seedVisit();
+      h.staff = false;
+      expect((await addVisitHostAction("i1", ana)).ok).toBe(false);
+    });
   });
 });

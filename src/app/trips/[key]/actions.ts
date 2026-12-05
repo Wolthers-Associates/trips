@@ -187,6 +187,76 @@ export async function setVisitHostAction(itemId: string, contactId: string | nul
   });
 }
 
+// sys's own check on contacts.email.
+const EMAIL_FORMAT = /^[^\s<>@]+@[^\s<>@.]+(\.[^\s<>@.]+)+$/;
+
+/** Saves a new person to sys's shared contacts under the visited office and makes them the visit's host. */
+export async function addVisitHostAction(
+  itemId: string,
+  person: { name: string; role?: string; email?: string; phone?: string },
+): Promise<ActionResult<{ contactId: string; existing: boolean }>> {
+  return attempt(async () => {
+    const name = (person.name ?? "").trim();
+    const role = (person.role ?? "").trim() || null;
+    const email = (person.email ?? "").trim() || null;
+    const phone = (person.phone ?? "").trim() || null;
+    if (!name || name.length > 200) throw new Error("HOST_NAME");
+    if (email && !EMAIL_FORMAT.test(email)) throw new Error("BAD_EMAIL");
+    if (role && role.length > 50) throw new Error("HOST_ROLE_LONG");
+    if (phone && phone.length > 30) throw new Error("HOST_PHONE_LONG");
+
+    const staff = await requireStaff();
+    const admin = createAdminClient();
+    const { data: item, error: itemError } = await admin.from("trip_plan_items").select("trip_id, company_id").eq("id", itemId).maybeSingle();
+    if (itemError) throw new Error(`Could not read visit: ${itemError.message}`);
+    if (!item || !item.company_id) throw new Error("ITEM_NOT_FOUND");
+    const companyId = item.company_id as string;
+
+    // The email is unique per office ignoring letter case, and the index counts inactive contacts too.
+    const findByEmail = async () => {
+      if (!email) return null;
+      const escaped = email.replace(/[\\%_]/g, "\\$&");
+      const { data, error } = await admin.from("contacts").select("id, is_active").eq("company_id", companyId).ilike("email", escaped).limit(1).maybeSingle();
+      if (error) throw new Error(`Could not look up contact: ${error.message}`);
+      return data as { id: string; is_active: boolean | null } | null;
+    };
+
+    let found = await findByEmail();
+    let contactId: string;
+    let existing = true;
+    if (!found) {
+      const { data, error } = await admin
+        .from("contacts")
+        .insert({ company_id: companyId, name, role, email, phone, is_active: true, created_by: staff.profileId })
+        .select("id")
+        .single();
+      if (error) {
+        const unique = (error as { code?: string }).code === "23505" || error.message.includes("contacts_company_email_unique");
+        if (!unique) throw new Error(`Could not save contact: ${error.message}`);
+        // Someone added the same email a moment ago; use theirs.
+        found = await findByEmail();
+        if (!found) throw new Error(`Could not save contact: ${error.message}`);
+      } else {
+        contactId = (data as { id: string }).id;
+        existing = false;
+      }
+    }
+    if (found) {
+      contactId = found.id;
+      if (found.is_active === false) {
+        const { error } = await admin.from("contacts").update({ is_active: true }).eq("id", found.id);
+        if (error) throw new Error(`Could not reactivate contact: ${error.message}`);
+      }
+    }
+
+    const { error } = await admin.from("trip_plan_items").update({ host_contact_id: contactId!, updated_at: new Date().toISOString() }).eq("id", itemId);
+    if (error) throw new Error(`Could not set host: ${error.message}`);
+    await touchPlan(item.trip_id);
+    await revalidateTrip(item.trip_id);
+    return { contactId: contactId!, existing };
+  });
+}
+
 export async function setStageAction(key: string, stage: TripStage): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
