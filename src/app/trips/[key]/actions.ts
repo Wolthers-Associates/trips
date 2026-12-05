@@ -1,5 +1,6 @@
 "use server";
 
+import { tripWeather } from "@/lib/weather/trip-weather";
 import { revalidatePath } from "next/cache";
 import { getViewer, requireStaff } from "@/lib/auth/viewer";
 import { addComment, type CommentInput } from "@/lib/trips/comments";
@@ -54,7 +55,7 @@ export async function previewOverviewAction(key: string, intro: string): Promise
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const trip = await loadTripView(tripId, { kind: "public" });
-  return renderOverviewEmail(trip, { intro, ...overviewUrls(trip) }).html;
+  return renderOverviewEmail(trip, { intro, ...overviewUrls(trip), weather: await tripWeather(trip) }).html;
 }
 
 export async function sendOverviewAction(key: string, args: { to: string[]; intro: string }): Promise<{ ok: boolean; error?: string }> {

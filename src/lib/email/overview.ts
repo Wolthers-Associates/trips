@@ -1,5 +1,6 @@
 import { driveDetail, driveHeadline, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayHeading, formatKm, formatShortDate, tripDays } from "@/lib/trips/format";
+import { formatWeather, WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 
 // The client overview email agreed with Daniel (mockup email-overview-v2 plus
@@ -63,7 +64,7 @@ function lines(item: PlanItem): Line[] {
 
 export function renderOverviewEmail(
   trip: TripView,
-  opts: { intro: string; onlineUrl: string; mapUrl: string },
+  opts: { intro: string; onlineUrl: string; mapUrl: string; weather?: Record<string, DayWeather> },
 ): { subject: string; html: string; text: string } {
   const items = sendable(trip.items);
   const drives = items.filter((i) => i.kind === "drive");
@@ -79,11 +80,16 @@ export function renderOverviewEmail(
   const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
   const html: string[] = [];
 
+  let hasWeather = false;
   planDays.forEach((day, index) => {
     const heading = formatDayHeading(day, days.indexOf(day) >= 0 ? days.indexOf(day) : index);
-    text.push(heading);
+    const w = opts.weather?.[day];
+    const forecast = w ? `${w.condition} · ${formatWeather(w)}` : "";
+    if (w) hasWeather = true;
+    text.push(forecast ? `${heading} · ${forecast}` : heading);
+    const forecastHtml = forecast ? ` <span style="font-weight:400;color:#555">· ${esc(forecast)}</span>` : "";
     html.push(
-      `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}</td></tr>`,
+      `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}${forecastHtml}</td></tr>`,
     );
     const dayItems = items.filter((i) => i.day === day).sort(byTime);
     const groups = split ? trip.groups.filter((g) => dayItems.some((i) => i.groupId === g.id)) : [null];
@@ -104,6 +110,11 @@ export function renderOverviewEmail(
     }
     text.push("");
   });
+
+  if (hasWeather) {
+    text.push(WEATHER_CREDIT, "");
+    html.push(`<tr><td style="padding:10px 0 0;font-size:11px;color:#888">${esc(WEATHER_CREDIT)}</td></tr>`);
+  }
 
   const mapCaption = `Full route · ${formatKm(totalM)} · about ${Math.round(totalH)}h driving`;
   text.push(`Route map: ${opts.mapUrl}`, mapCaption);

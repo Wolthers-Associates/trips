@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item, johJohTrip } from "@/test/trip-fixture";
+import type { DayWeather } from "@/lib/weather/format";
 import { makeDefaultIntro, renderOverviewEmail } from "./overview";
 
 const opts = { intro: "Hi", onlineUrl: "https://trips.wolthers.com/trips/JOH-JUL27", mapUrl: "https://trips.wolthers.com/trips/JOH-JUL27/map.png" };
@@ -74,5 +75,41 @@ describe("renderOverviewEmail", () => {
     const text = renderOverviewEmail(b, opts).text;
     expect(text).toContain("05:00 Pick up · Tivoli São Paulo");
     expect(text).not.toContain("Tivoli São Paulo, São Paulo");
+  });
+
+  describe("weather", () => {
+    const w: DayWeather = { condition: "Light rain", kind: "rain", highC: 27, lowC: 18, rainPercent: 60 };
+    const credit = "Source: Includes weather data from Google.";
+
+    it("puts the condition and forecast on the day heading, with no icon", () => {
+      const { html, text } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": w } });
+      expect(html).toContain("Light rain · 27° / 18° · 60% rain");
+      expect(html).not.toMatch(/<svg/);
+      expect(html.match(/<img/g)).toHaveLength(1);
+      expect(text).toContain("Day 1 · Tue 6 Jul · Light rain · 27° / 18° · 60% rain");
+    });
+
+    it("ends the day list with the credit, once", () => {
+      const { html, text } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": w } });
+      expect(html.split(credit)).toHaveLength(2);
+      expect(html.indexOf(credit)).toBeGreaterThan(html.lastIndexOf("Day "));
+      expect(html.indexOf(credit)).toBeLessThan(html.lastIndexOf("map.png"));
+      expect(text.split(credit)).toHaveLength(2);
+      expect(text.indexOf(credit)).toBeGreaterThan(text.lastIndexOf("Day "));
+      expect(text.indexOf(credit)).toBeLessThan(text.indexOf("Route map:"));
+    });
+
+    it("escapes the condition", () => {
+      const { html } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": { ...w, condition: "<b>x</b>" } } });
+      expect(html).not.toContain("<b>x</b>");
+      expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    });
+
+    it("is identical to today's output without weather", () => {
+      const base = renderOverviewEmail(johJohTrip(), opts);
+      expect(renderOverviewEmail(johJohTrip(), { ...opts, weather: {} })).toEqual(base);
+      expect(base.html).not.toContain(credit);
+      expect(base.text).not.toContain(credit);
+    });
   });
 });

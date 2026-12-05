@@ -10,6 +10,8 @@ vi.mock("resend", () => ({
   },
 }));
 
+vi.mock("@/lib/weather/trip-weather", () => ({ tripWeather: async () => ({}) }));
+
 import { sendOverview } from "./send";
 
 describe("sendOverview", () => {

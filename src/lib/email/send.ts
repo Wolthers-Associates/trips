@@ -1,6 +1,7 @@
 import { Resend } from "resend";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { TripView } from "@/lib/trips/types";
+import { tripWeather } from "@/lib/weather/trip-weather";
 import { renderOverviewEmail } from "./overview";
 
 export function overviewUrls(trip: TripView) {
@@ -20,7 +21,7 @@ export async function sendOverview(args: {
   sender: { name: string; email: string };
 }): Promise<void> {
   const { trip, to, intro, sender } = args;
-  const { subject, html, text } = renderOverviewEmail(trip, { intro, ...overviewUrls(trip) });
+  const { subject, html, text } = renderOverviewEmail(trip, { intro, ...overviewUrls(trip), weather: await tripWeather(trip) });
 
   const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
     from: process.env.EMAIL_FROM ?? "Wolthers Trips <trips@wolthers.com>",
