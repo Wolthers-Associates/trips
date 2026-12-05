@@ -5,7 +5,32 @@ const h = vi.hoisted(() => ({ admin: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 
-import { signPhotoUrls } from "./photos";
+import { removePhotoObjects, signPhotoUrls, thumbPathOf } from "./photos";
+
+describe("thumbPathOf", () => {
+  it("puts the thumbnail beside the photo", () => {
+    expect(thumbPathOf("n1/p1.jpg")).toBe("n1/p1.thumb.jpg");
+  });
+});
+
+describe("removePhotoObjects", () => {
+  it("removes each photo and its thumbnail in one call", async () => {
+    const fake = fakeAdmin({});
+    h.admin = fake.client;
+    await removePhotoObjects(["n1/p1.jpg", "n1/p2.jpg"]);
+    expect(fake.storageCalls).toEqual([
+      { bucket: "visit-note-photos", op: "remove", args: [["n1/p1.jpg", "n1/p1.thumb.jpg", "n1/p2.jpg", "n1/p2.thumb.jpg"]] },
+    ]);
+  });
+
+  it("makes no call for no photos, and throws when Storage fails", async () => {
+    const fake = fakeAdmin({}, {}, { "storage:remove": "down" });
+    h.admin = fake.client;
+    await removePhotoObjects([]);
+    expect(fake.storageCalls).toEqual([]);
+    await expect(removePhotoObjects(["n1/p1.jpg"])).rejects.toThrow("down");
+  });
+});
 
 describe("signPhotoUrls", () => {
   it("signs all paths in one call for an hour", async () => {

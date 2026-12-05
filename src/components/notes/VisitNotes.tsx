@@ -8,8 +8,24 @@ import NoteComposer from "./NoteComposer";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
 const HOME_ZONE = "America/Sao_Paulo";
+
 /** While a photo is being read, look again this often (the read may finish on another phone, or after the composer closed). */
 const PENDING_RELOAD_MS = 15_000;
+
+/**
+ * The server signs every photo link again on each load, with a new token, so the browser's cache never hits.
+ * A photo already shown keeps the links it has; a link it didn't have yet (a thumbnail stored since) is taken.
+ */
+function keepLinks(prev: VisitNote[], next: VisitNote[]): VisitNote[] {
+  const had = new Map(prev.flatMap((n) => n.photos.map((p) => [p.id, p] as const)));
+  return next.map((n) => ({
+    ...n,
+    photos: n.photos.map((p) => {
+      const old = had.get(p.id);
+      return old ? { ...p, url: old.url ?? p.url, thumbUrl: old.thumbUrl ?? p.thumbUrl } : p;
+    }),
+  }));
+}
 
 // The Notes section of one company visit, on the staff calendar's visit popover and on the trip page.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
@@ -42,6 +58,9 @@ export default function VisitNotes({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const latest = useRef(0);
+  // A link expired: the next reload that lands takes the server's links as they are.
+  const freshLinks = useRef(false);
+  const fetchingLinks = useRef(false);
 
   const reload = useCallback(async (): Promise<boolean> => {
     const ticket = ++latest.current;
@@ -50,9 +69,12 @@ export default function VisitNotes({
       if (!res.ok) return false;
       const body = (await res.json()) as { notes?: VisitNote[]; canWrite?: boolean };
       if (!Array.isArray(body.notes)) return false;
+      const next = body.notes;
       // An older reload that answers late must not undo a newer one.
       if (ticket === latest.current) {
-        setNotes(body.notes);
+        const fresh = freshLinks.current;
+        freshLinks.current = false;
+        setNotes((prev) => (fresh ? next : keepLinks(prev, next)));
         if (typeof body.canWrite === "boolean") setWritable(body.canWrite);
       }
       return true;
@@ -62,6 +84,16 @@ export default function VisitNotes({
   }, [itemId]);
 
   const changed = useCallback(() => void reload(), [reload]);
+
+  // Signed links last an hour: a page left open finds them expired. One reload at a time, however many photos ask.
+  const linksExpired = useCallback(() => {
+    freshLinks.current = true;
+    if (fetchingLinks.current) return;
+    fetchingLinks.current = true;
+    void reload().finally(() => {
+      fetchingLinks.current = false;
+    });
+  }, [reload]);
 
   // Looks again after each try, even one with no signal. Stops by itself once a reload comes back with
   // nothing pending: the server reports a photo still pending after 2 minutes as failed.
@@ -112,6 +144,7 @@ export default function VisitNotes({
                   }}
                   onCancel={() => setEditingId(null)}
                   onChanged={changed}
+                  onLinksExpired={linksExpired}
                 />
               ) : (
                 <NoteCard
@@ -124,6 +157,7 @@ export default function VisitNotes({
                     void reload();
                   }}
                   onChanged={changed}
+                  onLinksExpired={linksExpired}
                 >
                   {crop && (
                     <CropEstimateBox
@@ -163,6 +197,7 @@ export default function VisitNotes({
               if (hadDraft) void reload();
             }}
             onChanged={changed}
+            onLinksExpired={linksExpired}
           />
         ) : (
           <button

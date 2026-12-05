@@ -230,7 +230,7 @@ describe("deleteVisitNoteAction", () => {
   it("lets staff delete a client's note, removing the photo objects first", async () => {
     const fake = seed();
     expect(await deleteVisitNoteAction("n2")).toEqual({ ok: true });
-    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n2/p1.jpg"]] }]);
+    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n2/p1.jpg", "n2/p1.thumb.jpg"]] }]);
     expect(fake.tables.company_visit_notes.map((n) => n.id)).toEqual(["n1"]);
   });
 
@@ -301,21 +301,49 @@ describe("photoUploadsAction", () => {
     expect(writes(fake.calls)).toEqual([]);
   });
 
-  it("inserts pending rows after the existing ones and signs one upload per photo", async () => {
+  type Slot = { photoId: string; path: string; token: string; thumb: { path: string; token: string } | null };
+
+  it("inserts pending rows after the existing ones and signs an upload for each photo and its thumbnail", async () => {
     const fake = seed();
     fake.tables.company_visit_note_photos.length = 0;
     const r = await photoUploadsAction("n1", [{ width: 1999.6, height: 1500 }, { width: 800, height: 600 }]);
     expect(r.ok).toBe(true);
     const rows = fake.tables.company_visit_note_photos;
     expect(rows).toHaveLength(2);
-    const value = (r as { value: { photoId: string; path: string; token: string }[] }).value;
+    const value = (r as { value: Slot[] }).value;
     value.forEach((v, i) => {
       expect(v.path).toBe(`n1/${v.photoId}.jpg`);
       expect(rows[i]).toMatchObject({ id: v.photoId, note_id: "n1", storage_path: v.path, transcript_status: "pending", sort: i });
       expect(v.token).toBe(`tok-${v.path}`);
+      // Beside the photo, in the same private bucket; no row of its own.
+      expect(v.thumb).toEqual({ path: `n1/${v.photoId}.thumb.jpg`, token: `tok-n1/${v.photoId}.thumb.jpg` });
     });
     expect(rows[0]).toMatchObject({ width: 2000, height: 1500 });
-    expect(fake.storageCalls.filter((c) => c.op === "createSignedUploadUrl")).toHaveLength(2);
+    expect(fake.storageCalls.filter((c) => c.op === "createSignedUploadUrl").map((c) => c.args[0])).toEqual(
+      value.flatMap((v) => [v.path, v.thumb!.path]),
+    );
+  });
+
+  it("still gives the photo's slot when the thumbnail's can't be signed", async () => {
+    const fake = seed();
+    const storage = fake.client.storage;
+    h.admin = {
+      ...fake.client,
+      storage: {
+        from: (bucket: string) => ({
+          ...storage.from(bucket),
+          createSignedUploadUrl: async (path: string) =>
+            path.endsWith(".thumb.jpg") ? { data: null, error: { message: "down" } } : storage.from(bucket).createSignedUploadUrl(path),
+        }),
+      },
+    };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await photoUploadsAction("n1", [{ width: 5, height: 5 }]);
+    expect(r.ok).toBe(true);
+    const [slot] = (r as { value: Slot[] }).value;
+    expect(slot).toMatchObject({ path: `n1/${slot.photoId}.jpg`, token: `tok-n1/${slot.photoId}.jpg`, thumb: null });
+    expect(fake.tables.company_visit_note_photos.some((p) => p.id === slot.photoId)).toBe(true);
+    err.mockRestore();
   });
 
   it("continues sort after the note's existing photos", async () => {
@@ -365,7 +393,7 @@ describe("deletePhotoAction", () => {
   it("removes the object, then the row", async () => {
     const fake = seed();
     expect(await deletePhotoAction("p2")).toEqual({ ok: true });
-    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n1/p2.jpg"]] }]);
+    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n1/p2.jpg", "n1/p2.thumb.jpg"]] }]);
     expect(fake.tables.company_visit_note_photos.map((p) => p.id)).toEqual(["p1"]);
   });
 

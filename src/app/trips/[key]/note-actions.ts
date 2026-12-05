@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
 import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
-import { PHOTO_BUCKET, removePhotoObjects } from "@/lib/notes/photos";
+import { PHOTO_BUCKET, removePhotoObjects, thumbPathOf } from "@/lib/notes/photos";
 import { companyDisplayName } from "@/lib/companies/display";
 import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
 import { estimateSourceFor } from "@/lib/crop-estimates/source";
@@ -145,10 +145,13 @@ export async function setTranscriptAction(photoId: string, text: string): Promis
 const MAX_PHOTOS = 10;
 const MAX_SIDE = 10_000;
 
+/** Where the browser uploads one photo, and its thumbnail (null if that slot couldn't be signed: the card shows the photo). */
+type UploadSlot = { photoId: string; path: string; token: string; thumb: { path: string; token: string } | null };
+
 export async function photoUploadsAction(
   noteId: string,
   photos: { width: number; height: number }[],
-): Promise<ActionResult<{ photoId: string; path: string; token: string }[]>> {
+): Promise<ActionResult<UploadSlot[]>> {
   return attempt(async () => {
     const reader = await requireReader();
     if (photos.length === 0) return [];
@@ -179,12 +182,23 @@ export async function photoUploadsAction(
     const { error: insertError } = await admin.from("company_visit_note_photos").insert(prepared.map((p) => p.row));
     if (insertError) throw new Error(`Photo insert failed: ${insertError.message}`);
 
-    const out: { photoId: string; path: string; token: string }[] = [];
+    const out: UploadSlot[] = [];
     try {
       for (const p of prepared) {
-        const { data, error: signError } = await admin.storage.from(PHOTO_BUCKET).createSignedUploadUrl(p.path);
-        if (signError || !data) throw new Error(`Upload URL failed: ${signError?.message ?? "no data"}`);
-        out.push({ photoId: p.photoId, path: p.path, token: data.token });
+        const thumbPath = thumbPathOf(p.path);
+        const [main, thumb] = await Promise.all([
+          admin.storage.from(PHOTO_BUCKET).createSignedUploadUrl(p.path),
+          admin.storage.from(PHOTO_BUCKET).createSignedUploadUrl(thumbPath),
+        ]);
+        if (main.error || !main.data) throw new Error(`Upload URL failed: ${main.error?.message ?? "no data"}`);
+        // The thumbnail is a nicety: without its slot the photo still goes up.
+        if (thumb.error || !thumb.data) console.error("Thumbnail upload URL failed", thumb.error?.message ?? "no data");
+        out.push({
+          photoId: p.photoId,
+          path: p.path,
+          token: main.data.token,
+          thumb: thumb.error || !thumb.data ? null : { path: thumbPath, token: thumb.data.token },
+        });
       }
     } catch (e) {
       // No orphan pending rows: take back what we just inserted.

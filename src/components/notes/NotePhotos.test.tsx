@@ -22,6 +22,7 @@ import NotePhotos from "./NotePhotos";
 const photo = (id: string, extra: Partial<NotePhoto> = {}): NotePhoto => ({
   id,
   url: `https://storage.test/sign/n1/${id}.jpg`,
+  thumbUrl: `https://storage.test/sign/n1/${id}.thumb.jpg`,
   width: 2000,
   height: 1500,
   transcript: null,
@@ -63,11 +64,11 @@ beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset();
   fetchMock = vi.fn(async () => readReply("done", "typed"));
   vi.stubGlobal("fetch", fetchMock);
-  h.resize.mockImplementation(async (f: File) => ({ blob: new Blob([f.name]), width: 1200, height: 900 }));
+  h.resize.mockImplementation(async (f: File) => ({ blob: new Blob([f.name]), width: 1200, height: 900, thumb: new Blob([`thumb of ${f.name}`]) }));
   let n = 0;
   h.uploads.mockImplementation(async () => {
     n += 1;
-    return { ok: true, value: [{ photoId: `new${n}`, path: `n1/new${n}.jpg`, token: `tok${n}` }] };
+    return { ok: true, value: [{ photoId: `new${n}`, path: `n1/new${n}.jpg`, token: `tok${n}`, thumb: { path: `n1/new${n}.thumb.jpg`, token: `thumbtok${n}` } }] };
   });
   h.upload.mockResolvedValue(undefined);
   h.deletePhoto.mockResolvedValue({ ok: true });
@@ -230,14 +231,21 @@ describe("NotePhotos: adding photos", () => {
     expect(screen.getByText(LIMIT)).toBeInTheDocument();
   });
 
-  it("resizes, asks for an upload slot, uploads and reads each photo in turn", async () => {
+  it("resizes, asks for an upload slot, uploads the photo then its thumbnail, and reads each photo in turn", async () => {
     const { onChanged } = setup({ canEdit: true });
     choose([file("a.jpg"), file("b.heic", "image/heic")]);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(h.resize.mock.calls.map((c) => (c[0] as File).name)).toEqual(["a.jpg", "b.heic"]);
     expect(h.uploads).toHaveBeenNthCalledWith(1, "n1", [{ width: 1200, height: 900 }]);
-    expect(h.upload).toHaveBeenNthCalledWith(1, "n1/new1.jpg", "tok1", expect.any(Blob));
-    expect(h.upload).toHaveBeenNthCalledWith(2, "n1/new2.jpg", "tok2", expect.any(Blob));
+    expect(h.upload.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ["n1/new1.jpg", "tok1"],
+      ["n1/new1.thumb.jpg", "thumbtok1"],
+      ["n1/new2.jpg", "tok2"],
+      ["n1/new2.thumb.jpg", "thumbtok2"],
+    ]);
+    const resized = await h.resize.mock.results[0].value;
+    expect(h.upload.mock.calls[0][2]).toBe(resized.blob);
+    expect(h.upload.mock.calls[1][2]).toBe(resized.thumb);
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/visit-notes/photos/new1/read", { method: "POST" });
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/visit-notes/photos/new2/read", { method: "POST" });
     // The author's transcripts come back editable.
@@ -259,7 +267,7 @@ describe("NotePhotos: adding photos", () => {
     const ensureNoteId = vi.fn(async () => "fresh");
     setup({ noteId: null, canEdit: true, ensureNoteId });
     choose([file("a.jpg"), file("b.jpg")]);
-    await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(4));
     expect(ensureNoteId).toHaveBeenCalledTimes(1);
     expect(h.uploads.mock.calls.map((c) => c[0])).toEqual(["fresh", "fresh"]);
   });
@@ -324,10 +332,10 @@ describe("NotePhotos: adding photos", () => {
     Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
     try {
       const second = deferred<void>();
-      h.upload.mockResolvedValueOnce(undefined).mockReturnValueOnce(second.promise);
+      h.upload.mockImplementation(async (path: string) => (path === "n1/new2.jpg" ? second.promise : undefined));
       const { unmount } = setup({ canEdit: true });
       choose([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
-      await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(3));
       expect(create).toHaveBeenCalledTimes(1);
       unmount();
       expect(revoke.mock.calls).toEqual([["blob:preview-1"]]);
@@ -346,8 +354,94 @@ describe("NotePhotos: adding photos", () => {
   it("adds only as many as fit under 10, and says so", async () => {
     setup({ canEdit: true, photos: Array.from({ length: 9 }, (_, i) => photo(`p${i}`)) });
     choose([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
-    await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(1));
+    // One photo, and its thumbnail.
+    await waitFor(() => expect(h.upload).toHaveBeenCalledTimes(2));
     expect(screen.getByText(LIMIT)).toBeInTheDocument();
     expect(h.resize).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("NotePhotos: thumbnails and links", () => {
+  // alt="" (the button names it), so not an "img" role: found by tag.
+  const thumbImg = (n: number) => screen.getByRole("button", { name: `Open photo ${n}` }).querySelector("img");
+
+  it("shows the thumbnail on the card, loaded lazily, and the photo itself in the larger view", () => {
+    setup({ photos: [photo("p1")] });
+    const img = thumbImg(1)!;
+    expect(img).toHaveAttribute("src", "https://storage.test/sign/n1/p1.thumb.jpg");
+    expect(img).toHaveAttribute("loading", "lazy");
+    expect(img).toHaveAttribute("decoding", "async");
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    expect(within(screen.getByRole("dialog", { name: "Photo 1" })).getByRole("img")).toHaveAttribute("src", "https://storage.test/sign/n1/p1.jpg");
+  });
+
+  it("shows the photo itself on the card when no thumbnail is stored", () => {
+    setup({ photos: [photo("p1", { thumbUrl: null })] });
+    expect(thumbImg(1)).toHaveAttribute("src", "https://storage.test/sign/n1/p1.jpg");
+  });
+
+  it("falls back to the photo once when the thumbnail fails, then asks for fresh links once if that fails too", () => {
+    const onLinksExpired = vi.fn();
+    setup({ photos: [photo("p1")], onLinksExpired });
+    fireEvent.error(thumbImg(1)!);
+    expect(thumbImg(1)).toHaveAttribute("src", "https://storage.test/sign/n1/p1.jpg");
+    expect(onLinksExpired).not.toHaveBeenCalled();
+    fireEvent.error(thumbImg(1)!);
+    expect(onLinksExpired).toHaveBeenCalledTimes(1);
+    // No broken image meanwhile: the card says which photo it is.
+    expect(thumbImg(1)).toBeNull();
+    expect(screen.getByText("Photo 1")).toBeInTheDocument();
+  });
+
+  it("shows fresh links when they come, and asks again only after one has loaded", () => {
+    const onLinksExpired = vi.fn();
+    const { rerender } = setup({ photos: [photo("p1", { thumbUrl: null })], onLinksExpired });
+    fireEvent.error(thumbImg(1)!);
+    expect(onLinksExpired).toHaveBeenCalledTimes(1);
+    rerender({ photos: [photo("p1", { url: "https://storage.test/sign/n1/p1.jpg?fresh=1", thumbUrl: null })], onLinksExpired });
+    expect(thumbImg(1)).toHaveAttribute("src", "https://storage.test/sign/n1/p1.jpg?fresh=1");
+    // A photo that is really gone: no second reload, no loop.
+    fireEvent.error(thumbImg(1)!);
+    expect(onLinksExpired).toHaveBeenCalledTimes(1);
+    rerender({ photos: [photo("p1", { url: "https://storage.test/sign/n1/p1.jpg?fresh=2", thumbUrl: null })], onLinksExpired });
+    fireEvent.load(thumbImg(1)!);
+    // An hour later the link expires again: that asks once more.
+    fireEvent.error(thumbImg(1)!);
+    expect(onLinksExpired).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for fresh links when the larger view's photo fails, and says it can't be shown meanwhile", () => {
+    const onLinksExpired = vi.fn();
+    setup({ photos: [photo("p1")], onLinksExpired });
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    const viewer = screen.getByRole("dialog", { name: "Photo 1" });
+    fireEvent.error(within(viewer).getByRole("img"));
+    expect(onLinksExpired).toHaveBeenCalledTimes(1);
+    expect(within(viewer).getByText("This photo can't be shown right now.")).toBeInTheDocument();
+    // The card keeps its thumbnail, which still loads.
+    expect(thumbImg(1)).toHaveAttribute("src", "https://storage.test/sign/n1/p1.thumb.jpg");
+  });
+
+  it("keeps the photo, and says nothing, when its thumbnail doesn't upload", async () => {
+    h.upload.mockImplementation(async (path: string) => {
+      if (path.endsWith(".thumb.jpg")) throw new Error("Failed to fetch");
+    });
+    setup({ canEdit: true });
+    choose([file("a.jpg"), file("b.jpg")]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(h.deletePhoto).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(h.upload).toHaveBeenCalledTimes(4);
+  });
+
+  it("uploads no thumbnail when none could be made, or no slot was given for one", async () => {
+    h.resize.mockImplementationOnce(async () => ({ blob: new Blob(["a"]), width: 10, height: 10, thumb: null }));
+    h.uploads
+      .mockResolvedValueOnce({ ok: true, value: [{ photoId: "new1", path: "n1/new1.jpg", token: "tok1", thumb: { path: "n1/new1.thumb.jpg", token: "t1" } }] })
+      .mockResolvedValueOnce({ ok: true, value: [{ photoId: "new2", path: "n1/new2.jpg", token: "tok2", thumb: null }] });
+    setup({ canEdit: true });
+    choose([file("a.jpg"), file("b.jpg")]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(h.upload.mock.calls.map((c) => c[0])).toEqual(["n1/new1.jpg", "n1/new2.jpg"]);
   });
 });

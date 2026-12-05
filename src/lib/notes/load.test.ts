@@ -56,12 +56,38 @@ describe("notesForItems", () => {
     expect(fake.calls.filter((c) => c.table === "company_visit_note_photos")).toHaveLength(1);
   });
 
-  it("fills urls from one batched signing call over readable notes' photos only", async () => {
+  it("fills urls and thumbnail urls from one batched signing call over readable notes' photos only", async () => {
     const fake = seed();
     const out = await notesForItems(["i1"], host);
     expect(out.i1[0].photos.map((p) => p.url)).toEqual(["https://storage.test/sign/n2/p1.jpg", "https://storage.test/sign/n2/p2.jpg"]);
+    expect(out.i1[0].photos.map((p) => p.thumbUrl)).toEqual(["https://storage.test/sign/n2/p1.thumb.jpg", "https://storage.test/sign/n2/p2.thumb.jpg"]);
     expect(fake.storageCalls).toHaveLength(1);
-    expect([...(fake.storageCalls[0].args[0] as string[])].sort()).toEqual(["n2/p1.jpg", "n2/p2.jpg"]);
+    expect([...(fake.storageCalls[0].args[0] as string[])].sort()).toEqual(["n2/p1.jpg", "n2/p1.thumb.jpg", "n2/p2.jpg", "n2/p2.thumb.jpg"]);
+  });
+
+  it("gives a photo with no thumbnail stored a null thumbUrl, and still its url", async () => {
+    const fake = seed();
+    const storage = fake.client.storage;
+    // Storage signs each path on its own: a missing object comes back with an error, the rest are signed.
+    h.admin = {
+      ...fake.client,
+      storage: {
+        from: (bucket: string) => ({
+          ...storage.from(bucket),
+          createSignedUrls: async (paths: string[]) => ({
+            data: paths.map((path) =>
+              path === "n2/p2.thumb.jpg" ? { path, signedUrl: null, error: "Object not found" } : { path, signedUrl: `https://storage.test/sign/${path}`, error: null },
+            ),
+            error: null,
+          }),
+        }),
+      },
+    };
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1[0].photos.map((p) => [p.id, p.url, p.thumbUrl])).toEqual([
+      ["p1", "https://storage.test/sign/n2/p1.jpg", "https://storage.test/sign/n2/p1.thumb.jpg"],
+      ["p2", "https://storage.test/sign/n2/p2.jpg", null],
+    ]);
   });
 
   it("makes no signing call when no readable note has photos", async () => {
@@ -77,7 +103,7 @@ describe("notesForItems", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const out = await notesForItems(["i1"], host);
     expect(out.i1.map((n) => n.id)).toEqual(["n2", "n3"]);
-    expect(out.i1[0].photos.map((p) => p.url)).toEqual([null, null]);
+    expect(out.i1[0].photos.map((p) => [p.url, p.thumbUrl])).toEqual([[null, null], [null, null]]);
     expect(err).toHaveBeenCalledTimes(1);
     expect(String(err.mock.calls[0][0])).toMatch(/^Photo links:/);
     err.mockRestore();

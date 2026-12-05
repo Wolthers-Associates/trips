@@ -69,7 +69,7 @@ const note: VisitNote = {
   canDelete: false,
   createdAt: "2027-07-06T18:00:00Z",
   updatedAt: "2027-07-06T18:00:00Z",
-  photos: [{ id: "p1", url: PHOTO_URL, width: 800, height: 600, transcript: "Safra 26/27", status: "done" }],
+  photos: [{ id: "p1", url: PHOTO_URL, thumbUrl: PHOTO_URL.replace("p1.jpg", "p1.thumb.jpg"), width: 800, height: 600, transcript: "Safra 26/27", status: "done" }],
   cropEstimate: null,
 };
 

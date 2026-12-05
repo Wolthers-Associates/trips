@@ -11,7 +11,10 @@ export interface NoteDoc {
 
 export interface NotePhoto {
   id: string;
+  /** The photo itself (up to 2,000 px), for the larger view; a signed link that expires after an hour. */
   url: string | null;
+  /** The 320 px copy the cards show; null if none is stored, and the card shows `url`. */
+  thumbUrl: string | null;
   width: number | null;
   height: number | null;
   transcript: string | null;

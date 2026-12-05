@@ -98,7 +98,15 @@ describe("GET /api/visit-notes", () => {
     expect(body.notes[0]).toMatchObject({ mine: true, canEdit: true, canDelete: true, authorName: "Daniel" });
     expect(body.notes[1]).toMatchObject({ mine: false, canEdit: false, canDelete: true, shareWithHost: true });
     expect(body.notes[1].photos).toEqual([
-      { id: "p1", url: "https://storage.test/sign/staff-shared/p1.jpg", width: 10, height: 20, transcript: "hi", status: "done" },
+      {
+        id: "p1",
+        url: "https://storage.test/sign/staff-shared/p1.jpg",
+        thumbUrl: "https://storage.test/sign/staff-shared/p1.thumb.jpg",
+        width: 10,
+        height: 20,
+        transcript: "hi",
+        status: "done",
+      },
     ]);
   });
 

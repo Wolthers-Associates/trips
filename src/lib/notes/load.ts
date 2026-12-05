@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canReadNote, isAuthor, type NoteReader } from "./access";
-import { signPhotoUrls } from "./photos";
+import { signPhotoUrls, thumbPathOf } from "./photos";
 import { cleanDoc, EMPTY_DOC } from "./doc";
 import type { NotePhoto, TranscriptStatus, VisitNote } from "./types";
 
@@ -32,10 +32,13 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
     .order("sort", { ascending: true });
   if (photoError) throw new Error(`Note photos read failed: ${photoError.message}`);
 
-  // A Storage outage must not take the notes down: photos just show no link.
+  // Each photo and its thumbnail, signed in one call (signing downloads nothing). A thumbnail that isn't stored
+  // comes back unsigned, and the card shows the photo. A Storage outage must not take the notes down: photos just
+  // show no link.
   let urls = new Map<string, string>();
   try {
-    urls = await signPhotoUrls((photoRows ?? []).map((p) => p.storage_path as string).filter(Boolean));
+    const paths = (photoRows ?? []).map((p) => p.storage_path as string).filter(Boolean);
+    urls = await signPhotoUrls([...paths, ...paths.map(thumbPathOf)]);
   } catch (e) {
     console.error("Photo links:", e instanceof Error ? e.message : e);
   }
@@ -51,6 +54,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
     list.push({
       id: p.id,
       url: urls.get(p.storage_path as string) ?? null,
+      thumbUrl: p.storage_path ? (urls.get(thumbPathOf(p.storage_path as string)) ?? null) : null,
       width: p.width ?? null,
       height: p.height ?? null,
       transcript: p.transcript ?? null,

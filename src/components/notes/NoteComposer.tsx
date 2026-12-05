@@ -19,6 +19,7 @@ export default function NoteComposer({
   onSaved,
   onCancel,
   onChanged,
+  onLinksExpired,
 }: {
   itemId: string;
   /** The note being edited; for a new note, the note its first photo created (once the list has it). */
@@ -28,6 +29,8 @@ export default function NoteComposer({
   onSaved: () => void;
   onCancel: () => void;
   onChanged: () => void;
+  /** A photo's link no longer loads: reload the notes with fresh links. */
+  onLinksExpired?: () => void;
 }) {
   const tone = TONES[surface];
   const [editing] = useState(note !== null);
@@ -147,6 +150,7 @@ export default function NoteComposer({
         ensureNoteId={ensureNoteId}
         onChanged={onChanged}
         onBusyChange={setUploading}
+        onLinksExpired={onLinksExpired}
       />
       <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
         <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />

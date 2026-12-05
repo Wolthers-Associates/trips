@@ -37,6 +37,7 @@ export default function NoteCard({
   onEdit,
   onDeleted,
   onChanged,
+  onLinksExpired,
   children,
 }: {
   note: VisitNote;
@@ -45,6 +46,8 @@ export default function NoteCard({
   onEdit: () => void;
   onDeleted: (noteId: string) => void;
   onChanged: () => void;
+  /** A photo's link no longer loads: reload the notes with fresh links. */
+  onLinksExpired?: () => void;
   children?: ReactNode;
 }) {
   const tone = TONES[surface];
@@ -82,7 +85,15 @@ export default function NoteCard({
         </div>
       )}
       {note.photos.length > 0 && (
-        <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} />
+        <NotePhotos
+          noteId={note.id}
+          photos={note.photos}
+          canEdit={false}
+          canRetry={note.canDelete}
+          surface={surface}
+          onChanged={onChanged}
+          onLinksExpired={onLinksExpired}
+        />
       )}
       {children}
       {(note.canEdit || note.canDelete) && (

@@ -3,10 +3,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const PHOTO_BUCKET = "visit-note-photos";
 
-/** Removes photo objects from Storage. Throws if Storage says no, so callers stop before touching rows. */
+/** The small copy the cards show, stored beside the photo: `{note_id}/{photo_id}.thumb.jpg`. */
+export function thumbPathOf(path: string): string {
+  return `${path.replace(/\.jpg$/, "")}.thumb.jpg`;
+}
+
+/**
+ * Removes photos and their thumbnails from Storage, in one call. A thumbnail that was never stored is skipped by
+ * Storage. Throws if Storage says no, so callers stop before touching rows.
+ */
 export async function removePhotoObjects(paths: string[]): Promise<void> {
   if (paths.length === 0) return;
-  const { error } = await createAdminClient().storage.from(PHOTO_BUCKET).remove(paths);
+  const { error } = await createAdminClient().storage.from(PHOTO_BUCKET).remove(paths.flatMap((p) => [p, thumbPathOf(p)]));
   if (error) throw new Error(`Photo removal failed: ${error.message}`);
 }
 

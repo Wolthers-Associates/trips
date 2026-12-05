@@ -140,14 +140,14 @@ describe("VisitNotes: the list", () => {
   });
 
   it("shows a note's photos with their reading status", () => {
-    show({ initial: [note("ph", { photos: [{ id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" }] })] });
+    show({ initial: [note("ph", { photos: [{ id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" }] })] });
     expect(within(cards()[0]).getByText("Reading…")).toBeInTheDocument();
   });
 
   it("reloads every 15 seconds while a photo is still being read, and stops once none is", async () => {
     vi.useFakeTimers();
     try {
-      const pending = { id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" as const };
+      const pending = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" as const };
       listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "done", transcript: "Safra 26/27" }] })], canWrite: true };
       show({ initial: [note("ph", { photos: [pending] })] });
       await act(async () => {
@@ -172,7 +172,7 @@ describe("VisitNotes: the list", () => {
   it("keeps looking while a photo is pending, even after a reload with no signal", async () => {
     vi.useFakeTimers();
     try {
-      const pending = { id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" as const };
+      const pending = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" as const };
       listReplies.push(new TypeError("Failed to fetch"), 500);
       listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "failed" }] })], canWrite: true };
       show({ initial: [note("ph", { photos: [pending] })] });
@@ -203,6 +203,58 @@ describe("VisitNotes: the list", () => {
     const section = screen.getByRole("region", { name: "Notes" });
     expect(section.innerHTML).toContain("it-");
     expect(section.innerHTML).not.toContain("cal-");
+  });
+});
+
+describe("VisitNotes: photo links", () => {
+  const signed = (id: string, token: string) => ({
+    id,
+    url: `https://s/${id}.jpg?token=${token}`,
+    thumbUrl: `https://s/${id}.thumb.jpg?token=${token}`,
+    width: 1,
+    height: 1,
+    transcript: "typed",
+    status: "done" as const,
+  });
+  const thumbOf = (n: number) => screen.getByRole("button", { name: `Open photo ${n}` }).querySelector("img");
+  const MINE_PLAIN = note("plain", { mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T10:00:00Z" });
+
+  it("keeps a photo's links across reloads, so the browser doesn't fetch it again", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const first = signed("p1", "a");
+    // Each reload signs every link again, with a new token.
+    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "b"), signed("p2", "b")] })], canWrite: true });
+    show({ initial: [MINE_PLAIN, note("ph", { photos: [first, { ...signed("p2", "a"), thumbUrl: null }] })] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(thumbOf(1)).toHaveAttribute("src", first.thumbUrl);
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    expect(within(screen.getByRole("dialog", { name: "Photo 1" })).getByRole("img")).toHaveAttribute("src", first.url);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    // A thumbnail that wasn't there before is taken.
+    expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=b");
+  });
+
+  it("reloads once with fresh links when a photo's link has expired", async () => {
+    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "fresh")] })], canWrite: true });
+    show({ initial: [note("ph", { photos: [signed("p1", "old")] })] });
+    fireEvent.error(thumbOf(1)!);
+    // The thumbnail fell back to the photo, whose link has expired too.
+    fireEvent.error(thumbOf(1)!);
+    await waitFor(() => expect(thumbOf(1)).toHaveAttribute("src", "https://s/p1.thumb.jpg?token=fresh"));
+    expect(listCalls()).toHaveLength(1);
+  });
+
+  it("asks for fresh links only once while that reload is on its way", async () => {
+    let answer!: (v: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    show({ initial: [note("ph", { photos: [{ ...signed("p1", "old"), thumbUrl: null }, { ...signed("p2", "old"), thumbUrl: null }] })] });
+    fireEvent.error(thumbOf(1)!);
+    fireEvent.error(thumbOf(2)!);
+    expect(listCalls()).toHaveLength(1);
+    await act(async () => answer({ ok: true, status: 200, json: async () => ({ notes: [note("ph", { photos: [signed("p1", "new"), signed("p2", "new")] })], canWrite: true }) }));
+    await waitFor(() => expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=new"));
   });
 });
 
@@ -322,7 +374,7 @@ describe("VisitNotes: photos on a new note", () => {
   it("doesn't list the note being written while its photos go up", async () => {
     // Every reload now has the new note, with its photo.
     listDefault = {
-      notes: [NEWER, note("n-new", { mine: true, canEdit: true, canDelete: true, photos: [{ id: "ph1", url: "https://s/ph1.jpg", width: 1, height: 1, transcript: "typed", status: "done" }] })],
+      notes: [NEWER, note("n-new", { mine: true, canEdit: true, canDelete: true, photos: [{ id: "ph1", url: "https://s/ph1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" }] })],
       canWrite: true,
     };
     show({ initial: [NEWER] });
