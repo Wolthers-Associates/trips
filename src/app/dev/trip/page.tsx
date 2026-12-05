@@ -6,7 +6,7 @@ import ItineraryPage from "@/components/itinerary/ItineraryPage";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import type { TripComment } from "@/lib/trips/comments";
 import { tripTimeZone, todayIn } from "@/lib/trips/time-zone";
-import { duringTrip, sampleTrip } from "../sample-trip";
+import { duringTrip, sampleTrip, sampleWeather } from "../sample-trip";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -35,7 +35,7 @@ export default async function DevTripPage({ searchParams }: Props) {
         ? { name: "Thomas Johansson", audience: "client" as const, email: "thomas@johjoh.com" }
         : { name: "Daniel Wolthers", audience: "staff" as const };
   return (
-    <ItineraryPage trip={trip} isStaff={isStaff} account={account} theme={theme}>
+    <ItineraryPage trip={trip} isStaff={isStaff} account={account} theme={theme} weather={sampleWeather(trip)}>
       <CommentsSection tripKey={trip.key} comments={SAMPLE_COMMENTS} staffName={isStaff ? "Daniel Wolthers" : null} />
     </ItineraryPage>
   );

@@ -1,3 +1,4 @@
+import type { DayWeather } from "@/lib/weather/format";
 import type { TripView } from "@/lib/trips/types";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
@@ -54,4 +55,16 @@ export function shiftTripDays(trip: TripView, days: number): TripView {
 /** Shifts the trip so its second day (startDate + 1) is `today`. */
 export function duringTrip(trip: TripView, today: string): TripView {
   return shiftTripDays(trip, daysBetween(addDays(trip.startDate, 1), today));
+}
+
+// Development only: made-up forecasts for each day of a sample trip, so the weather line can be seen without Google.
+export function sampleWeather(trip: TripView): Record<string, DayWeather> {
+  const kinds: DayWeather[] = [
+    { condition: "Light rain", kind: "rain", highC: 27, lowC: 18, rainPercent: 60 },
+    { condition: "Mostly sunny", kind: "partly", highC: 29, lowC: 16, rainPercent: 10 },
+    { condition: "Clear", kind: "sun", highC: 31, lowC: 15, rainPercent: 0 },
+    { condition: "Thunderstorms", kind: "storm", highC: 24, lowC: 17, rainPercent: 85 },
+  ];
+  const days = [...new Set(trip.items.map((i) => i.day))].sort();
+  return Object.fromEntries(days.map((d, n) => [d, kinds[n % kinds.length]]));
 }

@@ -6,7 +6,7 @@ import AppBar from "@/components/shell/AppBar";
 import VisitorBar from "@/components/shell/VisitorBar";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import { sampleTrip } from "../sample-trip";
+import { sampleTrip, sampleWeather } from "../sample-trip";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -27,7 +27,7 @@ export default async function DevCalendarPage({ searchParams }: Props) {
   const theme = parseTheme(jar.get(THEME_COOKIE)?.value);
   const trip = sampleTrip();
   if (audience === "visitor") {
-    return <CalendarPage trip={trip} isStaff={false} suggestions={[]} bar={<VisitorBar theme={theme} />} />;
+    return <CalendarPage trip={trip} isStaff={false} suggestions={[]} weather={sampleWeather(trip)} bar={<VisitorBar theme={theme} />} />;
   }
-  return <CalendarPage trip={trip} isStaff suggestions={SUGGESTIONS} bar={<AppBar current="trips" name="Daniel Wolthers" theme={theme} />} />;
+  return <CalendarPage trip={trip} isStaff suggestions={SUGGESTIONS} weather={sampleWeather(trip)} bar={<AppBar current="trips" name="Daniel Wolthers" theme={theme} />} />;
 }

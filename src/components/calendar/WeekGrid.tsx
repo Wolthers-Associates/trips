@@ -83,7 +83,7 @@ export default function WeekGrid({
               {formatShortDate(day)}
               <span className="block font-normal text-cal-ink-3">{dayRoute(trip.items.filter((i) => i.day === day))}</span>
               {weather?.[day] && (
-                <span className="mt-0.5 block font-normal text-cal-ink-3">
+                <span className="mt-0.5 block overflow-hidden whitespace-nowrap font-normal text-cal-ink-3">
                   <DayWeatherLine weather={weather[day]} />
                 </span>
               )}

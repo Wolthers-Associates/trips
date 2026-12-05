@@ -104,10 +104,10 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
         </span>
         <h3 className="text-sm font-semibold">
           {formatDayDate(day)}
-          <span className="text-xs font-normal text-white/90"> · {dayCountLine(items)}</span>
+          <span className="hidden text-xs font-normal text-white/90 sm:inline"> · {dayCountLine(items)}</span>
         </h3>
         {weather && (
-          <div className="min-w-0 text-xs text-white/90">
+          <div className="flex-none whitespace-nowrap text-xs text-white/90">
             <DayWeatherLine weather={weather} />
           </div>
         )}
