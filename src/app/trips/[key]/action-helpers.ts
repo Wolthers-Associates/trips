@@ -57,6 +57,7 @@ export const MESSAGES: Record<string, string> = {
   // addCropEstimateAction fills in {company}.
   NO_ESTIMATE_SOURCE: "{company} isn't an estimate source in sys yet. The figures stay in this note.",
   ALREADY_ADDED: "Already added. Correct it in sys.",
+  FUTURE_VISIT: "Add the estimate on the day of the visit or after.",
 };
 
 export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {

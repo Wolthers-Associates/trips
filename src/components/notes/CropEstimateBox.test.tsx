@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { VisitNote } from "@/lib/notes/types";
 
@@ -35,7 +35,12 @@ const addButton = () => screen.getByRole("button", { name: "Add to crop estimate
 
 beforeEach(() => {
   h.add.mockReset().mockResolvedValue({ ok: true, value: { addedAt: "2026-12-14T17:00:00Z" } });
+  // The visit (14 Dec) is today unless a test says otherwise.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("CropEstimateBox", () => {
   it("opens by itself on a Crop and harvest report note", () => {
@@ -50,6 +55,21 @@ describe("CropEstimateBox", () => {
     expect(screen.queryByLabelText("Arabica")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add crop estimate" }));
     expect(arabica()).toBeInTheDocument();
+  });
+
+  it("isn't offered on a visit more than a day ahead, even on a Crop and harvest report", () => {
+    vi.setSystemTime(new Date("2026-12-12T15:00:00Z"));
+    const { container } = show(note({ template: "minutes" }));
+    expect(container).toBeEmptyDOMElement();
+    show();
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.queryByLabelText("Arabica")).toBeNull();
+  });
+
+  it("is offered on tomorrow's visit", () => {
+    vi.setSystemTime(new Date("2026-12-13T15:00:00Z"));
+    show(note({ template: "minutes" }));
+    expect(screen.getByRole("button", { name: "Add crop estimate" })).toBeInTheDocument();
   });
 
   it("offers the visit's crop, picked to start with, and the next one tap away", () => {

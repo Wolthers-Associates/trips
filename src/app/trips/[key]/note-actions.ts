@@ -7,7 +7,7 @@ import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
 import { PHOTO_BUCKET, removePhotoObjects } from "@/lib/notes/photos";
 import { companyDisplayName } from "@/lib/companies/display";
-import { cropOnIso, nextCrop } from "@/lib/crop-estimates/crop";
+import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
 import { estimateSourceFor } from "@/lib/crop-estimates/source";
 import { formatDateRange } from "@/lib/trips/format";
 import { attempt, revalidateTrip, type ActionResult } from "./action-helpers";
@@ -267,6 +267,8 @@ export async function addCropEstimateAction(
       .maybeSingle();
     if (itemError) throw new Error(`Item read failed: ${itemError.message}`);
     if (!item || item.kind !== "visit" || !item.company_id) throw new Error("NOT_A_COMPANY_VISIT");
+    // As sys's Add estimate: a given_on in the future would rank as the source's latest and hide real revisions.
+    if (isAfterTomorrow(item.day, new Date())) throw new Error("FUTURE_VISIT");
     const visitCrop = cropOnIso(item.day);
     if (input?.crop !== visitCrop && input?.crop !== nextCrop(visitCrop)) throw new Error("BAD_CROP");
 

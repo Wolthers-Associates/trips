@@ -27,3 +27,11 @@ export function nextCrop(crop: string): string {
 export function cropOnIso(iso: string): string {
   return currentCrop(new Date(`${iso}T12:00:00Z`));
 }
+
+/**
+ * sys's rule for an estimate's given_on (its Add estimate API and form): no later than tomorrow (UTC), as staff in
+ * Brazil can be a day ahead of UTC. True when a visit on `day` is too far ahead to send its estimate yet.
+ */
+export function isAfterTomorrow(day: string, now: Date): boolean {
+  return day > new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+}

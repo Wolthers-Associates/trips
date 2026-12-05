@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
 const h = vi.hoisted(() => ({
@@ -394,6 +394,13 @@ describe("addCropEstimateAction", () => {
     return fake;
   }
   const estimateWrites = (calls: FakeCall[]) => calls.filter((c) => c.table === "bi_crop_estimates" && c.op !== "select");
+
+  // The visit (14 Dec) is today unless a test says otherwise.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
   const noteRow = (fake: ReturnType<typeof cropSeed>, id: string) => fake.tables.company_visit_notes.find((n) => n.id === id)!;
 
   it("inserts exactly one estimate as sys's own Add estimate does, and links it to the note", async () => {
@@ -429,6 +436,24 @@ describe("addCropEstimateAction", () => {
     const fake = cropSeed();
     expect((await addCropEstimateAction("n9", { crop: "27/28", arabica: null, conilon: 18.23456 })).ok).toBe(true);
     expect(fake.calls.find((c) => c.table === "bi_crop_estimates")?.payload).toMatchObject({ crop: "27/28", arabica: null, conilon: 18.235 });
+  });
+
+  it("refuses a visit two days ahead, as sys refuses a future date, and inserts nothing", async () => {
+    vi.setSystemTime(new Date("2026-12-12T15:00:00Z"));
+    const fake = cropSeed();
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({
+      ok: false,
+      error: "Add the estimate on the day of the visit or after.",
+    });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.bi_crop_estimates).toEqual([]);
+  });
+
+  it("accepts tomorrow's visit (staff in Brazil can be a day ahead of UTC)", async () => {
+    vi.setSystemTime(new Date("2026-12-13T15:00:00Z"));
+    const fake = cropSeed();
+    expect((await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).ok).toBe(true);
+    expect(fake.tables.bi_crop_estimates).toHaveLength(1);
   });
 
   it("is for staff only", async () => {

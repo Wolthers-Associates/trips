@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { addCropEstimateAction } from "@/app/trips/[key]/note-actions";
-import { cropOnIso, nextCrop } from "@/lib/crop-estimates/crop";
+import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
 import type { VisitNote } from "@/lib/notes/types";
 import { formatNoteTime } from "./NoteCard";
 import { COPY } from "./NotePhotos";
@@ -25,8 +25,8 @@ function totalOf(arabica: number | null, conilon: number | null): number | null 
 }
 
 // Staff only (VisitNotes renders it for staff): sends the crop estimate a host gave on the visit to sys, once per note.
-// Open by itself on a Crop and harvest report note; on other notes behind "Add crop estimate". Once sent it shows
-// what went, and is corrected in sys.
+// Open by itself on a Crop and harvest report note; on other notes behind "Add crop estimate". Not offered on a visit
+// more than a day ahead. Once sent it shows what went, and is corrected in sys.
 export default function CropEstimateBox({
   note,
   visitDay,
@@ -69,6 +69,9 @@ export default function CropEstimateBox({
       </section>
     );
   }
+
+  // Not before the visit: sys refuses a given_on after tomorrow, and so does the action.
+  if (isAfterTomorrow(visitDay, new Date())) return null;
 
   if (!open) {
     return (

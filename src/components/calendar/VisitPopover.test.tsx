@@ -87,11 +87,17 @@ describe("VisitPopover notes", () => {
   });
 
   it("offers to send a note's crop estimate to sys (the calendar is staff-only), with the visit's crops", async () => {
-    replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
-    render(<VisitPopover item={{ ...companyVisit, day: "2026-12-14" }} tripKey="RIC-DEC26" onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add crop estimate" }));
-    expect(screen.getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+    try {
+      replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
+      render(<VisitPopover item={{ ...companyVisit, day: "2026-12-14" }} tripKey="RIC-DEC26" onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add crop estimate" }));
+      expect(screen.getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("offers no way to add a note when the server says the viewer can't write", async () => {

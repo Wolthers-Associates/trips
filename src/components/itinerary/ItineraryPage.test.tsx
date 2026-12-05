@@ -278,17 +278,23 @@ describe("ItineraryPage", () => {
     });
 
     it("offers staff, and only staff, to send a note's crop estimate to sys", () => {
-      const trip = companyTrip();
-      const notes = { [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] };
-      const staffView = render(<ItineraryPage trip={trip} isStaff={true} notes={notes} noteWriter />);
-      const [coox] = sections();
-      fireEvent.click(within(coox).getByRole("button", { name: "Add crop estimate" }));
-      expect(within(coox).getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
-      // The visit (6 Jul 2027) decides the crops offered.
-      expect(within(coox).getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
-      staffView.unmount();
-      render(<ItineraryPage trip={trip} isStaff={false} notes={notes} noteWriter />);
-      expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-07-06T18:00:00Z")); // the Cooxupé visit's day
+      try {
+        const trip = companyTrip();
+        const notes = { [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] };
+        const staffView = render(<ItineraryPage trip={trip} isStaff={true} notes={notes} noteWriter />);
+        const [coox] = sections();
+        fireEvent.click(within(coox).getByRole("button", { name: "Add crop estimate" }));
+        expect(within(coox).getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
+        // The visit (6 Jul 2027) decides the crops offered.
+        expect(within(coox).getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
+        staffView.unmount();
+        render(<ItineraryPage trip={trip} isStaff={false} notes={notes} noteWriter />);
+        expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("shows no Notes section without notes (link-only visitors)", () => {

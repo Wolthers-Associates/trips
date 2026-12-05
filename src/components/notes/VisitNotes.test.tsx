@@ -455,6 +455,12 @@ describe("VisitNotes: editing and deleting", () => {
 
 describe("VisitNotes: crop estimates (staff)", () => {
   const STAFF_VISIT = { visitDay: "2026-12-14", companyName: "Cooxupé Santos" };
+  // The visit is today: a visit more than a day ahead offers no box.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
 
   it("offers the crop estimate box on each note to staff only", () => {
     const view = show({ initial: [NEWER, STAFF_SEES], crop: STAFF_VISIT });
