@@ -89,6 +89,12 @@ describe("renderOverviewEmail", () => {
       expect(text).toContain("Day 1 · Tue 6 Jul · Light rain · 27° / 18° · 60% rain");
     });
 
+    it("never leaves a doubled separator when Google had no description", () => {
+      const { html, text } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": { ...w, condition: "Rain" } } });
+      expect(html).not.toMatch(/·\s+·/);
+      expect(text).not.toMatch(/·\s+·/);
+    });
+
     it("ends the day list with the credit, once", () => {
       const { html, text } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": w } });
       expect(html.split(credit)).toHaveLength(2);

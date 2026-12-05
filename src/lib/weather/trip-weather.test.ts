@@ -39,6 +39,23 @@ describe("weatherPlaceFor", () => {
     expect(weatherPlaceFor(items, "2026-12-10")).toEqual(varginha);
     expect(weatherPlaceFor(items, "2026-12-12")).toBeNull();
   });
+  it("on a tie in start time, the later item in the list wins", () => {
+    const tie = [
+      item({ id: "a", day: "2026-12-10", kind: "visit", startMin: 600, place: guaxupe }),
+      item({ id: "b", day: "2026-12-10", kind: "visit", startMin: 600, place: varginha }),
+    ];
+    expect(weatherPlaceFor(tie, "2026-12-10")).toEqual(varginha);
+  });
+  it("an item with no start time counts as earliest (-1)", () => {
+    const untimed = [
+      item({ id: "a", day: "2026-12-10", kind: "visit", startMin: 0, place: guaxupe }),
+      item({ id: "b", day: "2026-12-10", kind: "visit", startMin: null, place: varginha }),
+    ];
+    expect(weatherPlaceFor(untimed, "2026-12-10")).toEqual(guaxupe);
+    expect(weatherPlaceFor([...untimed].reverse(), "2026-12-10")).toEqual(guaxupe);
+    const alone = [item({ id: "c", day: "2026-12-10", kind: "visit", startMin: null, place: varginha })];
+    expect(weatherPlaceFor(alone, "2026-12-10")).toEqual(varginha);
+  });
 });
 
 const trip = (startDate: string, endDate: string, items: PlanItem[]) => ({
@@ -79,5 +96,14 @@ describe("tripWeather", () => {
     const out = await tripWeather(trip("2026-12-10", "2026-12-11", items), new Date("2026-12-10T15:00:00Z"));
     expect(forecastMock).toHaveBeenCalledTimes(1);
     expect(Object.keys(out)).toEqual(["2026-12-10", "2026-12-11"]);
+  });
+
+  it("starts the window on the trip's local date when UTC is already the next day", async () => {
+    const days = ["2026-12-13", "2026-12-14"];
+    const items = days.map((d) => item({ id: d, day: d, kind: "visit", place: guaxupe }));
+    forecastMock.mockResolvedValue({ "2026-12-13": wx, "2026-12-14": wx });
+    const out = await tripWeather(trip("2026-12-13", "2026-12-14", items), new Date("2026-12-14T01:30:00Z"));
+    expect(Object.keys(out).sort()).toEqual(["2026-12-13", "2026-12-14"]);
+    expect(forecastMock).toHaveBeenCalledWith(guaxupe, "2026-12-13");
   });
 });

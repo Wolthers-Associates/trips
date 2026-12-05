@@ -41,7 +41,7 @@ export async function tripWeather(
   }
 
   const entries = [...byPlace.values()];
-  const forecasts = await Promise.all(entries.map((e) => forecastFor(e.place)));
+  const forecasts = await Promise.all(entries.map((e) => forecastFor(e.place, first)));
   const out: Record<string, DayWeather> = {};
   entries.forEach((e, i) => {
     for (const day of e.days) if (forecasts[i][day]) out[day] = forecasts[i][day];

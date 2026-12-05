@@ -104,10 +104,10 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
         </span>
         <h3 className="text-sm font-semibold">
           {formatDayDate(day)}
-          <span className="hidden text-xs font-normal text-white/90 sm:inline"> · {dayCountLine(items)}</span>
+          <span className={`text-xs font-normal text-white/90${weather ? " hidden sm:inline" : ""}`}> · {dayCountLine(items)}</span>
         </h3>
         {weather && (
-          <div className="flex-none whitespace-nowrap text-xs text-white/90">
+          <div className="min-w-0 whitespace-nowrap text-xs text-white/90">
             <DayWeatherLine weather={weather} />
           </div>
         )}
@@ -215,10 +215,10 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               weather={weather?.[day]}
             />
           ))}
-          </div>
           {weather && Object.keys(weather).length > 0 && (
-            <p className="px-4 pt-4 text-center text-xs text-it-faint md:px-0">{WEATHER_CREDIT}</p>
+            <p className="border-t border-it-line px-4 py-3 text-center text-xs text-it-faint">{WEATHER_CREDIT}</p>
           )}
+          </div>
           <div className="flex justify-center py-8">
             <p className="font-serif text-xl italic text-it-gold">End of Coffee Trip</p>
           </div>

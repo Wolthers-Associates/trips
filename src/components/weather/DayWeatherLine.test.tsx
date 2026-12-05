@@ -31,4 +31,12 @@ describe("DayWeatherLine", () => {
     });
     expect(new Set(drawn).size).toBe(5);
   });
+
+  it("can shrink: the text truncates and the icon stays put", () => {
+    const { container } = render(<DayWeatherLine weather={w()} />);
+    const outer = container.firstElementChild as HTMLElement;
+    expect(outer.className).toContain("min-w-0");
+    expect(screen.getByText("27° / 18° · 60% rain").className).toMatch(/min-w-0.*truncate|truncate.*min-w-0/);
+    expect(screen.getByRole("img", { name: "Light rain" }).getAttribute("class") ?? "").toContain("flex-none");
+  });
 });

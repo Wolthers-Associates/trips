@@ -39,9 +39,10 @@ export default async function TripCalendarPage({ params }: Props) {
   const isStaff = viewer.kind === "staff";
   // Commercial data: only fetched, and only sent to the page, for staff.
   const visitCompanyIds = [...new Set(trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.companyId as string))];
+  const weatherPromise = tripWeather(trip);
   const [suggestions, weather] = await Promise.all([
     isStaff ? suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : Promise.resolve([]),
-    tripWeather(trip),
+    weatherPromise,
   ]);
   return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} weather={weather} bar={bar} />;
 }

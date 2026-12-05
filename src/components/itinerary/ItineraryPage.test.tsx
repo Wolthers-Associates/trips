@@ -237,6 +237,41 @@ describe("ItineraryPage", () => {
       expect(screen.getAllByText(credit)).toHaveLength(1);
     });
 
+    it("keeps the credit inside the day-card box, as its last row", () => {
+      const trip = johJohTrip();
+      const day = trip.items[0].day;
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} weather={{ [day]: w }} />);
+      const box = screen.getByText(credit).closest("div.shadow-lg") as HTMLElement;
+      expect(box).not.toBeNull();
+      expect(box.querySelector("[data-day]")).not.toBeNull();
+      expect(box.lastElementChild).toBe(screen.getByText(credit));
+      expect(container.querySelectorAll(`[data-day="${day}"]`)).toHaveLength(1);
+    });
+
+    it("lets the weather shrink with an ellipsis instead of pushing the calendar link off a phone", () => {
+      const trip = johJohTrip();
+      const day = trip.items[0].day;
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} weather={{ [day]: w }} />);
+      const text = within(container.querySelector(`[data-day="${day}"] .sticky`) as HTMLElement).getByText("27° / 18° · 60% rain");
+      expect(text.className).toContain("truncate");
+      expect(text.className).toContain("min-w-0");
+      const wrapper = text.parentElement!.parentElement!;
+      expect(wrapper.className).toContain("min-w-0");
+      expect(wrapper.className).not.toContain("flex-none");
+      expect(text.parentElement!.className).toContain("min-w-0");
+    });
+
+    it("hides the day count on phones only on days that show weather", () => {
+      const trip = johJohTrip();
+      const days = [...new Set(trip.items.map((i) => i.day))].sort();
+      expect(days.length).toBeGreaterThan(1);
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} weather={{ [days[0]]: w }} />);
+      const count = (d: string) => container.querySelector(`[data-day="${d}"] .sticky h3 span`) as HTMLElement;
+      expect(count(days[0]).className).toContain("hidden");
+      expect(count(days[0]).className).toContain("sm:inline");
+      expect(count(days[1]).className).not.toContain("hidden");
+    });
+
     it("shows neither the line nor the credit without weather", () => {
       render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
       expect(screen.queryByText(/°/)).toBeNull();
