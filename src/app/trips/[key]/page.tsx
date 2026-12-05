@@ -17,13 +17,14 @@ type Props = { params: Promise<{ key: string }> };
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
-// Notes on the trip's company visits, for staff and signed-in clients. Null (no Notes section) for link-only
-// visitors, and whenever the notes can't be read: a notes failure must never take the itinerary down.
+// Notes on the trip's company visits, for staff and for clients on this trip. Null (no Notes section) for
+// link-only visitors and for a signed-in client on other trips (here they are link-only visitors too), and
+// whenever the notes can't be read: a notes failure must never take the itinerary down.
 async function visitNotes(reader: NoteReader | null, trip: TripView, tripId: string) {
-  if (!reader) return null;
+  if (!reader || !canWriteOnTrip(reader, tripId)) return null;
   try {
     const visits = trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.id);
-    return { notes: await notesForItems(visits, reader), noteWriter: canWriteOnTrip(reader, tripId) };
+    return { notes: await notesForItems(visits, reader), noteWriter: true };
   } catch (error) {
     console.error("Trip page: notes did not load", error);
     return null;

@@ -10,7 +10,6 @@ import { blocksOfGroup } from "@/lib/planner/membership";
 import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { formatShortDate } from "@/lib/trips/format";
-import { tripTimeZone } from "@/lib/trips/time-zone";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
@@ -169,7 +168,14 @@ function DroppableColumn({
 
 // Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
 // in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
-export default function DndCalendar({ trip, suggestions, side, weather }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode; weather?: Record<string, DayWeather> }) {
+export default function DndCalendar({ trip, suggestions, side, weather, timeZone }: {
+  trip: TripView;
+  suggestions: SupplierSuggestion[];
+  side?: React.ReactNode;
+  weather?: Record<string, DayWeather>;
+  /** The trip's clock, from the server (tz-lookup stays out of the browser). */
+  timeZone?: string;
+}) {
   const router = useRouter();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
@@ -326,7 +332,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
         </SideDrawer>
       </div>
       {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
-      {open && <VisitPopover key={open.id} item={open} tripKey={trip.key} timeZone={tripTimeZone(trip)} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover key={open.id} item={open} tripKey={trip.key} timeZone={timeZone} onClose={() => setOpen(null)} />}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

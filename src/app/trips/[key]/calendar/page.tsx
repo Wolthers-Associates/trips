@@ -9,6 +9,7 @@ import { getViewer, type Viewer } from "@/lib/auth/viewer";
 import { parseTheme, THEME_COOKIE, type ThemePref } from "@/lib/prefs";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
+import { tripTimeZone } from "@/lib/trips/time-zone";
 import { suggestSuppliers, tripCountry } from "@/lib/suppliers/suggest";
 import { tripWeather } from "@/lib/weather/trip-weather";
 
@@ -44,5 +45,6 @@ export default async function TripCalendarPage({ params }: Props) {
     isStaff ? suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : Promise.resolve([]),
     weatherPromise,
   ]);
-  return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} weather={weather} bar={bar} />;
+  // Worked out here, not in the browser: tz-lookup carries the world's zone map.
+  return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} weather={weather} bar={bar} timeZone={tripTimeZone(trip)} />;
 }

@@ -40,12 +40,15 @@ export default function CalendarPage({
   suggestions = [],
   weather,
   bar,
+  timeZone,
 }: {
   trip: TripView;
   isStaff: boolean;
   suggestions?: SupplierSuggestion[];
   weather?: Record<string, DayWeather>;
   bar: React.ReactNode;
+  /** The trip's clock (tripTimeZone, worked out on the server), for note times. */
+  timeZone?: string;
 }) {
   const [emailOpen, setEmailOpen] = useState(false);
   const travellerEmails = trip.travellers.flatMap((t) => (t.email ? [t.email] : []));
@@ -70,7 +73,7 @@ export default function CalendarPage({
             }
           />
           <div className="flex min-h-0 flex-1 flex-col">
-            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} weather={weather} /> : <ReadOnlyCalendar trip={trip} weather={weather} />}
+            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} weather={weather} timeZone={timeZone} /> : <ReadOnlyCalendar trip={trip} weather={weather} />}
           </div>
         </div>
       </main>

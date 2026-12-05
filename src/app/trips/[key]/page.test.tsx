@@ -126,12 +126,16 @@ describe("the trip page's notes", () => {
     expect(screen.getAllByRole("button", { name: "Add a note" })).toHaveLength(2);
   });
 
-  it("offers no way to add a note to a signed-in client who isn't on this trip", async () => {
+  it("treats a signed-in client on another trip like a link-only visitor: no notes are read and no Notes section shows", async () => {
     viewer.mockResolvedValue(client);
     access.mockResolvedValue({ tripIds: ["t9"], companyIds: ["c-joh"], name: "Thomas Johansson" });
-    notesFor.mockResolvedValue({});
-    await open();
-    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+    const { container } = await open();
+    expect(screen.getByText("Cooxupé")).toBeInTheDocument();
+    expect(notesFor).not.toHaveBeenCalled();
+    expect(sections()).toHaveLength(0);
+    expect(container.ownerDocument.body.innerHTML).not.toContain(SECRET);
+    // Still signed in: their name shows.
+    expect(screen.getByRole("button", { name: /Thomas/ })).toBeInTheDocument();
   });
 
   it("shows the itinerary without the Notes section when the notes can't be read", async () => {

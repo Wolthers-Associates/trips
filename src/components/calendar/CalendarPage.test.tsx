@@ -282,6 +282,37 @@ describe("CalendarPage", () => {
       open.mockRestore();
     });
 
+    it("opens a company visit's popover with note times on the clock the page is given", async () => {
+      const t = johJohTrip();
+      const coox = t.items.find((i) => i.title === "Cooxupé")!;
+      coox.companyId = "c-coox";
+      const note = {
+        id: "n1", planItemId: coox.id, companyId: "c-coox", text: "Bought 300 bags", template: null, shareWithHost: false,
+        content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Bought 300 bags" }] }] },
+        authorName: "Daniel", mine: false, canEdit: false, canDelete: false, createdAt: "2027-07-07T13:05:00Z",
+        updatedAt: "2027-07-07T13:05:00Z", photos: [], cropEstimate: null,
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url.startsWith("/api/visit-notes?")
+            ? { ok: true, status: 200, json: async () => ({ notes: [note], canWrite: false }) }
+            : url.startsWith("/api/company-locations?")
+              ? { ok: true, status: 200, json: async () => ({ locations: [] }) }
+              : { ok: false, status: 404, json: async () => ({}) },
+        ),
+      );
+      try {
+        render(<CalendarPage trip={t} isStaff bar={bar} timeZone="Europe/Amsterdam" />);
+        // With a company, Cooxupé is also listed in the supplier panel: click its block in the grid.
+        fireEvent.click(screen.getAllByText("Cooxupé").map((el) => el.closest("[data-block]")).find(Boolean) as HTMLElement);
+        const popover = screen.getByRole("dialog", { name: "Visit Cooxupé" });
+        expect(await within(popover).findByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("a long press on a visit opens the menu, and lifting doesn't open the popover", () => {
       const Original = window.PointerEvent;
       class TouchPointerEvent extends MouseEvent {
