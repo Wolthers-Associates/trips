@@ -4,6 +4,7 @@ import { useState } from "react";
 import { makeDefaultIntro } from "@/lib/email/overview";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { TripView } from "@/lib/trips/types";
+import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import CalendarHeader from "./CalendarHeader";
 import DndCalendar from "./DndCalendar";
 import EmailOverviewDialog from "./EmailOverviewDialog";
@@ -20,11 +21,11 @@ const LEGEND: { label: string; swatch: string }[] = [
 ];
 
 // Clients and link visitors: the same calendar, read-only, without the side panel.
-function ReadOnlyCalendar({ trip }: { trip: TripView }) {
+function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
   const [bodyRef, pxPerHour] = useHourScale();
   return (
     <div className="p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
-      <WeekGrid trip={trip} pxPerHour={pxPerHour} bodyRef={bodyRef} />
+      <WeekGrid trip={trip} pxPerHour={pxPerHour} bodyRef={bodyRef} weather={weather} />
     </div>
   );
 }
@@ -37,11 +38,13 @@ export default function CalendarPage({
   trip,
   isStaff,
   suggestions = [],
+  weather,
   bar,
 }: {
   trip: TripView;
   isStaff: boolean;
   suggestions?: SupplierSuggestion[];
+  weather?: Record<string, DayWeather>;
   bar: React.ReactNode;
 }) {
   const [emailOpen, setEmailOpen] = useState(false);
@@ -67,7 +70,7 @@ export default function CalendarPage({
             }
           />
           <div className="flex min-h-0 flex-1 flex-col">
-            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} /> : <ReadOnlyCalendar trip={trip} />}
+            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} weather={weather} /> : <ReadOnlyCalendar trip={trip} weather={weather} />}
           </div>
         </div>
       </main>
@@ -81,6 +84,9 @@ export default function CalendarPage({
             {l.label}
           </li>
         ))}
+        {weather && Object.keys(weather).length > 0 && (
+          <li className="whitespace-nowrap text-cal-ink-3 lg:ml-auto">{WEATHER_CREDIT}</li>
+        )}
       </ul>
       {emailOpen && (
         <EmailOverviewDialog

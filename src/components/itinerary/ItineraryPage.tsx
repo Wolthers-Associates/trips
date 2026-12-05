@@ -5,6 +5,8 @@ import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
+import DayWeatherLine from "@/components/weather/DayWeatherLine";
+import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import RouteMap from "./RouteMap";
 import ScrollToToday from "./ScrollToToday";
 import TripHeader, { type TripAccount } from "./TripHeader";
@@ -82,8 +84,8 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
   );
 }
 
-function DayCard({ trip, day, index, items, isStaff, today, first, last }: {
-  trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
+function DayCard({ trip, day, index, items, isStaff, today, first, last, weather }: {
+  weather?: DayWeather; trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
 }) {
   const status = day < today ? "past" : day === today ? "current" : "future";
   const header =
@@ -104,6 +106,11 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last }: {
           {formatDayDate(day)}
           <span className="text-xs font-normal text-white/90"> · {dayCountLine(items)}</span>
         </h3>
+        {weather && (
+          <div className="min-w-0 text-xs text-white/90">
+            <DayWeatherLine weather={weather} />
+          </div>
+        )}
         <a
           href={`/trips/${trip.key}/day/${day}`}
           aria-label="Add this day to your calendar"
@@ -133,8 +140,8 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last }: {
   );
 }
 
-export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", children }: {
-  trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; children?: React.ReactNode;
+export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, children }: {
+  trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; weather?: Record<string, DayWeather>; children?: React.ReactNode;
 }) {
   const days = [...new Set(trip.items.map((i) => i.day))].sort();
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
@@ -205,9 +212,13 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               today={today}
               first={i === 0}
               last={i === days.length - 1}
+              weather={weather?.[day]}
             />
           ))}
           </div>
+          {weather && Object.keys(weather).length > 0 && (
+            <p className="px-4 pt-4 text-center text-xs text-it-faint md:px-0">{WEATHER_CREDIT}</p>
+          )}
           <div className="flex justify-center py-8">
             <p className="font-serif text-xl italic text-it-gold">End of Coffee Trip</p>
           </div>

@@ -1,6 +1,8 @@
 import { blockBox, GRID, laneBox } from "@/lib/planner/layout";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import type { DayWeather } from "@/lib/weather/format";
+import DayWeatherLine from "@/components/weather/DayWeatherLine";
 import PlanBlock from "./PlanBlock";
 
 export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.ReactNode;
@@ -54,6 +56,7 @@ export default function WeekGrid({
   renderBlock,
   renderColumn,
   renderOvernight,
+  weather,
 }: {
   trip: TripView;
   pxPerHour?: number;
@@ -62,6 +65,7 @@ export default function WeekGrid({
   renderBlock?: BlockRenderer;
   renderColumn?: ColumnRenderer;
   renderOvernight?: OvernightRenderer;
+  weather?: Record<string, DayWeather>;
 }) {
   const days = tripDays(trip.startDate, trip.endDate);
   const groupIndex = new Map(trip.groups.map((g, i) => [g.id, i]));
@@ -78,6 +82,11 @@ export default function WeekGrid({
             <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
               {formatShortDate(day)}
               <span className="block font-normal text-cal-ink-3">{dayRoute(trip.items.filter((i) => i.day === day))}</span>
+              {weather?.[day] && (
+                <span className="mt-0.5 block font-normal text-cal-ink-3">
+                  <DayWeatherLine weather={weather[day]} />
+                </span>
+              )}
             </div>
           ))}
         </div>

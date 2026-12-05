@@ -9,6 +9,7 @@ import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import { listComments } from "@/lib/trips/comments";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
+import { tripWeather } from "@/lib/weather/trip-weather";
 
 type Props = { params: Promise<{ key: string }> };
 
@@ -24,6 +25,7 @@ export default async function TripItineraryPage({ params }: Props) {
 
   const viewer = await getViewer();
   const [trip, comments] = await Promise.all([loadTripView(resolved.tripId, viewer), listComments(resolved.tripId)]);
+  const weather = await tripWeather(trip);
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   const account =
     viewer.kind === "staff"
@@ -32,7 +34,7 @@ export default async function TripItineraryPage({ params }: Props) {
         ? { name: (await clientAccess(viewer.email))?.name ?? viewer.email, audience: "client" as const, email: viewer.email }
         : null;
   return (
-    <ItineraryPage trip={trip} isStaff={viewer.kind === "staff"} account={account} theme={theme}>
+    <ItineraryPage trip={trip} isStaff={viewer.kind === "staff"} account={account} theme={theme} weather={weather}>
       <CommentsSection tripKey={trip.key} comments={comments} staffName={viewer.kind === "staff" ? viewer.name : null} />
     </ItineraryPage>
   );

@@ -223,4 +223,24 @@ describe("ItineraryPage", () => {
     render(<ItineraryPage trip={trip} isStaff={false} />);
     expect(screen.queryByText("gate code 1234")).toBeNull();
   });
+
+  describe("weather", () => {
+    const w = { condition: "Light rain", kind: "rain" as const, highC: 27, lowC: 18, rainPercent: 60 };
+    const credit = "Source: Includes weather data from Google.";
+
+    it("shows the forecast in the day's bar and the credit once", () => {
+      const trip = johJohTrip();
+      const day = trip.items[0].day;
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} weather={{ [day]: w }} />);
+      const bar = container.querySelector(`[data-day="${day}"] .sticky`) as HTMLElement;
+      expect(within(bar).getByText("27° / 18° · 60% rain")).toBeInTheDocument();
+      expect(screen.getAllByText(credit)).toHaveLength(1);
+    });
+
+    it("shows neither the line nor the credit without weather", () => {
+      render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
+      expect(screen.queryByText(/°/)).toBeNull();
+      expect(screen.queryByText(credit)).toBeNull();
+    });
+  });
 });

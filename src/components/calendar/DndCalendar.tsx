@@ -21,6 +21,7 @@ import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
 import { usePlanMenus } from "./usePlanMenus";
+import type { DayWeather } from "@/lib/weather/format";
 import WeekGrid from "./WeekGrid";
 
 // Where a drop lands, in minutes since midnight, at the measured scale.
@@ -167,7 +168,7 @@ function DroppableColumn({
 
 // Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
 // in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
-export default function DndCalendar({ trip, suggestions, side }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode }) {
+export default function DndCalendar({ trip, suggestions, side, weather }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode; weather?: Record<string, DayWeather> }) {
   const router = useRouter();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [open, setOpen] = useState<PlanItem | null>(null);
@@ -254,6 +255,7 @@ export default function DndCalendar({ trip, suggestions, side }: { trip: TripVie
           {error && <p className="mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink">{error}</p>}
           <WeekGrid
             trip={trip}
+            weather={weather}
             pxPerHour={pxPerHour}
             bodyRef={bodyRef}
             raised={(i) => warnings.has(i.id)}

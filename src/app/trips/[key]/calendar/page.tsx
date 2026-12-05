@@ -10,6 +10,7 @@ import { parseTheme, THEME_COOKIE, type ThemePref } from "@/lib/prefs";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
 import { suggestSuppliers, tripCountry } from "@/lib/suppliers/suggest";
+import { tripWeather } from "@/lib/weather/trip-weather";
 
 type Props = { params: Promise<{ key: string }> };
 
@@ -38,6 +39,9 @@ export default async function TripCalendarPage({ params }: Props) {
   const isStaff = viewer.kind === "staff";
   // Commercial data: only fetched, and only sent to the page, for staff.
   const visitCompanyIds = [...new Set(trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.companyId as string))];
-  const suggestions = isStaff ? await suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : [];
-  return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} bar={bar} />;
+  const [suggestions, weather] = await Promise.all([
+    isStaff ? suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : Promise.resolve([]),
+    tripWeather(trip),
+  ]);
+  return <CalendarPage trip={trip} isStaff={isStaff} suggestions={suggestions} weather={weather} bar={bar} />;
 }

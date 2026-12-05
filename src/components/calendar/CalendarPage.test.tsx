@@ -304,4 +304,25 @@ describe("CalendarPage", () => {
       }
     });
   });
+
+  describe("weather", () => {
+    const w = { condition: "Light rain", kind: "rain" as const, highC: 27, lowC: 18, rainPercent: 60 };
+    const credit = "Source: Includes weather data from Google.";
+
+    it("shows a day's forecast in its heading, and nothing on days without one", () => {
+      const trip = johJohTrip();
+      render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{ [trip.startDate]: w }} />);
+      expect(screen.getAllByText("27° / 18° · 60% rain")).toHaveLength(1);
+      expect(screen.getAllByText(/°/)).toHaveLength(1);
+    });
+
+    it("credits Google when there is any weather, and not otherwise", () => {
+      const trip = johJohTrip();
+      const { unmount } = render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{ [trip.startDate]: w }} />);
+      expect(within(screen.getByRole("list", { name: "Legend" })).getByText(credit)).toBeInTheDocument();
+      unmount();
+      render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{}} />);
+      expect(screen.queryByText(credit)).toBeNull();
+    });
+  });
 });
