@@ -52,15 +52,27 @@ describe("CropEstimateBox", () => {
     expect(arabica()).toBeInTheDocument();
   });
 
-  it("offers the visit's crop and the next, neither picked yet", () => {
+  it("offers the visit's crop, picked to start with, and the next one tap away", () => {
     show();
     const crops = screen.getByRole("group", { name: "Crop" });
-    expect(Array.from(crops.querySelectorAll("button")).map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
-      ["26/27", "false"],
+    const pressed = () => Array.from(crops.querySelectorAll("button")).map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+    expect(pressed()).toEqual([
+      ["26/27", "true"],
       ["27/28", "false"],
     ]);
     fireEvent.click(screen.getByRole("button", { name: "27/28" }));
-    expect(screen.getByRole("button", { name: "27/28" })).toHaveAttribute("aria-pressed", "true");
+    expect(pressed()).toEqual([
+      ["26/27", "false"],
+      ["27/28", "true"],
+    ]);
+  });
+
+  it("sends the visit's crop when no other is picked", async () => {
+    show();
+    fireEvent.change(arabica(), { target: { value: "4.2" } });
+    fireEvent.click(addButton());
+    expect(await screen.findByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
+    expect(h.add).toHaveBeenCalledWith("n1", { crop: "26/27", arabica: 4.2, conilon: null });
   });
 
   it("asks for decimal figures and shows the total as they are typed, commas included", () => {

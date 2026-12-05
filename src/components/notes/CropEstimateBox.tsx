@@ -48,7 +48,8 @@ export default function CropEstimateBox({
   const tone = TONES[surface];
   const id = useId();
   const [open, setOpen] = useState(note.template === "crop-report");
-  const [crop, setCrop] = useState<string | null>(null);
+  // The visit's crop is picked to start with, as in sys's own form; the next is one tap away.
+  const [crop, setCrop] = useState(() => cropOnIso(visitDay));
   const [arabica, setArabica] = useState("");
   const [conilon, setConilon] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,10 +92,9 @@ export default function CropEstimateBox({
     setBusy(true);
     setError(null);
     try {
-      // No crop picked is sent as "", and the server asks for one.
-      const res = await addCropEstimateAction(note.id, { crop: crop ?? "", arabica: a, conilon: c });
+      const res = await addCropEstimateAction(note.id, { crop, arabica: a, conilon: c });
       if (!res.ok) return setError(res.error);
-      setAdded({ crop: crop ?? "", arabica: a, conilon: c, addedAt: res.value?.addedAt ?? new Date().toISOString() });
+      setAdded({ crop, arabica: a, conilon: c, addedAt: res.value?.addedAt ?? new Date().toISOString() });
       onAdded?.();
     } catch {
       setError(COPY.offline);
