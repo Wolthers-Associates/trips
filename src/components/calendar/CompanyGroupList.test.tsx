@@ -5,7 +5,7 @@ import CompanyGroupList from "./CompanyGroupList";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 
-const hit = (o: Partial<CompanyHit>): CompanyHit => ({ id: "a", name: "Cooxupé", fantasyName: null, city: null, state: null, country: "Brazil", address: null, lat: null, lng: null, ...o });
+const hit = (o: Partial<CompanyHit>): CompanyHit => ({ id: "a", name: "Cooxupé", fantasyName: null, city: null, state: null, country: "Brazil", address: null, lat: null, lng: null, individual: false, ...o });
 const offices = [
   hit({ id: "a", name: "Cooxupé", city: "Guaxupé", state: "MG", address: "Av. Dr. Lúcio, 1" }),
   hit({ id: "b", name: "Cooxupé Armazém", fantasyName: "COOXUPE ARMAZEM", city: "Santos", state: "SP", address: "Rua Brasil, 100" }),

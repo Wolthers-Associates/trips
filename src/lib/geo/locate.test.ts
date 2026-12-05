@@ -8,7 +8,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 import { locateCompany } from "./locate";
 
 const company = (p: Partial<CompanyHit>): CompanyHit => ({
-  id: "c1", name: "Cooxupé", fantasyName: null, city: null, state: null, country: null, address: null, lat: null, lng: null, ...p,
+  id: "c1", name: "Cooxupé", fantasyName: null, city: null, state: null, country: null, address: null, lat: null, lng: null, individual: false, ...p,
 });
 const geocodeOk = (lat: number, lng: number) =>
   vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "OK", results: [{ geometry: { location: { lat, lng }, location_type: "ROOFTOP" } }] }) });

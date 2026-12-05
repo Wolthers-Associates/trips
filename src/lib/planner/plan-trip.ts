@@ -25,7 +25,7 @@ export interface PlanTripResult {
 
 const clock = (min: number | null) => (min == null ? null : formatClock(Math.min(1439, Math.max(0, Math.round(min)))));
 
-const toHit = (r: any): CompanyHit => ({
+const toHit = (r: any): Omit<CompanyHit, "individual"> => ({
   id: r.id,
   name: r.name,
   fantasyName: r.fantasy_name ?? null,

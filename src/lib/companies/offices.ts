@@ -2,11 +2,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { brandWord, sameCompany } from "./same-company";
 import { searchCompanies, type CompanyHit } from "./search";
 
-/** The visited office first, then the company's other offices (sys has one company per office). [] if not found. */
+/**
+ * The visited office first, then the company's other offices (sys has one company per office). [] if not found.
+ * An individual (a person) has no other offices, and is never another company's office.
+ */
 export async function sameCompanyOffices(companyId: string): Promise<CompanyHit[]> {
   const { data: c, error } = await createAdminClient()
     .from("companies")
-    .select("id, name, fantasy_name, city, state, address, latitude, longitude")
+    .select("id, name, fantasy_name, city, state, address, latitude, longitude, person_type")
     .eq("id", companyId)
     .maybeSingle();
   if (error) throw new Error(`Company lookup failed: ${error.message}`);
@@ -22,11 +25,12 @@ export async function sameCompanyOffices(companyId: string): Promise<CompanyHit[
     address: c.address ?? null,
     lat: c.latitude ?? null,
     lng: c.longitude ?? null,
+    individual: c.person_type === "F",
   };
-  const brand = brandWord(visited.name, visited.fantasyName);
+  const brand = visited.individual ? null : brandWord(visited.name, visited.fantasyName);
   if (!brand) return [visited];
 
   const hits = await searchCompanies(brand, "any", 50);
-  const others = hits.filter((h) => h.id !== visited.id && sameCompany(brand, h.name, h.fantasyName));
+  const others = hits.filter((h) => h.id !== visited.id && !h.individual && sameCompany(brand, h.name, h.fantasyName));
   return [visited, ...others.filter((h, i) => others.findIndex((o) => o.id === h.id) === i)];
 }

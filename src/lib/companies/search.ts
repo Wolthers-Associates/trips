@@ -10,6 +10,8 @@ export interface CompanyHit {
   address: string | null;
   lat: number | null;
   lng: number | null;
+  /** A person (sys person_type "F"), never grouped with other companies. */
+  individual: boolean;
 }
 
 // Server-side, accent-insensitive search over the ~2,000 sys companies
@@ -24,9 +26,19 @@ export async function searchCompanies(query: string, role: "buyer" | "host" | "a
     p_limit: limit,
   });
   if (error) throw new Error(`Company search failed: ${error.message}`);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((r: any) => ({
+  const rows = (data ?? []) as any[];
+  if (!rows.length) return [];
+
+  // Individuals are people, never offices of one company: the RPC doesn't return person_type, so read it.
+  const { data: types, error: typeError } = await createAdminClient()
+    .from("companies")
+    .select("id, person_type")
+    .in("id", rows.map((r) => r.id));
+  if (typeError) throw new Error(`Company search failed: ${typeError.message}`);
+  const people = new Set(((types ?? []) as { id: string; person_type: string | null }[]).filter((t) => t.person_type === "F").map((t) => t.id));
+
+  return rows.map((r) => ({
     id: r.id,
     name: r.name,
     fantasyName: r.fantasy_name ?? null,
@@ -36,5 +48,6 @@ export async function searchCompanies(query: string, role: "buyer" | "host" | "a
     address: r.address ?? null,
     lat: r.latitude ?? null,
     lng: r.longitude ?? null,
+    individual: people.has(r.id),
   }));
 }

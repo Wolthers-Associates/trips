@@ -25,7 +25,7 @@ export async function geocode(query: string): Promise<{ lat: number; lng: number
 // Where a visit happens, in order of trust: a chosen (or headquarters) site,
 // the company's stored point, its geocoded street address (saved back to sys
 // so it's looked up once), then its city centre (never saved: too coarse).
-export async function locateCompany(c: CompanyHit, opts: { locationId?: string } = {}): Promise<Located | null> {
+export async function locateCompany(c: Omit<CompanyHit, "individual">, opts: { locationId?: string } = {}): Promise<Located | null> {
   const admin = createAdminClient();
 
   const siteQuery = admin.from("company_locations").select("id, latitude, longitude, city, is_headquarters");
