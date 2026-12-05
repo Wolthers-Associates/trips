@@ -54,7 +54,8 @@ Status: approved by Daniel 2026-12-05 ("and all good", on the proposal below; th
 **Company search: one row per company, then the location:**
 - **Where:** the two host-side searches on the staff calendar, the drawer's company tab (`FindPlacePanel`) and "+ Add a supplier" (`SupplierPanel`). The client search on the new-trip form (buyers) stays as it is (Claude's call: Daniel's request is about hosts).
 - **One row:** results that are the same company under the rule above show as one row: the company's name and "{n} locations". The name shown is the shortest trading name among its offices, usually the plain one ("Cooxupé") (Claude's call). A company with one office shows as today.
-- **The locations:** picking the row lists every active office of that company, not only those matching the typed text. Each shows its trading name if it differs from the row's, its address, and its town and state, so it's clear where the visit goes. They're sorted by town.
+- **The locations:** picking the row lists the company's offices among the results; typing the company's name finds them all, and host searches return up to 50 results so none are cut off (Claude's call: one search per keystroke, not one per company found). Each shows its trading name if it differs from the row's, its address, and its town and state, so it's clear where the visit goes. They're sorted by town.
+- **Sites inside one office** (sys `company_locations`: a farm, a mill) stay where they are today: after picking, the visit popover's "Visit another site…" still lists them.
 - **Picking a location** does exactly what picking a company does today: that office becomes the visit's company, and its place.
 - **Inactive companies:** `trip_search_companies` gains `and c.is_active`. The SQL goes to Daniel to paste.
 - **Not changed:** the suggested-suppliers list (ranked from sys contracts) keeps one row per office, because its bags and contracts belong to each office (Claude's call).
