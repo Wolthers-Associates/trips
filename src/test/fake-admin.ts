@@ -15,6 +15,22 @@ export interface FakeCall {
 export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unknown> = {}, failures: Record<string, string> = {}) {
   const calls: FakeCall[] = [];
   const rpcCalls: { fn: string; args: unknown }[] = [];
+  const storageCalls: { bucket: string; op: string; args: unknown[] }[] = [];
+
+  // Storage stub: each call is recorded; failable via failures["storage:<op>"].
+  const storageOp = (bucket: string, op: string, data: unknown) => async (...args: unknown[]) => {
+    storageCalls.push({ bucket, op, args });
+    const failure = failures[`storage:${op}`];
+    return failure ? { data: null, error: { message: failure } } : { data, error: null };
+  };
+  const storage = {
+    from: (bucket: string) => ({
+      remove: storageOp(bucket, "remove", []),
+      createSignedUrls: storageOp(bucket, "createSignedUrls", []),
+      createSignedUploadUrl: storageOp(bucket, "createSignedUploadUrl", { signedUrl: "https://storage.test/upload", token: "t", path: "" }),
+      download: storageOp(bucket, "download", null),
+    }),
+  };
 
   function builder(table: string) {
     let op: FakeCall["op"] = "select";
@@ -96,11 +112,12 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
 
   const client = {
     from: (table: string) => builder(table),
+    storage,
     rpc: async (fn: string, args: unknown) => {
       rpcCalls.push({ fn, args });
       return { data: rpc[fn] ?? [], error: null };
     },
   };
 
-  return { client, tables, calls, rpcCalls };
+  return { client, tables, calls, rpcCalls, storageCalls };
 }

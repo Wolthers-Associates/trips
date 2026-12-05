@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+
+const h = vi.hoisted(() => ({ admin: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+vi.mock("@/lib/auth/client-access", () => ({ normaliseEmail: (e: string) => e.trim().toLowerCase(), clientAccess: vi.fn() }));
+
+import { notesForItems } from "./load";
+import type { NoteReader } from "./access";
+
+const base = { company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Visit", content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "x", template: null, author_profile_id: null };
+
+function seed() {
+  const fake = fakeAdmin({
+    company_visit_notes: [
+      { ...base, id: "n1", share_with_host: false, author_email: "a@x.com", author_name: "Ann", created_at: "2027-07-07T10:00:00Z", updated_at: "2027-07-07T10:00:00Z" },
+      { ...base, id: "n2", share_with_host: true, author_email: "b@x.com", author_name: "Bob", created_at: "2027-07-07T11:00:00Z", updated_at: "2027-07-07T11:00:00Z" },
+      { ...base, id: "n3", share_with_host: false, author_email: "host@c1.com", author_name: "Hosty", created_at: "2027-07-07T09:00:00Z", updated_at: "2027-07-07T09:00:00Z" },
+    ],
+    company_visit_note_photos: [
+      { id: "p2", note_id: "n2", storage_path: "n2/p2.jpg", width: 10, height: 20, sort: 1, transcript: null, transcript_status: "pending" },
+      { id: "p1", note_id: "n2", storage_path: "n2/p1.jpg", width: 10, height: 20, sort: 0, transcript: "hi", transcript_status: "done" },
+      { id: "p9", note_id: "n1", storage_path: "n1/p9.jpg", width: 1, height: 1, sort: 0, transcript: null, transcript_status: "pending" },
+    ],
+  });
+  h.admin = fake.client;
+  return fake;
+}
+
+const host: NoteReader = { kind: "client", email: "host@c1.com", name: "Hosty", tripIds: ["t1"], companyIds: ["c1"] };
+
+describe("notesForItems", () => {
+  it("returns nothing for no items, without a query", async () => {
+    const fake = seed();
+    expect(await notesForItems([], host)).toEqual({});
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("hides unshared notes from the host company, and sets mine/canEdit per reader", async () => {
+    seed();
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1.map((n) => n.id)).toEqual(["n2", "n3"]);
+    expect(out.i1[0]).toMatchObject({ mine: false, canEdit: false, canDelete: false, authorName: "Bob", cropEstimate: null });
+    expect(out.i1[1]).toMatchObject({ mine: true, canEdit: true, canDelete: true });
+  });
+
+  it("orders photos by sort with null urls, and never reads photos of hidden notes", async () => {
+    const fake = seed();
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1[0].photos.map((p) => [p.id, p.url, p.status])).toEqual([["p1", null, "done"], ["p2", null, "pending"]]);
+    const photoRead = fake.calls.find((c) => c.table === "company_visit_note_photos");
+    expect(photoRead?.filters).toEqual(["note_id in"]);
+    expect(fake.calls.filter((c) => c.table === "company_visit_note_photos")).toHaveLength(1);
+  });
+
+  it("gives staff everything, editable only when their own", async () => {
+    seed();
+    const staff: NoteReader = { kind: "staff", profileId: "u1", name: "Daniel" };
+    const out = await notesForItems(["i1"], staff);
+    expect(out.i1.map((n) => n.id)).toEqual(["n2", "n1", "n3"]);
+    expect(out.i1.every((n) => !n.canEdit && n.canDelete)).toBe(true);
+  });
+});

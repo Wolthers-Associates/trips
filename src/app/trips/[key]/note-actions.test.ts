@@ -1,0 +1,177 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeAdmin } from "@/test/fake-admin";
+
+const h = vi.hoisted(() => ({
+  admin: null as unknown,
+  viewer: null as unknown,
+  access: null as unknown,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/auth/viewer", () => ({ getViewer: async () => h.viewer }));
+vi.mock("@/lib/auth/client-access", () => ({
+  normaliseEmail: (e: string) => e.trim().toLowerCase(),
+  clientAccess: async () => h.access,
+}));
+
+import { deleteVisitNoteAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
+
+const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
+const client = { kind: "client", userId: "x", email: "  Ann@X.com " };
+const doc = (t: string) => ({ type: "doc", content: [{ type: "paragraph", content: t ? [{ type: "text", text: t }] : undefined }] });
+
+function seed(failures: Record<string, string> = {}) {
+  const fake = fakeAdmin(
+    {
+      trips: [{ id: "t1", access_code: "JOH-JUL27" }],
+      trip_plan_items: [
+        { id: "i1", trip_id: "t1", kind: "visit", company_id: "c1", day: "2027-07-07", title: "Finca Sol" },
+        { id: "i2", trip_id: "t1", kind: "meal", company_id: null, day: "2027-07-07", title: "Lunch" },
+      ],
+      company_visit_notes: [
+        { id: "n1", company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Finca Sol", content: doc("old"), body_text: "old", template: "minutes", share_with_host: false, author_profile_id: "u1", author_email: null, author_name: "Daniel", created_at: "a", updated_at: "a" },
+        { id: "n2", company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Finca Sol", content: doc("theirs"), body_text: "theirs", template: null, share_with_host: false, author_profile_id: null, author_email: "bob@x.com", author_name: "Bob", created_at: "a", updated_at: "a" },
+      ],
+      company_visit_note_photos: [
+        { id: "p1", note_id: "n2", storage_path: "n2/p1.jpg", transcript: null, transcript_status: "pending" },
+        { id: "p2", note_id: "n1", storage_path: "n1/p2.jpg", transcript: null, transcript_status: "pending" },
+      ],
+    },
+    {},
+    failures,
+  );
+  h.admin = fake.client;
+  return fake;
+}
+
+beforeEach(() => {
+  h.viewer = staff;
+  h.access = { tripIds: ["t1"], companyIds: [], name: "Ann Client" };
+});
+
+describe("saveVisitNoteAction: create", () => {
+  it("saves a staff note with the visit's details", async () => {
+    const fake = seed();
+    const r = await saveVisitNoteAction("i1", { content: doc("Hello"), shareWithHost: true, template: "minutes" });
+    expect(r.ok).toBe(true);
+    const row = fake.tables.company_visit_notes.at(-1)!;
+    expect(row).toMatchObject({
+      company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Finca Sol",
+      body_text: "Hello", share_with_host: true, template: "minutes",
+      author_profile_id: "u1", author_email: null, author_name: "Daniel",
+    });
+    expect(row.content).toEqual(doc("Hello"));
+    expect(r.ok && r.value).toEqual({ noteId: row.id });
+  });
+
+  it("saves a client note with the normalised email and the clientAccess name", async () => {
+    h.viewer = client;
+    const fake = seed();
+    await saveVisitNoteAction("i1", { content: doc("Hi"), shareWithHost: false });
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ author_email: "ann@x.com", author_profile_id: null, author_name: "Ann Client", template: null });
+  });
+
+  it("refuses a non-visit item", async () => {
+    seed();
+    expect(await saveVisitNoteAction("i2", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Notes are only for company visits." });
+  });
+
+  it("refuses the public and a client not on the trip", async () => {
+    seed();
+    h.viewer = { kind: "public" };
+    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Sign in to write notes." });
+    h.viewer = client;
+    h.access = { tripIds: ["other"], companyIds: [], name: "Ann" };
+    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Sign in to write notes." });
+  });
+
+  it("refuses empty text unless photos are expected", async () => {
+    const fake = seed();
+    expect(await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
+    expect(await saveVisitNoteAction("i1", { content: "junk", shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
+    expect((await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false, expectPhotos: true })).ok).toBe(true);
+  });
+
+  it("refuses 20,001 characters and accepts 20,000", async () => {
+    seed();
+    expect(await saveVisitNoteAction("i1", { content: doc("a".repeat(20001)), shareWithHost: false })).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
+    expect((await saveVisitNoteAction("i1", { content: doc("a".repeat(20000)), shareWithHost: false })).ok).toBe(true);
+  });
+
+  it("reports a failed insert instead of success", async () => {
+    seed({ "company_visit_notes:insert": "boom" });
+    expect((await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).ok).toBe(false);
+  });
+});
+
+describe("saveVisitNoteAction: edit", () => {
+  it("updates content, text, sharing and updated_at only", async () => {
+    const fake = seed();
+    const r = await saveVisitNoteAction("i1", { noteId: "n1", content: doc("new"), shareWithHost: true, template: "swot" });
+    expect(r).toEqual({ ok: true, value: { noteId: "n1" } });
+    const n = fake.tables.company_visit_notes[0];
+    expect(n).toMatchObject({ body_text: "new", share_with_host: true, template: "minutes", author_profile_id: "u1", author_email: null, author_name: "Daniel", visit_title: "Finca Sol" });
+    expect(n.updated_at).not.toBe("a");
+  });
+
+  it("refuses someone else's note", async () => {
+    seed();
+    expect(await saveVisitNoteAction("i1", { noteId: "n2", content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Only the author can change this note." });
+  });
+
+  it("allows empty text when the note has a photo, otherwise not", async () => {
+    const fake = seed();
+    expect((await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).ok).toBe(true);
+    fake.tables.company_visit_note_photos = [];
+    expect(await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
+  });
+});
+
+describe("deleteVisitNoteAction", () => {
+  it("lets staff delete a client's note, removing the photo objects first", async () => {
+    const fake = seed();
+    expect(await deleteVisitNoteAction("n2")).toEqual({ ok: true });
+    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n2/p1.jpg"]] }]);
+    expect(fake.tables.company_visit_notes.map((n) => n.id)).toEqual(["n1"]);
+  });
+
+  it("keeps the row when Storage fails", async () => {
+    const fake = seed({ "storage:remove": "down" });
+    expect((await deleteVisitNoteAction("n2")).ok).toBe(false);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
+  });
+
+  it("stops a client deleting another's note", async () => {
+    h.viewer = client;
+    const fake = seed();
+    expect(await deleteVisitNoteAction("n1")).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(fake.storageCalls).toEqual([]);
+  });
+
+  it("makes no Storage call for a note without photos", async () => {
+    const fake = seed();
+    fake.tables.company_visit_note_photos = [];
+    expect(await deleteVisitNoteAction("n1")).toEqual({ ok: true });
+    expect(fake.storageCalls).toEqual([]);
+  });
+});
+
+describe("setTranscriptAction", () => {
+  it("trims and marks done", async () => {
+    const fake = seed();
+    expect(await setTranscriptAction("p2", "  typed up \n")).toEqual({ ok: true });
+    expect(fake.tables.company_visit_note_photos[1]).toMatchObject({ transcript: "typed up", transcript_status: "done" });
+  });
+  it("marks empty text as empty", async () => {
+    const fake = seed();
+    await setTranscriptAction("p2", "   ");
+    expect(fake.tables.company_visit_note_photos[1]).toMatchObject({ transcript: null, transcript_status: "empty" });
+  });
+  it("refuses over 20,000 characters and non-authors", async () => {
+    seed();
+    expect(await setTranscriptAction("p2", "a".repeat(20001))).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
+    expect(await setTranscriptAction("p1", "x")).toEqual({ ok: false, error: "Only the author can change this note." });
+  });
+});

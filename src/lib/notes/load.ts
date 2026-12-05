@@ -1,0 +1,68 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { canDeleteNote, canEditNote, canReadNote, isAuthor, type NoteReader } from "./access";
+import { cleanDoc, EMPTY_DOC } from "./doc";
+import type { NotePhoto, TranscriptStatus, VisitNote } from "./types";
+
+/** The notes on these visits that this reader may see, newest first, keyed by plan item id. */
+export async function notesForItems(itemIds: string[], reader: NoteReader): Promise<Record<string, VisitNote[]>> {
+  if (itemIds.length === 0) return {};
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("company_visit_notes")
+    .select(
+      "id, plan_item_id, company_id, trip_id, content, body_text, template, share_with_host, author_profile_id, author_email, author_name, created_at, updated_at",
+    )
+    .in("plan_item_id", itemIds)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Notes read failed: ${error.message}`);
+
+  const rows = (data ?? [])
+    .filter((n) => canReadNote(reader, n))
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  if (rows.length === 0) return {};
+
+  const { data: photoRows, error: photoError } = await admin
+    .from("company_visit_note_photos")
+    .select("id, note_id, width, height, sort, transcript, transcript_status")
+    .in("note_id", rows.map((n) => n.id))
+    .order("sort", { ascending: true });
+  if (photoError) throw new Error(`Note photos read failed: ${photoError.message}`);
+
+  const photosOf = new Map<string, NotePhoto[]>();
+  for (const p of [...(photoRows ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
+    const list = photosOf.get(p.note_id) ?? [];
+    list.push({
+      id: p.id,
+      url: null,
+      width: p.width ?? null,
+      height: p.height ?? null,
+      transcript: p.transcript ?? null,
+      status: p.transcript_status as TranscriptStatus,
+    });
+    photosOf.set(p.note_id, list);
+  }
+
+  const out: Record<string, VisitNote[]> = {};
+  for (const n of rows) {
+    if (!n.plan_item_id) continue;
+    (out[n.plan_item_id] ??= []).push({
+      id: n.id,
+      planItemId: n.plan_item_id,
+      companyId: n.company_id,
+      content: cleanDoc(n.content) ?? EMPTY_DOC,
+      text: n.body_text,
+      template: n.template ?? null,
+      shareWithHost: n.share_with_host,
+      authorName: n.author_name,
+      mine: isAuthor(reader, n),
+      canEdit: canEditNote(reader, n),
+      canDelete: canDeleteNote(reader, n),
+      createdAt: n.created_at,
+      updatedAt: n.updated_at,
+      photos: photosOf.get(n.id) ?? [],
+      cropEstimate: null,
+    });
+  }
+  return out;
+}

@@ -42,6 +42,12 @@ export const MESSAGES: Record<string, string> = {
   KEY_MISMATCH: "Type the trip key to confirm.",
   TRIP_HAS_MONEY: "This trip has expenses or driver costs recorded. Remove them before deleting the trip.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
+  NOT_A_COMPANY_VISIT: "Notes are only for company visits.",
+  SIGN_IN_FOR_NOTES: "Sign in to write notes.",
+  EMPTY_NOTE: "Write something or add a photo.",
+  NOTE_TOO_LONG: "Keep a note under 20,000 characters.",
+  NOT_NOTE_AUTHOR: "Only the author can change this note.",
+  NOTE_NOT_FOUND: "That note is no longer there. Reload the page.",
 };
 
 export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {

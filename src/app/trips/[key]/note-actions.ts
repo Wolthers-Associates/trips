@@ -1,0 +1,138 @@
+"use server";
+
+import { getViewer } from "@/lib/auth/viewer";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
+import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
+import { removePhotoObjects } from "@/lib/notes/photos";
+import { attempt, revalidateTrip, type ActionResult } from "./action-helpers";
+
+const MAX_CHARS = 20_000;
+
+async function requireReader() {
+  const reader = await readerFor(await getViewer());
+  if (!reader) throw new Error("SIGN_IN_FOR_NOTES");
+  return reader;
+}
+
+export async function saveVisitNoteAction(
+  itemId: string,
+  input: { noteId?: string; content: unknown; shareWithHost: boolean; template?: string | null; expectPhotos?: boolean },
+): Promise<ActionResult<{ noteId: string }>> {
+  return attempt(async () => {
+    const reader = await requireReader();
+    const admin = createAdminClient();
+
+    const { data: item, error: itemError } = await admin
+      .from("trip_plan_items")
+      .select("id, trip_id, kind, company_id, day, title")
+      .eq("id", itemId)
+      .maybeSingle();
+    if (itemError) throw new Error(`Item read failed: ${itemError.message}`);
+    if (!item) throw new Error("ITEM_NOT_FOUND");
+    if (item.kind !== "visit" || !item.company_id) throw new Error("NOT_A_COMPANY_VISIT");
+    if (!canWriteOnTrip(reader, item.trip_id)) throw new Error("SIGN_IN_FOR_NOTES");
+
+    const doc = cleanDoc(input.content) ?? EMPTY_DOC;
+    const text = docText(doc);
+    if (text.trim().length > MAX_CHARS) throw new Error("NOTE_TOO_LONG");
+    const share = input.shareWithHost === true;
+
+    if (input.noteId) {
+      const { data: note, error } = await admin
+        .from("company_visit_notes")
+        .select("id, trip_id, plan_item_id, author_profile_id, author_email")
+        .eq("id", input.noteId)
+        .maybeSingle();
+      if (error) throw new Error(`Note read failed: ${error.message}`);
+      if (!note || note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
+      if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
+      if (text.trim() === "") {
+        const { data: photos, error: photoError } = await admin.from("company_visit_note_photos").select("id").eq("note_id", note.id);
+        if (photoError) throw new Error(`Photos read failed: ${photoError.message}`);
+        if (!photos || photos.length === 0) throw new Error("EMPTY_NOTE");
+      }
+      const { error: updateError } = await admin
+        .from("company_visit_notes")
+        .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString() })
+        .eq("id", note.id);
+      if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
+      await revalidateTrip(item.trip_id);
+      return { noteId: note.id };
+    }
+
+    if (text.trim() === "" && !input.expectPhotos) throw new Error("EMPTY_NOTE");
+    const { data: created, error: insertError } = await admin
+      .from("company_visit_notes")
+      .insert({
+        company_id: item.company_id,
+        trip_id: item.trip_id,
+        plan_item_id: item.id,
+        visit_day: item.day,
+        visit_title: item.title,
+        content: doc,
+        body_text: text,
+        template: input.template ?? null,
+        share_with_host: share,
+        author_profile_id: reader.kind === "staff" ? reader.profileId : null,
+        author_email: reader.kind === "client" ? reader.email : null,
+        author_name: reader.name,
+      })
+      .select("id")
+      .single();
+    if (insertError || !created) throw new Error(`Note insert failed: ${insertError?.message ?? "no row"}`);
+    await revalidateTrip(item.trip_id);
+    return { noteId: created.id as string };
+  });
+}
+
+export async function deleteVisitNoteAction(noteId: string): Promise<ActionResult> {
+  return attempt(async () => {
+    const reader = await requireReader();
+    const admin = createAdminClient();
+    const { data: note, error } = await admin
+      .from("company_visit_notes")
+      .select("id, trip_id, author_profile_id, author_email")
+      .eq("id", noteId)
+      .maybeSingle();
+    if (error) throw new Error(`Note read failed: ${error.message}`);
+    if (!note) throw new Error("NOTE_NOT_FOUND");
+    if (!canDeleteNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
+
+    const { data: photos, error: photoError } = await admin.from("company_visit_note_photos").select("storage_path").eq("note_id", note.id);
+    if (photoError) throw new Error(`Photos read failed: ${photoError.message}`);
+    // Storage first: if it fails the row stays, so no photo is orphaned.
+    await removePhotoObjects((photos ?? []).map((p) => p.storage_path as string));
+
+    const { error: deleteError } = await admin.from("company_visit_notes").delete().eq("id", note.id);
+    if (deleteError) throw new Error(`Note delete failed: ${deleteError.message}`);
+    if (note.trip_id) await revalidateTrip(note.trip_id);
+  });
+}
+
+export async function setTranscriptAction(photoId: string, text: string): Promise<ActionResult> {
+  return attempt(async () => {
+    const reader = await requireReader();
+    const admin = createAdminClient();
+    const { data: photo, error } = await admin.from("company_visit_note_photos").select("id, note_id").eq("id", photoId).maybeSingle();
+    if (error) throw new Error(`Photo read failed: ${error.message}`);
+    if (!photo) throw new Error("NOTE_NOT_FOUND");
+    const { data: note, error: noteError } = await admin
+      .from("company_visit_notes")
+      .select("id, trip_id, author_profile_id, author_email")
+      .eq("id", photo.note_id)
+      .maybeSingle();
+    if (noteError) throw new Error(`Note read failed: ${noteError.message}`);
+    if (!note) throw new Error("NOTE_NOT_FOUND");
+    if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
+
+    const trimmed = text.trim();
+    if (trimmed.length > MAX_CHARS) throw new Error("NOTE_TOO_LONG");
+    const { error: updateError } = await admin
+      .from("company_visit_note_photos")
+      .update(trimmed === "" ? { transcript: null, transcript_status: "empty" } : { transcript: trimmed, transcript_status: "done" })
+      .eq("id", photo.id);
+    if (updateError) throw new Error(`Transcript update failed: ${updateError.message}`);
+    if (note.trip_id) await revalidateTrip(note.trip_id);
+  });
+}
