@@ -40,12 +40,11 @@ Staff and clients want to know what to pack: will it rain, do we need umbrellas,
 
 ## Constraints
 
-- Colours come only from the `cal-*` and `it-*` tokens. Icons are inline SVG or Google's condition icon, with no new packages.
+- Colours come only from the `cal-*` and `it-*` tokens. Icons are our own minimalist line icons (inline SVG, drawn in the text colour), with no new packages (Daniel, 2026-12-05: "icons, minimalistic lines"). The email shows the condition in words instead, because email apps strip SVG.
 - The key stays on the server: the browser never calls Google.
 - The days are dates in the trip's local time zone, and they match Google's local dates.
 
 ## Left to the builder
 
-- The exact icon set: Google's `iconBaseUri` images, or a few simple inline SVGs (sun, cloud, rain, storm).
 - Whether Google's terms require a small "Weather: Google" credit, and where it goes.
 - The component split between the three places it appears.

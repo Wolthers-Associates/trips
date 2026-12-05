@@ -19,16 +19,21 @@
 - **Response fields used:** for each entry in `forecastDays`:
   - `displayDate {year, month, day}` gives the local date, used as the day key `YYYY-MM-DD`;
   - `maxTemperature.degrees` and `minTemperature.degrees`;
-  - `daytimeForecast.weatherCondition.iconBaseUri` and `.description.text`;
+  - `daytimeForecast.weatherCondition.type` and `.description.text`;
   - `daytimeForecast.precipitation.probability.percent` and `nighttimeForecast.precipitation.probability.percent`. The chance of rain is the larger of the two; a missing value counts as 0.
 - **Copy (exact):**
   - The line reads `"{high}° / {low}° · {rain}% rain"`, with temperatures rounded to whole degrees. The ` · {rain}% rain` part appears only when rain ≥ 20.
   - The credit reads `"Source: Includes weather data from Google."`. It is required by Google's Weather API policies, and is shown once per surface whenever at least one day has weather.
-- **Icons:** Google's own, with no new packages.
-  - `${iconBaseUri}.svg` in light mode and `${iconBaseUri}_dark.svg` in dark mode, swapped the way `globals.css` already swaps (`--t-show-light` / `--t-show-dark`).
-  - On the trip page's coloured day bar, always use `_dark.svg`.
-  - In email, use `${iconBaseUri}.png`, because Gmail doesn't render SVG.
-  - Each icon is 16 px, with `alt` set to the condition text.
+- **Icons (Daniel: "icons, minimalistic lines"):** five of our own inline SVG line icons, with no new packages and no Google images.
+  - The icons are `sun`, `partly` (a sun behind a cloud), `cloud`, `rain` and `storm`. Each is 16 px, with `fill="none"`, `stroke="currentColor"`, `strokeWidth={1.5}` and round caps and joins. They follow the text colour, so they need no light/dark swap.
+  - Each has `role="img"` and `aria-label` set to the condition text.
+  - The kind comes from Google's `weatherCondition.type`, upper-cased, checked in this order:
+    - contains `THUNDER` → `storm`;
+    - contains `RAIN`, `SHOWER`, `DRIZZLE`, `SNOW`, `HAIL` or `SLEET` → `rain`;
+    - contains `PARTLY` → `partly`;
+    - contains `CLEAR` → `sun`;
+    - anything else, including a missing type → `cloud`.
+  - The email has no icon, because email apps strip SVG. It shows the condition text instead (see Task 3).
 - **Which place:** use the main group's items (`blocksOfGroup(trip.items, trip.groups[0].id)`).
   - The day's `overnight` item's place, if it has one.
   - Otherwise, the place of the latest-starting item that day whose kind is `visit` or `isPlaceKind(kind)` and that has a place.
@@ -59,7 +64,9 @@
 
 **Interfaces:**
 - Produces:
-  - `export interface DayWeather { condition: string; iconBaseUri: string | null; highC: number; lowC: number; rainPercent: number }`. `highC` and `lowC` are already rounded.
+  - `export type WeatherKind = "sun" | "partly" | "cloud" | "rain" | "storm"`
+  - `export interface DayWeather { condition: string; kind: WeatherKind; highC: number; lowC: number; rainPercent: number }`. `highC` and `lowC` are already rounded.
+  - `export function weatherKind(type: string | undefined): WeatherKind` (in `format.ts`)
   - `export function formatWeather(w: DayWeather): string`
   - `export const WEATHER_CREDIT = "Source: Includes weather data from Google."`
   - `export function weatherPlaceFor(groupItems: PlanItem[], day: string): Place | null` (in `trip-weather.ts`, exported for tests)
@@ -68,7 +75,8 @@
 
 - [ ] **Step 1: Write the failing tests**
   - `format.test.ts`:
-    - `formatWeather({ condition: "Rain", iconBaseUri: null, highC: 27, lowC: 18, rainPercent: 60 })` → `"27° / 18° · 60% rain"`.
+    - `formatWeather({ condition: "Rain", kind: "rain", highC: 27, lowC: 18, rainPercent: 60 })` → `"27° / 18° · 60% rain"`.
+    - `weatherKind`: `"THUNDERSHOWER"` → `"storm"`; `"LIGHT_RAIN_SHOWERS"` → `"rain"`; `"PARTLY_CLOUDY"` → `"partly"`; `"MOSTLY_CLEAR"` → `"sun"`; `"CLOUDY"`, `"WINDY"` and `undefined` → `"cloud"`.
     - With `rainPercent: 19` → `"27° / 18°"`. With `20` → `"27° / 18° · 20% rain"`.
   - `forecast.test.ts` (`vi.stubGlobal("fetch", …)`):
     - "asks Google once with the key in a header":
@@ -77,8 +85,8 @@
       - The `X-Goog-Api-Key` header equals the env key.
       - `init.next.revalidate === 10800`, and `init.signal` is set.
     - "maps Google's local dates":
-      - A `forecastDays` entry with `displayDate {2026,12,14}`, max `26.6`, min `17.5`, a day rain of 40 and a night rain of 70, and condition "Light rain" with `iconBaseUri` "https://maps.gstatic.com/weather/v1/drizzle"…
-      - …gives `{"2026-12-14": { condition: "Light rain", iconBaseUri: "https://maps.gstatic.com/weather/v1/drizzle", highC: 27, lowC: 18, rainPercent: 70 }}`.
+      - A `forecastDays` entry with `displayDate {2026,12,14}`, max `26.6`, min `17.5`, a day rain of 40 and a night rain of 70, and condition "Light rain" with type `"LIGHT_RAIN"`…
+      - …gives `{"2026-12-14": { condition: "Light rain", kind: "rain", highC: 27, lowC: 18, rainPercent: 70 }}`.
     - "returns nothing and logs once when Google refuses": a 403 with `{error:{status:"PERMISSION_DENIED",message:"blocked"}}` → `{}`. `console.error` is called once, with "Weather forecast", "403" and "PERMISSION_DENIED", and without the key.
     - "returns nothing when Google times out": fetch rejects with `new DOMException("timeout", "TimeoutError")` → `{}`.
   - `trip-weather.test.ts` (mock `./forecast`'s `forecastFor`):
@@ -94,7 +102,7 @@
 ### Task 2: Show it on the calendar and the trip page
 
 **Files:**
-- Create: `src/components/weather/DayWeatherLine.tsx` and `DayWeatherLine.test.tsx`
+- Create: `src/components/weather/WeatherIcon.tsx`, `src/components/weather/DayWeatherLine.tsx` and `DayWeatherLine.test.tsx`
 - Modify:
   - `src/app/trips/[key]/calendar/page.tsx` (fetch `tripWeather(trip)`, in parallel with the suggestions)
   - `src/components/calendar/CalendarPage.tsx` (the `weather` prop, and the credit in the legend row)
@@ -104,16 +112,17 @@
 - Test: `src/components/calendar/CalendarPage.test.tsx` (it renders WeekGrid's heading), `src/components/itinerary/ItineraryPage.test.tsx`
 
 **Interfaces:**
-- Consumes: `DayWeather`, `formatWeather`, `WEATHER_CREDIT` (`@/lib/weather/format`); `tripWeather` (`@/lib/weather/trip-weather`, server pages only).
+- Consumes: `DayWeather`, `WeatherKind`, `formatWeather`, `WEATHER_CREDIT` (`@/lib/weather/format`); `tripWeather` (`@/lib/weather/trip-weather`, server pages only).
 - Produces:
-  - `DayWeatherLine({ weather, tone = "default" }: { weather: DayWeather; tone?: "default" | "onDark" })`: an icon plus `formatWeather(weather)`, with `title={weather.condition}`.
+  - `WeatherIcon({ kind, label }: { kind: WeatherKind; label: string })` in `src/components/weather/WeatherIcon.tsx`.
+  - `DayWeatherLine({ weather }: { weather: DayWeather })`: `<WeatherIcon>` plus `formatWeather(weather)`, with `title={weather.condition}`. It inherits the text colour, so it works on the white calendar and on the coloured trip-page bar.
   - The optional prop `weather?: Record<string, DayWeather>` on `CalendarPage`, `WeekGrid` and `ItineraryPage`. When it is absent, nothing renders, so existing callers keep working.
 
 - [ ] **Step 1: Write the failing tests**
   - `DayWeatherLine.test.tsx`:
-    - It renders "27° / 18° · 60% rain" and an `img` with alt "Light rain" whose src ends `drizzle.svg`.
-    - With `tone="onDark"`, the only icon src ends `drizzle_dark.svg`.
-    - With `iconBaseUri: null`, it renders no `img`.
+    - It renders "27° / 18° · 60% rain" and an element with role `img` and name "Light rain".
+    - The icon's `svg` has `stroke="currentColor"` and `fill="none"`, and the page has no `<img>` element.
+    - Each of the five kinds renders a different `svg` (compare `innerHTML`).
   - CalendarPage (through WeekGrid): with `weather={{ [day1]: w }}`, the day-1 heading shows "27° / 18° · 60% rain", and day 2 shows no "°".
   - ItineraryPage:
     - Day 1's bar shows the line.
@@ -123,7 +132,7 @@
 - [ ] **Step 2: Run them to see them fail.** Run `npx vitest run src/components/weather src/components/calendar src/components/itinerary`.
 - [ ] **Step 3: Implement.**
   - In the calendar heading, the line sits under the town, in `text-cal-ink-3`.
-  - In the trip page bar, it uses `tone="onDark"` and truncates (`min-w-0 truncate`) so the bar never wraps at 375 px.
+  - In the trip page bar, it truncates (`min-w-0 truncate`) so the bar never wraps at 375 px.
 - [ ] **Step 4: Run them to see them pass,** then run `npx vitest run`, `npx tsc --noEmit` and `npx next build`.
 - [ ] **Step 5: Commit.** `feat(weather): show each day's forecast on the calendar and trip page`
 
@@ -139,8 +148,8 @@
 
 - [ ] **Step 1: Write the failing tests** in `overview.test.ts`:
   - With `weather: { [day1]: w }`:
-    - The HTML has an `img` whose src ends `drizzle.png`, with alt "Light rain", and the text "27° / 18° · 60% rain" next to day 1's heading.
-    - The plain text has `27° / 18° · 60% rain` on day 1's heading line.
+    - The HTML has no `<img>` or `<svg>` for weather, and has the text "Light rain · 27° / 18° · 60% rain" next to day 1's heading.
+    - The plain text has `Light rain · 27° / 18° · 60% rain` on day 1's heading line.
     - Both versions end their day list with the credit.
   - Without `weather`, the output equals today's output exactly: snapshot or string compare with the current render.
 - [ ] **Step 2: Run them to see them fail.** Run `npx vitest run src/lib/email`.
