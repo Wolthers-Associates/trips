@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type InputHTMLAttributes } from "react";
 import { useRouter } from "next/navigation";
 import { addVisitHostAction } from "@/app/trips/[key]/actions";
 
@@ -14,6 +14,7 @@ interface Group {
 const text = (c: { name: string; role: string | null }) => `${c.name}${c.role ? ` (${c.role})` : ""}`;
 
 const ADD = "__add__";
+const EMPTY = { name: "", role: "", email: "", phone: "" };
 const inputClass = "w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs [@media(hover:none)]:min-h-11";
 
 // The visit's host: the visited office's people, then every other office of the company under its town.
@@ -22,22 +23,25 @@ export default function HostPicker({ itemId, companyId, value, onChange }: { ite
   const router = useRouter();
   const [groups, setGroups] = useState<Group[]>([]);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: "", role: "", email: "", phone: "" });
+  const [form, setForm] = useState(EMPTY);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
-  const load = useCallback(async () => {
+  // null when the list couldn't be loaded: callers keep what they already show.
+  const load = useCallback(async (): Promise<Group[] | null> => {
     try {
       const d = await (await fetch(`/api/company-contacts?companyId=${companyId}`)).json();
-      return (d.groups ?? []) as Group[];
+      return Array.isArray(d?.groups) ? (d.groups as Group[]) : null;
     } catch {
-      return [];
+      return null;
     }
   }, [companyId]);
 
   useEffect(() => {
     let live = true;
-    load().then((g) => live && setGroups(g));
+    load().then((g) => {
+      if (live && g) setGroups(g);
+    });
     return () => {
       live = false;
     };
@@ -46,27 +50,48 @@ export default function HostPicker({ itemId, companyId, value, onChange }: { ite
   async function save() {
     setPending(true);
     setMessage(null);
-    const res = await addVisitHostAction(itemId, { name: form.name.trim(), role: form.role.trim(), email: form.email.trim(), phone: form.phone.trim() });
-    if (!res.ok || !res.value) {
+    try {
+      const res = await addVisitHostAction(itemId, { name: form.name.trim(), role: form.role.trim(), email: form.email.trim(), phone: form.phone.trim() });
+      if (!res.ok || !res.value) {
+        setMessage({ text: res.ok ? "Could not save." : res.error, error: true });
+        refetch();
+        return;
+      }
+      const { contactId, existing } = res.value;
+      const fresh = await load();
+      if (fresh) setGroups(fresh);
+      onChange(contactId);
+      router.refresh();
+      const list = fresh ?? groups;
+      const office = list.find((g) => g.visited)?.label;
+      const person = list.flatMap((g) => g.contacts).find((c) => c.id === contactId)?.name;
+      const text = existing
+        ? person
+          ? `Already in sys as ${person} — picked them.`
+          : "Already in sys — picked them."
+        : `Saved to ${office ?? "the office"} in sys.`;
+      setMessage({ text, error: false });
+      setAdding(false);
+      setForm(EMPTY);
+    } catch {
+      setMessage({ text: "Couldn't reach the server. Try again.", error: true });
+      refetch();
+    } finally {
       setPending(false);
-      setMessage({ text: res.ok ? "Could not save." : res.error, error: true });
-      return;
     }
-    const fresh = await load();
-    setGroups(fresh);
-    onChange(res.value.contactId);
-    router.refresh();
-    const office = fresh.find((g) => g.visited)?.label;
-    setMessage({ text: res.value.existing ? "Already in sys — picked them." : `Saved to ${office ?? "the office"} in sys.`, error: false });
-    setPending(false);
-    setAdding(false);
-    setForm({ name: "", role: "", email: "", phone: "" });
   }
 
-  const field = (key: keyof typeof form, label: string) => (
+  // After a failed add the person may still have been saved (or added by someone else): show the list as it is now.
+  function refetch() {
+    load().then((g) => {
+      if (g) setGroups(g);
+    });
+  }
+
+  const field = (key: keyof typeof form, label: string, input: InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label className="block text-xs">
       <span className="text-cal-muted">{label}</span>
-      <input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={inputClass} />
+      <input {...input} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={inputClass} />
     </label>
   );
 
@@ -92,10 +117,10 @@ export default function HostPicker({ itemId, companyId, value, onChange }: { ite
       </select>
       {adding && (
         <div className="mt-2 space-y-2 rounded-md border border-cal-field-line p-2">
-          {field("name", "Name")}
+          {field("name", "Name", { autoComplete: "name" })}
           {field("role", "Role")}
-          {field("email", "Email")}
-          {field("phone", "Phone")}
+          {field("email", "Email", { type: "email", inputMode: "email", autoComplete: "email" })}
+          {field("phone", "Phone", { type: "tel", inputMode: "tel", autoComplete: "tel" })}
           <div className="flex gap-2">
             <button type="button" onClick={save} disabled={pending || !form.name.trim()} className="rounded-md bg-brand px-3 py-1.5 text-xs text-white disabled:opacity-50 [@media(hover:none)]:min-h-11">
               Save

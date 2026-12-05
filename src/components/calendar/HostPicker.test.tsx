@@ -35,8 +35,7 @@ describe("HostPicker", () => {
     expect(onChange).toHaveBeenCalledWith("b");
   });
 
-  async function openForm() {
-    const fetchMock = vi.fn(async () => ({ json: async () => ({ groups }) }));
+  async function openForm(fetchMock = vi.fn(async () => ({ json: async () => ({ groups }) }))) {
     vi.stubGlobal("fetch", fetchMock);
     const onChange = vi.fn();
     render(<HostPicker itemId="i1" companyId="g" value="" onChange={onChange} />);
@@ -62,13 +61,79 @@ describe("HostPicker", () => {
     expect(await screen.findByText("Saved to Cooxupé in sys.")).toBeInTheDocument();
   });
 
-  it("says when the person was already in sys", async () => {
+  it("uses phone-friendly inputs", async () => {
+    await openForm();
+    expect(screen.getByLabelText("Name").getAttribute("autocomplete")).toBe("name");
+    const email = screen.getByLabelText("Email");
+    expect([email.getAttribute("type"), email.getAttribute("inputmode"), email.getAttribute("autocomplete")]).toEqual(["email", "email", "email"]);
+    const phone = screen.getByLabelText("Phone");
+    expect([phone.getAttribute("type"), phone.getAttribute("inputmode"), phone.getAttribute("autocomplete")]).toEqual(["tel", "tel", "tel"]);
+  });
+
+  it("says who the person already in sys is", async () => {
     const { onChange } = await openForm();
     h.add.mockResolvedValue({ ok: true, value: { contactId: "a", existing: true } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana S." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Already in sys as Ana — picked them.")).toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledWith("a");
+  });
+
+  it("says the person was already in sys when they aren't in the list", async () => {
+    await openForm();
+    h.add.mockResolvedValue({ ok: true, value: { contactId: "zz", existing: true } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Already in sys — picked them.")).toBeInTheDocument();
-    expect(onChange).toHaveBeenCalledWith("a");
+  });
+
+  it("re-enables Save and says so when the server can't be reached", async () => {
+    const { onChange } = await openForm();
+    h.add.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Couldn't reach the server. Try again.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    expect(screen.getByLabelText("Name")).toHaveValue("Ana");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("refetches the list after an add error, so a saved person can be picked", async () => {
+    const dana = { companyId: "g", label: "Cooxupé", visited: true, contacts: [{ id: "a", name: "Ana", role: "Quality" }, { id: "d", name: "Dana", role: null }] };
+    const fetchMock = vi.fn().mockResolvedValueOnce({ json: async () => ({ groups }) }).mockResolvedValue({ json: async () => ({ groups: [dana, groups[1]] }) });
+    await openForm(fetchMock);
+    h.add.mockResolvedValue({ ok: false, error: "Saved to sys, but couldn't make them host. Pick them from the list." });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved to sys, but couldn't make them host. Pick them from the list.")).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Dana" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the old options when a refetch fails", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ json: async () => ({ groups }) }).mockRejectedValue(new TypeError("Failed to fetch"));
+    await openForm(fetchMock);
+    h.add.mockResolvedValue({ ok: false, error: "Give the host a name." });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Give the host a name.")).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    h.add.mockResolvedValue({ ok: true, value: { contactId: "new", existing: false } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("Saved to Cooxupé in sys.")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Ana (Quality)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Beto" })).toBeInTheDocument();
+  });
+
+  it("keeps the old options when the server answers a refetch with an error", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ json: async () => ({ groups }) }).mockResolvedValue({ json: async () => ({ error: "Could not load contacts" }) });
+    await openForm(fetchMock);
+    h.add.mockResolvedValue({ ok: true, value: { contactId: "new", existing: false } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved to Cooxupé in sys.")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Ana (Quality)" })).toBeInTheDocument();
   });
 
   it("shows an error result and keeps the form", async () => {
