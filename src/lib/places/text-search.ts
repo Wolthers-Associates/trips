@@ -1,4 +1,5 @@
 import type { LatLng } from "@/lib/routing/google";
+import { logPlacesFailure } from "./log";
 import type { PlaceHit } from "./rank";
 
 const TEXT_URL = "https://places.googleapis.com/v1/places:searchText";
@@ -31,9 +32,13 @@ export async function searchPlacesText(query: string, opts: { lodging: boolean; 
       },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error("not ok");
+    if (!res.ok) {
+      await logPlacesFailure("Places text search", res);
+      throw new Error("PLACES_FAILED");
+    }
     json = await res.json();
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.message !== "PLACES_FAILED") await logPlacesFailure("Places text search", e);
     throw new Error("PLACES_FAILED");
   }
   return (json.places ?? [])

@@ -57,4 +57,26 @@ describe("searchPlacesText", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     await expect(searchPlacesText("x y z", { lodging: false, bias: null })).rejects.toThrow("PLACES_FAILED");
   });
+
+  it("logs Google's reason, never the key, and still throws PLACES_FAILED", async () => {
+    process.env.GOOGLE_MAPS_SERVER_KEY = "SECRET-KEY";
+    stub({ ok: false, status: 403, json: async () => ({ error: { status: "PERMISSION_DENIED", message: "blocked" } }) } as Response);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(searchPlacesText("x y z", { lodging: false, bias: null })).rejects.toThrow("PLACES_FAILED");
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0][0]);
+    expect(line).toContain("403");
+    expect(line).toContain("PERMISSION_DENIED");
+    expect(line).toContain("blocked");
+    expect(line).not.toContain("SECRET-KEY");
+    log.mockRestore();
+  });
+
+  it("logs the network error's message", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("socket hang up")));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(searchPlacesText("x y z", { lodging: false, bias: null })).rejects.toThrow("PLACES_FAILED");
+    expect(String(log.mock.calls[0][0])).toContain("socket hang up");
+    log.mockRestore();
+  });
 });

@@ -27,4 +27,15 @@ describe("searchPlaces", () => {
     expect(body.includedTypes).toEqual(["restaurant"]);
     expect(body.locationRestriction.circle.radius).toBe(8000);
   });
+
+  it("logs Google's reason and still returns nothing", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: { status: "PERMISSION_DENIED", message: "blocked" } }) }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await searchPlaces("hotel", { lat: -22, lng: -47 })).toEqual([]);
+    const line = String(log.mock.calls[0][0]);
+    expect(line).toContain("403");
+    expect(line).toContain("PERMISSION_DENIED");
+    expect(line).toContain("blocked");
+    log.mockRestore();
+  });
 });

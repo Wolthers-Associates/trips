@@ -1,4 +1,5 @@
 import type { LatLng } from "@/lib/routing/google";
+import { logPlacesFailure } from "./log";
 import type { PlaceHit } from "./rank";
 
 const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
@@ -25,7 +26,10 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
         locationRestriction: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius } },
       }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      await logPlacesFailure("Places nearby search", res);
+      return [];
+    }
     const json = await res.json();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (json.places ?? []).map((p: any) => ({
@@ -37,7 +41,8 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
       rating: p.rating ?? null,
       ratingCount: p.userRatingCount ?? 0,
     }));
-  } catch {
+  } catch (e) {
+    await logPlacesFailure("Places nearby search", e);
     return [];
   }
 }
