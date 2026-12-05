@@ -7,7 +7,9 @@ import { planTripAction } from "@/app/trips/[key]/actions";
 import { companyDisplayName, companyPlace } from "@/lib/companies/display";
 import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
+import type { CompanyGroup } from "@/lib/companies/same-company";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
+import CompanyGroupList from "./CompanyGroupList";
 import SupplierHover from "./SupplierHover";
 
 type Host = { name: string; role: string | null };
@@ -55,7 +57,7 @@ export default function SupplierPanel({
       .map((p) => ({ companyId: p.companyId, name: p.name, detail: "in the plan" })),
   );
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<CompanyHit[] | null>(null);
+  const [hits, setHits] = useState<CompanyGroup[] | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
@@ -69,9 +71,9 @@ export default function SupplierPanel({
     }
     let stale = false;
     const t = setTimeout(() => {
-      fetch(`/api/companies/search?q=${encodeURIComponent(query.trim())}`)
+      fetch(`/api/companies/search?q=${encodeURIComponent(query.trim())}&grouped=1`)
         .then((r) => r.json())
-        .then((d) => { if (!stale) setHits(d.companies ?? []); })
+        .then((d) => { if (!stale) setHits(d.groups ?? []); })
         .catch(() => { if (!stale) setHits([]); });
     }, 250);
     return () => { stale = true; clearTimeout(t); };
@@ -95,6 +97,13 @@ export default function SupplierPanel({
     })),
     ...extra,
   ];
+  function pickSearched(h: CompanyHit) {
+    if (rows.some((r) => r.companyId === h.id)) return goTo(h.id);
+    const display = companyDisplayName(h.name, h.fantasyName);
+    setExtra([...extra, { companyId: h.id, name: display, detail: [companyPlace(h.city, h.state), "to introduce"].filter(Boolean).join(" · ") }]);
+    setSelected([...selected, h.id]);
+    setQuery("");
+  }
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   function plan() {
@@ -133,34 +142,7 @@ export default function SupplierPanel({
       />
       {hits && (
         <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
-          {hits.map((h) => {
-            const display = companyDisplayName(h.name, h.fantasyName);
-            const legal = display !== h.name ? h.name : null;
-            const place = companyPlace(h.city, h.state);
-            const sub = [place, legal].filter(Boolean).join(" · ");
-            const tip = [display, legal, h.address?.trim(), [place, h.country?.trim()].filter(Boolean).join(", ")].filter(Boolean).join("\n");
-            const listed = rows.some((r) => r.companyId === h.id);
-            return (
-              <li key={h.id}>
-                <button
-                  title={tip}
-                  className="flex w-full items-start justify-between gap-2 px-2 py-1.5 text-left hover:bg-cal-chip"
-                  onClick={() => {
-                    if (listed) return goTo(h.id);
-                    setExtra([...extra, { companyId: h.id, name: display, detail: [companyPlace(h.city, h.state), "to introduce"].filter(Boolean).join(" · ") }]);
-                    setSelected([...selected, h.id]);
-                    setQuery("");
-                  }}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{display}</span>
-                    {sub && <span className="block truncate text-[11px] text-cal-ink-3">{sub}</span>}
-                  </span>
-                  {listed && <span className="shrink-0 text-[11px] text-accent">in the list ↑</span>}
-                </button>
-              </li>
-            );
-          })}
+          <li><CompanyGroupList groups={hits} onPick={pickSearched} listedIds={rows.map((r) => r.companyId)} /></li>
           <li>
             <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-accent hover:bg-cal-chip">
               + New company in sys ↗

@@ -33,6 +33,8 @@ async function type(value: string, ms = 300) {
   await act(async () => { vi.advanceTimersByTime(ms); });
 }
 
+const groupsOf = (companies: { id: string; name: string; [k: string]: unknown }[]) => ({ companies, groups: companies.map((c) => ({ key: `id:${c.id}`, label: c.name, offices: [c] })) });
+
 describe("FindPlacePanel", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
@@ -90,12 +92,12 @@ describe("FindPlacePanel", () => {
   });
 
   it("next destination: a company becomes a visit at arrival", async () => {
-    global.fetch = vi.fn(async () => ({ json: async () => ({ companies: [{ id: "c1", name: "Fazenda Ltda", fantasyName: "Fazenda Sol", city: "Franca", state: "SP", country: "Brazil", address: null }] }) })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async () => ({ json: async () => (groupsOf([{ id: "c1", name: "Fazenda Ltda", fantasyName: "Fazenda Sol", city: "Franca", state: "SP", country: "Brazil", address: null }])) })) as unknown as typeof fetch;
     const onDone = renderPanel({ kind: "next", afterItemId: "p", afterTitle: "Pick up · Tivoli São Paulo", day: "2026-12-14" });
     expect(screen.getByRole("heading").textContent).toBe("Next destination after Pick up · Tivoli São Paulo");
     expect(screen.getByRole("tab", { name: "Company" }).getAttribute("aria-selected")).toBe("true");
     await type("faz");
-    expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz");
+    expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz&grouped=1");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sol/ })); });
     expect(addVisitAction).toHaveBeenCalledWith("K", "c1", { afterItemId: "p" });
     expect(onDone).toHaveBeenCalledWith(null);
@@ -153,7 +155,7 @@ describe("FindPlacePanel", () => {
   it("a double tap on a company adds one visit", async () => {
     let resolve!: (v: unknown) => void;
     addVisitAction.mockReturnValue(new Promise((r) => { resolve = r; }));
-    global.fetch = vi.fn(async () => ({ json: async () => ({ companies: [{ id: "c1", name: "F", fantasyName: null, city: null, state: null, country: null, address: null }] }) })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async () => ({ json: async () => (groupsOf([{ id: "c1", name: "F", fantasyName: null, city: null, state: null, country: null, address: null }])) })) as unknown as typeof fetch;
     renderPanel({ kind: "add-visit", day: "2026-12-14", startMin: 540 });
     await type("faz");
     const row = screen.getByRole("button", { name: /F/ , hidden: false });
@@ -177,5 +179,19 @@ describe("FindPlacePanel", () => {
     expect(screen.getByText("Company search isn't answering. Try again in a minute.")).toBeTruthy();
     expect(screen.queryByText("Nothing found. Try another name.")).toBeNull();
     expect(screen.queryByText("Searching…")).toBeNull();
+  });
+
+  it("picking an office of a multi-office company adds that office as the visit", async () => {
+    const offices = [
+      { id: "o1", name: "Cooxupé", fantasyName: null, city: "Guaxupé", state: "MG", country: "Brazil", address: "Av. Um, 1" },
+      { id: "o2", name: "Cooxupé", fantasyName: null, city: "Santos", state: "SP", country: "Brazil", address: "Rua Brasil, 100" },
+    ];
+    global.fetch = vi.fn(async () => ({ json: async () => ({ companies: offices, groups: [{ key: "cooxupe", label: "Cooxupé", offices }] }) })) as unknown as typeof fetch;
+    renderPanel({ kind: "add-visit", day: "2026-12-14", startMin: 540 });
+    await type("coo");
+    expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=coo&grouped=1");
+    fireEvent.click(screen.getByRole("button", { name: /Cooxupé/ }));
+    await act(async () => { fireEvent.click(screen.getByText("Rua Brasil, 100")); });
+    expect(addVisitAction).toHaveBeenCalledWith("K", "o2", { day: "2026-12-14", startMin: 540 });
   });
 });

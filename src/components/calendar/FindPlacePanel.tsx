@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addBlockAction, searchPlacesTextAction, updateBlockAction } from "@/app/trips/[key]/block-actions";
 import { addVisitAction, setOvernightAction } from "@/app/trips/[key]/actions";
-import { companyDisplayName, companyPlace } from "@/lib/companies/display";
 import type { CompanyHit } from "@/lib/companies/search";
+import type { CompanyGroup } from "@/lib/companies/same-company";
+import CompanyGroupList from "./CompanyGroupList";
 import { hotelsComUrl } from "@/lib/places/hotels-com";
 import type { TextHit } from "@/lib/places/text-search";
 import type { BlockAt, BlockPlace } from "@/lib/trips/blocks";
@@ -61,7 +62,7 @@ export default function FindPlacePanel({
   const [tab, setTab] = useState<Tab>(purpose.kind === "next" ? "company" : tabs[0]);
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<TextHit[] | null>(null);
-  const [companies, setCompanies] = useState<CompanyHit[] | null>(null);
+  const [companies, setCompanies] = useState<CompanyGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const busy = useRef(false);
@@ -76,9 +77,9 @@ export default function FindPlacePanel({
     let stale = false;
     const t = setTimeout(() => {
       if (tab === "company") {
-        fetch(`/api/companies/search?q=${encodeURIComponent(q)}`)
+        fetch(`/api/companies/search?q=${encodeURIComponent(q)}&grouped=1`)
           .then((r) => r.json())
-          .then((d) => { if (!stale) setCompanies(d.companies ?? []); })
+          .then((d) => { if (!stale) setCompanies(d.groups ?? []); })
           .catch(() => { if (!stale) { setCompanies([]); setError("Company search isn't answering. Try again in a minute."); } });
       } else {
         searchPlacesTextAction(tripKey, q, { lodging: tab === "hotel", day: purpose.day, afterItemId }).then((r) => {
@@ -183,14 +184,11 @@ export default function FindPlacePanel({
           )}
         </div>
       ))}
-      {q.length >= 3 && tab === "company" && companies?.map((c) => (
-        <div key={c.id} className={rowClass}>
-          <button disabled={pending} onClick={() => pickCompany(c)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
-            <p className="truncate text-xs font-semibold">{companyDisplayName(c.name, c.fantasyName)}</p>
-            <p className="truncate text-[11px] text-cal-ink-3">{companyPlace(c.city, c.state)}</p>
-          </button>
+      {q.length >= 3 && tab === "company" && !!companies?.length && (
+        <div className="mt-1.5 rounded-md border border-cal-line bg-cal-card">
+          <CompanyGroupList groups={companies} onPick={pickCompany} disabled={pending} />
         </div>
-      ))}
+      )}
     </div>
   );
 }

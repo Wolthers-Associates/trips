@@ -51,7 +51,7 @@ describe("SupplierPanel", () => {
       vi.unstubAllGlobals();
     });
     async function search(companies: unknown[], q: string) {
-      fetchMock.mockResolvedValue({ json: async () => ({ companies }) });
+      fetchMock.mockResolvedValue({ json: async () => ({ companies, groups: (companies as { id: string }[]).map((c) => ({ key: `id:${c.id}`, label: "", offices: [c] })) }) });
       render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
       fireEvent.change(screen.getByPlaceholderText("+ Add a supplier"), { target: { value: q } });
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
@@ -66,8 +66,9 @@ describe("SupplierPanel", () => {
       const el = document.getElementById("supplier-row-a")!;
       expect(el.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "smooth" });
     });
-    it("searches every sys company", async () => {
+    it("searches every sys company, grouped", async () => {
       await search([], "carp");
+      expect(fetchMock.mock.calls[0][0]).toContain("grouped=1");
       expect(fetchMock.mock.calls[0][0]).not.toContain("role=host");
     });
     it("shows the legal name under a different display name", async () => {
@@ -91,6 +92,18 @@ describe("SupplierPanel", () => {
       await search([hit({ id: "s", name: "COOP LTDA", fantasyName: "COOXUPE", city: "Santos", state: "SP" })], "coo");
       fireEvent.click(screen.getByText("COOXUPE"));
       expect(screen.getByText("Santos, SP · to introduce")).toBeInTheDocument();
+    });
+    it("one row per company; picking an office adds that office", async () => {
+      const offices = [hit({ id: "o1", name: "COOXUPE", fantasyName: null, city: "Guaxupé", state: "MG", address: "Av. Um, 1" }), hit({ id: "o2", name: "COOXUPE", fantasyName: null, city: "Santos", state: "SP", address: "Rua Brasil, 100" })];
+      fetchMock.mockResolvedValue({ json: async () => ({ companies: offices, groups: [{ key: "cooxupe", label: "COOXUPE", offices }] }) });
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
+      fireEvent.change(screen.getByPlaceholderText("+ Add a supplier"), { target: { value: "coox" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(screen.getByText("2 locations")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("COOXUPE"));
+      fireEvent.click(screen.getByText("Rua Brasil, 100"));
+      expect(screen.getByText("Santos, SP · to introduce")).toBeInTheDocument();
+      expect(screen.getByLabelText("Include COOXUPE")).toBeChecked();
     });
     it("offers a new company in sys, also when nothing matches", async () => {
       await search([], "zzz");
