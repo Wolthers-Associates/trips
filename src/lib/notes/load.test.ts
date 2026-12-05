@@ -90,4 +90,20 @@ describe("notesForItems", () => {
     expect(out.i1.map((n) => n.id)).toEqual(["n2", "n1", "n3"]);
     expect(out.i1.every((n) => !n.canEdit && n.canDelete)).toBe(true);
   });
+  it("reports a photo stuck pending for over 2 minutes as failed, but not a fresh one", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-07-07T12:00:00Z"));
+    try {
+      const fake = seed();
+      const photos = fake.tables.company_visit_note_photos as Record<string, unknown>[];
+      photos[0].created_at = "2027-07-07T11:57:59Z"; // p2: 2m01s old, pending
+      photos.push({ id: "p3", note_id: "n2", storage_path: "n2/p3.jpg", width: 1, height: 1, sort: 2, transcript: null, transcript_status: "pending", created_at: "2027-07-07T11:58:30Z" }); // 1m30s
+      photos.push({ id: "p4", note_id: "n2", storage_path: "n2/p4.jpg", width: 1, height: 1, sort: 3, transcript: "old", transcript_status: "done", created_at: "2027-07-01T00:00:00Z" });
+      const out = await notesForItems(["i1"], host);
+      const byId = Object.fromEntries(out.i1[0].photos.map((p) => [p.id, p.status]));
+      expect(byId).toEqual({ p1: "done", p2: "failed", p3: "pending", p4: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

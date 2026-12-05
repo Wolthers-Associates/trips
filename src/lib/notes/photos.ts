@@ -21,3 +21,11 @@ export async function signPhotoUrls(paths: string[]): Promise<Map<string, string
   }
   return urls;
 }
+
+/** The stored bytes of one photo. Throws if Storage says no or returns nothing. */
+export async function downloadPhoto(path: string): Promise<Uint8Array> {
+  const { data, error } = await createAdminClient().storage.from(PHOTO_BUCKET).download(path);
+  if (error) throw new Error(`Photo download failed: ${error.message}`);
+  if (!data) throw new Error("Photo download failed: no data");
+  return new Uint8Array(await data.arrayBuffer());
+}

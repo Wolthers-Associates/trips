@@ -25,7 +25,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
 
   const { data: photoRows, error: photoError } = await admin
     .from("company_visit_note_photos")
-    .select("id, note_id, storage_path, width, height, sort, transcript, transcript_status")
+    .select("id, note_id, storage_path, width, height, sort, transcript, transcript_status, created_at")
     .in("note_id", rows.map((n) => n.id))
     .order("sort", { ascending: true });
   if (photoError) throw new Error(`Note photos read failed: ${photoError.message}`);
@@ -37,6 +37,12 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
   } catch (e) {
     console.error("Photo links:", e instanceof Error ? e.message : e);
   }
+  // A read that was killed mid-way leaves "pending" for ever; after 2 minutes it counts as failed so "Try again" shows.
+  const staleBefore = Date.now() - 2 * 60_000;
+  const statusOf = (p: { transcript_status: unknown; created_at?: string | null }): TranscriptStatus =>
+    p.transcript_status === "pending" && p.created_at && new Date(p.created_at).getTime() < staleBefore
+      ? "failed"
+      : (p.transcript_status as TranscriptStatus);
   const photosOf = new Map<string, NotePhoto[]>();
   for (const p of [...(photoRows ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
     const list = photosOf.get(p.note_id) ?? [];
@@ -46,7 +52,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
       width: p.width ?? null,
       height: p.height ?? null,
       transcript: p.transcript ?? null,
-      status: p.transcript_status as TranscriptStatus,
+      status: statusOf(p),
     });
     photosOf.set(p.note_id, list);
   }
