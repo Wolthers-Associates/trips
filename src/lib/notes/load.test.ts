@@ -11,7 +11,7 @@ import type { NoteReader } from "./access";
 
 const base = { company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Visit", content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "x", template: null, author_profile_id: null };
 
-function seed() {
+function seed(failures: Record<string, string> = {}) {
   const fake = fakeAdmin({
     company_visit_notes: [
       { ...base, id: "n1", share_with_host: false, author_email: "a@x.com", author_name: "Ann", created_at: "2027-07-07T10:00:00Z", updated_at: "2027-07-07T10:00:00Z" },
@@ -23,7 +23,7 @@ function seed() {
       { id: "p1", note_id: "n2", storage_path: "n2/p1.jpg", width: 10, height: 20, sort: 0, transcript: "hi", transcript_status: "done" },
       { id: "p9", note_id: "n1", storage_path: "n1/p9.jpg", width: 1, height: 1, sort: 0, transcript: null, transcript_status: "pending" },
     ],
-  });
+  }, {}, failures);
   h.admin = fake.client;
   return fake;
 }
@@ -66,12 +66,21 @@ describe("notesForItems", () => {
 
   it("makes no signing call when no readable note has photos", async () => {
     const fake = seed();
-    const out = await notesForItems(["i1"], { ...host, companyIds: ["c1"] , email: "other@c1.com" });
-    expect(out.i1.map((n) => n.id)).toEqual(["n2"]);
     fake.tables.company_visit_note_photos.length = 0;
     fake.storageCalls.length = 0;
     await notesForItems(["i1"], host);
     expect(fake.storageCalls).toEqual([]);
+  });
+
+  it("still returns the notes, with null urls, when signing fails", async () => {
+    seed({ "storage:createSignedUrls": "down" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1.map((n) => n.id)).toEqual(["n2", "n3"]);
+    expect(out.i1[0].photos.map((p) => p.url)).toEqual([null, null]);
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(String(err.mock.calls[0][0])).toMatch(/^Photo links:/);
+    err.mockRestore();
   });
 
   it("gives staff everything, editable only when their own", async () => {

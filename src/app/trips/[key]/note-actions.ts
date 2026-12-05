@@ -141,6 +141,7 @@ export async function setTranscriptAction(photoId: string, text: string): Promis
 }
 
 const MAX_PHOTOS = 10;
+const MAX_SIDE = 10_000;
 
 export async function photoUploadsAction(
   noteId: string,
@@ -150,7 +151,7 @@ export async function photoUploadsAction(
     const reader = await requireReader();
     if (photos.length === 0) return [];
     const sizes = photos.map((p) => ({ width: Math.round(p.width), height: Math.round(p.height) }));
-    if (sizes.some((s) => !Number.isFinite(s.width) || !Number.isFinite(s.height) || s.width < 1 || s.height < 1)) {
+    if (sizes.some((s) => !Number.isFinite(s.width) || !Number.isFinite(s.height) || s.width < 1 || s.height < 1 || s.width > MAX_SIDE || s.height > MAX_SIDE)) {
       throw new Error("BAD_PHOTO_SIZE");
     }
     const admin = createAdminClient();

@@ -310,6 +310,14 @@ describe("photoUploadsAction", () => {
     const before = fake.tables.company_visit_note_photos.length;
     expect((await photoUploadsAction("n1", [{ width: 5, height: 5 }])).ok).toBe(false);
     expect(fake.tables.company_visit_note_photos).toHaveLength(before);
+    const inserted = (fake.calls.find((c) => c.op === "insert")?.payload as { id: string }[]).map((r) => r.id);
+    expect(fake.calls.find((c) => c.op === "delete")?.ins?.id).toEqual(inserted);
+  });
+
+  it("refuses a side above 10,000 px", async () => {
+    const fake = seed();
+    expect(await photoUploadsAction("n1", [{ width: 10001, height: 10 }])).toEqual({ ok: false, error: "That photo's size couldn't be read. Try another photo." });
+    expect(writes(fake.calls)).toEqual([]);
   });
 });
 

@@ -53,8 +53,8 @@ revoke all on public.company_visit_notes from anon, authenticated;
 revoke all on public.company_visit_note_photos from anon, authenticated;
 
 -- Private bucket; paths are {note_id}/{photo_id}.jpg.
-insert into storage.buckets (id, name, public)
-values ('visit-note-photos', 'visit-note-photos', false)
-on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('visit-note-photos', 'visit-note-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 commit;

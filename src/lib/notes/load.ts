@@ -30,7 +30,13 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
     .order("sort", { ascending: true });
   if (photoError) throw new Error(`Note photos read failed: ${photoError.message}`);
 
-  const urls = await signPhotoUrls((photoRows ?? []).map((p) => p.storage_path as string).filter(Boolean));
+  // A Storage outage must not take the notes down: photos just show no link.
+  let urls = new Map<string, string>();
+  try {
+    urls = await signPhotoUrls((photoRows ?? []).map((p) => p.storage_path as string).filter(Boolean));
+  } catch (e) {
+    console.error("Photo links:", e instanceof Error ? e.message : e);
+  }
   const photosOf = new Map<string, NotePhoto[]>();
   for (const p of [...(photoRows ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
     const list = photosOf.get(p.note_id) ?? [];

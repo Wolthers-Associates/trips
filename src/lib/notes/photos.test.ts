@@ -23,7 +23,18 @@ describe("signPhotoUrls", () => {
     expect(fake.storageCalls).toEqual([]);
   });
 
-  it("throws when Storage fails, and skips entries that failed to sign", async () => {
+  it("leaves out entries that failed to sign", async () => {
+    h.admin = {
+      storage: { from: () => ({ createSignedUrls: async () => ({ data: [
+        { path: "a/1.jpg", signedUrl: "https://s/1", error: null },
+        { path: "a/2.jpg", signedUrl: "https://s/2", error: "Object not found" },
+        { path: "a/3.jpg", signedUrl: null, error: null },
+      ], error: null }) }) },
+    };
+    expect([...(await signPhotoUrls(["a/1.jpg", "a/2.jpg", "a/3.jpg"])).keys()]).toEqual(["a/1.jpg"]);
+  });
+
+  it("throws when Storage fails", async () => {
     h.admin = fakeAdmin({}, {}, { "storage:createSignedUrls": "down" }).client;
     await expect(signPhotoUrls(["a/1.jpg"])).rejects.toThrow("down");
   });
