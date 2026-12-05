@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   setTranscript: vi.fn(),
   resize: vi.fn(),
   upload: vi.fn(),
+  addCrop: vi.fn(),
 }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({
   saveVisitNoteAction: h.save,
@@ -18,6 +19,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   photoUploadsAction: h.uploads,
   deletePhotoAction: h.deletePhoto,
   setTranscriptAction: h.setTranscript,
+  addCropEstimateAction: h.addCrop,
 }));
 vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
@@ -98,6 +100,7 @@ beforeEach(() => {
   h.resize.mockResolvedValue({ blob: new Blob(["x"]), width: 1200, height: 900 });
   h.uploads.mockResolvedValue({ ok: true, value: [{ photoId: "ph1", path: "n-new/ph1.jpg", token: "tok" }] });
   h.upload.mockResolvedValue(undefined);
+  h.addCrop.mockResolvedValue({ ok: true, value: { addedAt: "2026-12-14T17:00:00Z" } });
 });
 
 afterEach(() => {
@@ -447,5 +450,45 @@ describe("VisitNotes: editing and deleting", () => {
     // The deleted note is gone; the other stays although the reload failed.
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
+  });
+});
+
+describe("VisitNotes: crop estimates (staff)", () => {
+  const STAFF_VISIT = { visitDay: "2026-12-14", companyName: "Cooxupé Santos" };
+
+  it("offers the crop estimate box on each note to staff only", () => {
+    const view = show({ initial: [NEWER, STAFF_SEES], crop: STAFF_VISIT });
+    expect(cards().map((c) => within(c).queryByRole("button", { name: "Add crop estimate" }) !== null)).toEqual([true, true]);
+    view.unmount();
+    show({ initial: [NEWER, STAFF_SEES] });
+    expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /Crop estimate/ })).toBeNull();
+  });
+
+  it("opens the box on a note written from the Crop and harvest report template", async () => {
+    const saved = note("n-new", { template: "crop-report", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z" });
+    listReplies.push({ notes: [saved], canWrite: true });
+    show({ crop: STAFF_VISIT });
+    openComposer();
+    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "crop-report" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save.mock.calls[0]?.[1]).toMatchObject({ template: "crop-report" }));
+    const [card] = await waitFor(() => cards());
+    expect(within(card).getByRole("region", { name: "Crop estimate from Cooxupé Santos" })).toBeInTheDocument();
+    expect(within(card).getByLabelText("Arabica")).toBeInTheDocument();
+    expect(within(card).getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
+  });
+
+  it("reloads the list once an estimate is added", async () => {
+    const report = note("rep", { template: "crop-report" });
+    listReplies.push({ notes: [{ ...report, cropEstimate: { crop: "26/27", arabica: 4.2, conilon: null, addedAt: "2026-12-14T17:00:00Z" } }], canWrite: true });
+    show({ initial: [report], crop: STAFF_VISIT });
+    fireEvent.click(screen.getByRole("button", { name: "26/27" }));
+    fireEvent.change(screen.getByLabelText("Arabica"), { target: { value: "4.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to crop estimates" }));
+    expect(await screen.findByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
+    expect(h.addCrop).toHaveBeenCalledWith("rep", { crop: "26/27", arabica: 4.2, conilon: null });
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText("26/27 · Arabica 4.2 · Conilon — · Total 4.2 million bags")).toBeInTheDocument());
   });
 });

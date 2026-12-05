@@ -6,6 +6,10 @@ import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/not
 import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
 import { PHOTO_BUCKET, removePhotoObjects } from "@/lib/notes/photos";
+import { companyDisplayName } from "@/lib/companies/display";
+import { cropOnIso, nextCrop } from "@/lib/crop-estimates/crop";
+import { estimateSourceFor } from "@/lib/crop-estimates/source";
+import { formatDateRange } from "@/lib/trips/format";
 import { attempt, revalidateTrip, type ActionResult } from "./action-helpers";
 
 const MAX_CHARS = 20_000;
@@ -218,4 +222,99 @@ export async function deletePhotoAction(photoId: string): Promise<ActionResult> 
     if (deleteError) throw new Error(`Photo delete failed: ${deleteError.message}`);
     if (note.trip_id) await revalidateTrip(note.trip_id);
   });
+}
+
+/** A figure as sys stores it (million 60-kg bags, numeric(7,3)): null, or above 0 and below 150 once rounded. */
+function bags(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("BAD_FIGURES");
+  const rounded = Math.round(value * 1000) / 1000;
+  if (!(rounded > 0 && rounded < 150)) throw new Error("BAD_FIGURES");
+  return rounded;
+}
+
+// Staff send a host's crop estimate, given on a visit, to sys's crop estimates, as sys's own "Add estimate" does.
+// One estimate per note; once sent it is corrected in sys. Trips never creates an estimate source.
+export async function addCropEstimateAction(
+  noteId: string,
+  input: { crop: string; arabica: number | null; conilon: number | null },
+): Promise<ActionResult<{ addedAt: string }>> {
+  // Named by the no-source message, the only one with {company}.
+  let company = "This company";
+  const result = await attempt(async () => {
+    const viewer = await getViewer();
+    if (viewer.kind !== "staff") throw new Error("STAFF_ONLY");
+    const arabica = bags(input?.arabica);
+    const conilon = bags(input?.conilon);
+    if (arabica === null && conilon === null) throw new Error("NO_FIGURES");
+
+    const admin = createAdminClient();
+    const { data: note, error } = await admin
+      .from("company_visit_notes")
+      .select("id, company_id, plan_item_id, crop_estimate_id")
+      .eq("id", noteId)
+      .maybeSingle();
+    if (error) throw new Error(`Note read failed: ${error.message}`);
+    if (!note) throw new Error("NOTE_NOT_FOUND");
+    if (note.crop_estimate_id) throw new Error("ALREADY_ADDED");
+    if (!note.plan_item_id) throw new Error("NOT_A_COMPANY_VISIT");
+
+    // The visit gives the day (given_on and the crops offered) and the trip.
+    const { data: item, error: itemError } = await admin
+      .from("trip_plan_items")
+      .select("id, trip_id, kind, company_id, day")
+      .eq("id", note.plan_item_id)
+      .maybeSingle();
+    if (itemError) throw new Error(`Item read failed: ${itemError.message}`);
+    if (!item || item.kind !== "visit" || !item.company_id) throw new Error("NOT_A_COMPANY_VISIT");
+    const visitCrop = cropOnIso(item.day);
+    if (input?.crop !== visitCrop && input?.crop !== nextCrop(visitCrop)) throw new Error("BAD_CROP");
+
+    const source = await estimateSourceFor(note.company_id);
+    if (!source) {
+      const { data: c, error: companyError } = await admin.from("companies").select("name, fantasy_name").eq("id", note.company_id).maybeSingle();
+      if (companyError) throw new Error(`Company read failed: ${companyError.message}`);
+      if (c) company = companyDisplayName(c.name, c.fantasy_name) || company;
+      throw new Error("NO_ESTIMATE_SOURCE");
+    }
+
+    const { data: trip, error: tripError } = await admin.from("trips").select("access_code").eq("id", item.trip_id).maybeSingle();
+    if (tripError) throw new Error(`Trip read failed: ${tripError.message}`);
+    if (!trip) throw new Error("TRIP_NOT_FOUND");
+
+    const { data: estimate, error: insertError } = await admin
+      .from("bi_crop_estimates")
+      .insert({
+        crop: input.crop,
+        source_id: source.id,
+        arabica,
+        conilon,
+        given_on: item.day,
+        origin: "call",
+        // A one-day range prints as "14 Dec 2026".
+        note: `Given on the visit of ${formatDateRange(item.day, item.day)}, trip ${trip.access_code}`,
+        entered_by: viewer.profileId,
+        in_stats: true,
+      })
+      .select("id, created_at")
+      .single();
+    if (insertError || !estimate) throw new Error(`Estimate insert failed: ${insertError?.message ?? "no row"}`);
+
+    // Only a note with no estimate yet takes this one. Of two quick adds, the later finds it taken and takes back its own.
+    const { data: linked, error: linkError } = await admin
+      .from("company_visit_notes")
+      .update({ crop_estimate_id: estimate.id })
+      .eq("id", note.id)
+      .is("crop_estimate_id", null)
+      .select("id");
+    if (linkError || !linked?.length) {
+      const { error: undoError } = await admin.from("bi_crop_estimates").delete().eq("id", estimate.id);
+      if (undoError) throw new Error(`Estimate ${estimate.id} has no note and couldn't be removed: ${undoError.message}`);
+      if (linkError) throw new Error(`Note link failed: ${linkError.message}`);
+      throw new Error("ALREADY_ADDED");
+    }
+    await revalidateTrip(item.trip_id);
+    return { addedAt: (estimate.created_at as string | null | undefined) ?? new Date().toISOString() };
+  });
+  return result.ok ? result : { ok: false, error: result.error.replace("{company}", company) };
 }

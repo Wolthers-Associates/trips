@@ -90,6 +90,43 @@ describe("notesForItems", () => {
     expect(out.i1.map((n) => n.id)).toEqual(["n2", "n1", "n3"]);
     expect(out.i1.every((n) => !n.canEdit && n.canDelete)).toBe(true);
   });
+  it("gives staff the estimate a note sent to sys, read in one query", async () => {
+    const fake = seed();
+    (fake.tables.company_visit_notes as Record<string, unknown>[])[1].crop_estimate_id = "e1";
+    fake.tables.bi_crop_estimates = [
+      { id: "e1", crop: "26/27", arabica: "4.200", conilon: null, created_at: "2026-12-14T17:00:00Z" },
+      { id: "e2", crop: "26/27", arabica: 9, conilon: 9, created_at: "2026-12-14T17:00:00Z" },
+    ];
+    const staff: NoteReader = { kind: "staff", profileId: "u1", name: "Daniel" };
+    const out = await notesForItems(["i1"], staff);
+    const byId = Object.fromEntries(out.i1.map((n) => [n.id, n.cropEstimate]));
+    expect(byId).toEqual({ n1: null, n2: { crop: "26/27", arabica: 4.2, conilon: null, addedAt: "2026-12-14T17:00:00Z" }, n3: null });
+    const reads = fake.calls.filter((c) => c.table === "bi_crop_estimates");
+    expect(reads).toHaveLength(1);
+    expect(reads[0].ins?.id).toEqual(["e1"]);
+  });
+
+  it("never gives a client sys's estimate, and doesn't read it", async () => {
+    const fake = seed();
+    (fake.tables.company_visit_notes as Record<string, unknown>[])[1].crop_estimate_id = "e1";
+    fake.tables.bi_crop_estimates = [{ id: "e1", crop: "26/27", arabica: 4.2, conilon: null, created_at: "2026-12-14T17:00:00Z" }];
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1.every((n) => n.cropEstimate === null)).toBe(true);
+    expect(fake.calls.some((c) => c.table === "bi_crop_estimates")).toBe(false);
+  });
+
+  it("makes no estimate read when no note sent one", async () => {
+    const fake = seed();
+    await notesForItems(["i1"], { kind: "staff", profileId: "u1", name: "Daniel" });
+    expect(fake.calls.some((c) => c.table === "bi_crop_estimates")).toBe(false);
+  });
+
+  it("throws when the estimates can't be read", async () => {
+    const fake = seed({ "bi_crop_estimates:select": "down" });
+    (fake.tables.company_visit_notes as Record<string, unknown>[])[1].crop_estimate_id = "e1";
+    await expect(notesForItems(["i1"], { kind: "staff", profileId: "u1", name: "Daniel" })).rejects.toThrow("down");
+  });
+
   it("reports a photo stuck pending for over 2 minutes as failed, but not a fresh one", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2027-07-07T12:00:00Z"));

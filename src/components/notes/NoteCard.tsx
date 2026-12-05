@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { deleteVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import type { VisitNote } from "@/lib/notes/types";
 import NoteEditor from "./NoteEditor";
@@ -28,7 +28,8 @@ export function formatNoteTime(iso: string, timeZone: string): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
-// One note in the list: who wrote it and when, its text (read-only, through the editor), its photos.
+// One note in the list: who wrote it and when, its text (read-only, through the editor), its photos, and
+// whatever the list adds under them (the staff crop estimate box).
 export default function NoteCard({
   note,
   surface,
@@ -36,6 +37,7 @@ export default function NoteCard({
   onEdit,
   onDeleted,
   onChanged,
+  children,
 }: {
   note: VisitNote;
   surface: NotesSurface;
@@ -43,6 +45,7 @@ export default function NoteCard({
   onEdit: () => void;
   onDeleted: (noteId: string) => void;
   onChanged: () => void;
+  children?: ReactNode;
 }) {
   const tone = TONES[surface];
   const [deleting, setDeleting] = useState(false);
@@ -81,6 +84,7 @@ export default function NoteCard({
       {note.photos.length > 0 && (
         <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} />
       )}
+      {children}
       {(note.canEdit || note.canDelete) && (
         <div className="-mx-2 mt-1 flex gap-1">
           {note.canEdit && (

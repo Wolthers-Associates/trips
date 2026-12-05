@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("./RouteMap", () => ({ default: () => <div data-testid="route-map" /> }));
@@ -12,6 +12,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   photoUploadsAction: vi.fn(),
   deletePhotoAction: vi.fn(),
   setTranscriptAction: vi.fn(),
+  addCropEstimateAction: vi.fn(),
 }));
 vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
@@ -274,6 +275,20 @@ describe("ItineraryPage", () => {
       expect(within(all[0]).getByText("Bought 300 bags")).toBeInTheDocument();
       expect(within(all[1]).queryByText("Bought 300 bags")).toBeNull();
       expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    });
+
+    it("offers staff, and only staff, to send a note's crop estimate to sys", () => {
+      const trip = companyTrip();
+      const notes = { [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] };
+      const staffView = render(<ItineraryPage trip={trip} isStaff={true} notes={notes} noteWriter />);
+      const [coox] = sections();
+      fireEvent.click(within(coox).getByRole("button", { name: "Add crop estimate" }));
+      expect(within(coox).getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
+      // The visit (6 Jul 2027) decides the crops offered.
+      expect(within(coox).getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
+      staffView.unmount();
+      render(<ItineraryPage trip={trip} isStaff={false} notes={notes} noteWriter />);
+      expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
     });
 
     it("shows no Notes section without notes (link-only visitors)", () => {

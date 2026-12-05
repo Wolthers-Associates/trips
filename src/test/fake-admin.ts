@@ -94,6 +94,8 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
       eq: (col: string, val: unknown) => (filterNames.push(`${col}=${val}`), filters.push((r) => r[col] === val), b),
       neq: (col: string, val: unknown) => (filterNames.push(`${col}!=${val}`), filters.push((r) => r[col] !== val), b),
       in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), (ins[col] = vals), filters.push((r) => vals.includes(r[col])), b),
+      // `is null`: a column the row doesn't have counts as null.
+      is: (col: string, val: null) => (filterNames.push(`${col} is ${val}`), filters.push((r) => (r[col] ?? null) === val), b),
       ilike: (col: string, pattern: string) => {
         const re = new RegExp(
           // PostgREST treats unescaped %, _ and * as wildcards in (i)like.

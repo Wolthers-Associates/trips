@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/client-access", () => ({
   clientAccess: async () => h.access,
 }));
 
-import { deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
+import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
 const writes = (calls: FakeCall[]) => calls.filter((c) => c.op !== "select");
@@ -360,5 +360,187 @@ describe("deletePhotoAction", () => {
     const fake = seed();
     expect(await deletePhotoAction("p1")).toEqual({ ok: false, error: "Only the author can change this note." });
     expect(fake.storageCalls).toEqual([]);
+  });
+});
+
+describe("addCropEstimateAction", () => {
+  const GENERIC = "Something went wrong. Try again, or reload the page.";
+  const cropNote = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, company_id: "c9", trip_id: "t9", plan_item_id: "i9", visit_day: "2026-12-10", visit_title: "Cooxupé Santos",
+    content: doc("Region: Sul de Minas"), body_text: "Region: Sul de Minas", template: "crop-report", share_with_host: false,
+    // A client wrote it: staff still send the figures in it.
+    author_profile_id: null, author_email: "ann@x.com", author_name: "Ann", created_at: "a", updated_at: "a", crop_estimate_id: null,
+    ...extra,
+  });
+
+  function cropSeed(sources: Record<string, unknown>[] = [{ id: "src9", name: "Cooxupé", kind: "company", company_id: "c9" }], failures: Record<string, string> = {}) {
+    const fake = fakeAdmin(
+      {
+        trips: [{ id: "t9", access_code: "RIC-DEC26" }],
+        companies: [{ id: "c9", name: "Cooxupé Santos Armazéns Ltda", fantasy_name: "Cooxupé Santos", city: "Santos", person_type: "J" }],
+        // The visit moved to the 14th after the note was written (visit_day 10th): the visit's day counts.
+        trip_plan_items: [
+          { id: "i9", trip_id: "t9", kind: "visit", company_id: "c9", day: "2026-12-14", title: "Cooxupé Santos" },
+          { id: "i8", trip_id: "t9", kind: "meal", company_id: null, day: "2026-12-14", title: "Lunch" },
+        ],
+        company_visit_notes: [cropNote("n9"), cropNote("n8", { plan_item_id: null }), cropNote("n7", { plan_item_id: "i8" })],
+        bi_estimate_sources: sources,
+        bi_crop_estimates: [],
+      },
+      {},
+      failures,
+    );
+    h.admin = fake.client;
+    return fake;
+  }
+  const estimateWrites = (calls: FakeCall[]) => calls.filter((c) => c.table === "bi_crop_estimates" && c.op !== "select");
+  const noteRow = (fake: ReturnType<typeof cropSeed>, id: string) => fake.tables.company_visit_notes.find((n) => n.id === id)!;
+
+  it("inserts exactly one estimate as sys's own Add estimate does, and links it to the note", async () => {
+    const fake = cropSeed();
+    const r = await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: 1.1 });
+    expect(r.ok).toBe(true);
+    expect(estimateWrites(fake.calls).map((c) => [c.op, c.payload])).toEqual([
+      [
+        "insert",
+        {
+          crop: "26/27",
+          source_id: "src9",
+          arabica: 4.2,
+          conilon: 1.1,
+          given_on: "2026-12-14",
+          origin: "call",
+          note: "Given on the visit of 14 Dec 2026, trip RIC-DEC26",
+          entered_by: "u1",
+          in_stats: true,
+        },
+      ],
+    ]);
+    const estimate = fake.tables.bi_crop_estimates[0];
+    expect(noteRow(fake, "n9").crop_estimate_id).toBe(estimate.id);
+    const link = fake.calls.find((c) => c.table === "company_visit_notes" && c.op === "update");
+    expect(link).toMatchObject({ payload: { crop_estimate_id: estimate.id }, filters: ["id=n9", "crop_estimate_id is null"] });
+    expect(r.ok && typeof r.value?.addedAt).toBe("string");
+    // Nothing else is written: no source is created, no other note touched.
+    expect(writes(fake.calls).map((c) => `${c.table}:${c.op}`)).toEqual(["bi_crop_estimates:insert", "company_visit_notes:update"]);
+  });
+
+  it("takes the next crop and a single figure, rounded to sys's three decimals", async () => {
+    const fake = cropSeed();
+    expect((await addCropEstimateAction("n9", { crop: "27/28", arabica: null, conilon: 18.23456 })).ok).toBe(true);
+    expect(fake.calls.find((c) => c.table === "bi_crop_estimates")?.payload).toMatchObject({ crop: "27/28", arabica: null, conilon: 18.235 });
+  });
+
+  it("is for staff only", async () => {
+    const fake = cropSeed();
+    const refused = { ok: false, error: "Only signed-in Wolthers staff can change the plan." };
+    h.viewer = client;
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual(refused);
+    h.viewer = { kind: "public" };
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual(refused);
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("needs at least one figure", async () => {
+    const fake = cropSeed();
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: null, conilon: null })).toEqual({ ok: false, error: "Give arabica, conilon or both." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it.each([150, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, 149.9996, 0.0004, "4"])("refuses %s as a figure", async (bad) => {
+    const fake = cropSeed();
+    const input = { crop: "26/27", arabica: bad as number, conilon: null };
+    expect(await addCropEstimateAction("n9", input)).toEqual({ ok: false, error: "Figures are million bags, between 0 and 150." });
+    expect(await addCropEstimateAction("n9", { ...input, arabica: 4, conilon: bad as number })).toEqual({ ok: false, error: "Figures are million bags, between 0 and 150." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it.each(["25/26", "28/29", "", "26-27"])("refuses the crop %j: only the visit's crop or the next", async (crop) => {
+    const fake = cropSeed();
+    expect(await addCropEstimateAction("n9", { crop, arabica: 4.2, conilon: null })).toEqual({ ok: false, error: "Pick this crop or the next." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("says the company isn't an estimate source when no office has one, and inserts nothing", async () => {
+    const fake = cropSeed([{ id: "src-x", name: "Someone else", kind: "company", company_id: "cx" }]);
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({
+      ok: false,
+      error: "Cooxupé Santos isn't an estimate source in sys yet. The figures stay in this note.",
+    });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.bi_estimate_sources).toHaveLength(1);
+  });
+
+  it("adds once: a second add on the same note is refused", async () => {
+    const fake = cropSeed();
+    expect((await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).ok).toBe(true);
+    expect(await addCropEstimateAction("n9", { crop: "27/28", arabica: 5, conilon: null })).toEqual({ ok: false, error: "Already added. Correct it in sys." });
+    expect(fake.tables.bi_crop_estimates).toHaveLength(1);
+  });
+
+  it("takes back its estimate when another add linked the note first (a double tap)", async () => {
+    const fake = cropSeed();
+    // The other tap wins between this one's note read and its link.
+    const from = fake.client.from;
+    let raced = false;
+    h.admin = {
+      ...fake.client,
+      from: (table: string) => {
+        if (table === "bi_crop_estimates" && !raced) {
+          raced = true;
+          noteRow(fake, "n9").crop_estimate_id = "est-first";
+        }
+        return from(table);
+      },
+    };
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: "Already added. Correct it in sys." });
+    const [insert, remove] = estimateWrites(fake.calls);
+    expect(insert.op).toBe("insert");
+    expect(remove).toMatchObject({ op: "delete", filters: ["id=bi_crop_estimates-1"] });
+    expect(fake.tables.bi_crop_estimates).toEqual([]);
+    expect(noteRow(fake, "n9").crop_estimate_id).toBe("est-first");
+  });
+
+  it("reports a failure, not success, when the lost race's estimate can't be taken back", async () => {
+    const fake = cropSeed(undefined, { "bi_crop_estimates:delete": "down" });
+    const from = fake.client.from;
+    h.admin = {
+      ...fake.client,
+      from: (table: string) => {
+        if (table === "bi_crop_estimates") noteRow(fake, "n9").crop_estimate_id ??= "est-first";
+        return from(table);
+      },
+    };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: GENERIC });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("takes back its estimate and fails when the note can't be linked", async () => {
+    const fake = cropSeed(undefined, { "company_visit_notes:update": "down" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: GENERIC });
+    expect(fake.tables.bi_crop_estimates).toEqual([]);
+    expect(noteRow(fake, "n9").crop_estimate_id).toBeNull();
+    err.mockRestore();
+  });
+
+  it("fails without touching the note when the estimate can't be inserted", async () => {
+    const fake = cropSeed(undefined, { "bi_crop_estimates:insert": "check violation" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await addCropEstimateAction("n9", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: GENERIC });
+    expect(writes(fake.calls).map((c) => `${c.table}:${c.op}`)).toEqual(["bi_crop_estimates:insert"]);
+    expect(noteRow(fake, "n9").crop_estimate_id).toBeNull();
+    err.mockRestore();
+  });
+
+  it("is only for a note on a company visit", async () => {
+    const fake = cropSeed();
+    const refused = { ok: false, error: "Notes are only for company visits." };
+    expect(await addCropEstimateAction("n8", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual(refused);
+    expect(await addCropEstimateAction("n7", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual(refused);
+    expect(await addCropEstimateAction("nope", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    expect(writes(fake.calls)).toEqual([]);
   });
 });

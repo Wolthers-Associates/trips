@@ -5,6 +5,8 @@ import { signPhotoUrls } from "./photos";
 import { cleanDoc, EMPTY_DOC } from "./doc";
 import type { NotePhoto, TranscriptStatus, VisitNote } from "./types";
 
+type CropEstimate = NonNullable<VisitNote["cropEstimate"]>;
+
 /** The notes on these visits that this reader may see, newest first, keyed by plan item id. */
 export async function notesForItems(itemIds: string[], reader: NoteReader): Promise<Record<string, VisitNote[]>> {
   if (itemIds.length === 0) return {};
@@ -12,7 +14,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
   const { data, error } = await admin
     .from("company_visit_notes")
     .select(
-      "id, plan_item_id, company_id, trip_id, content, body_text, template, share_with_host, author_profile_id, author_email, author_name, created_at, updated_at",
+      "id, plan_item_id, company_id, trip_id, content, body_text, template, share_with_host, author_profile_id, author_email, author_name, created_at, updated_at, crop_estimate_id",
     )
     .in("plan_item_id", itemIds)
     .order("created_at", { ascending: false });
@@ -57,6 +59,10 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
     photosOf.set(p.note_id, list);
   }
 
+  // sys's crop estimates are internal: only staff get the one a note sent.
+  const estimates =
+    reader.kind === "staff" ? await estimatesFor(rows.map((n) => n.crop_estimate_id).filter(Boolean)) : new Map<string, CropEstimate>();
+
   const out: Record<string, VisitNote[]> = {};
   for (const n of rows) {
     if (!n.plan_item_id) continue;
@@ -75,8 +81,18 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
       createdAt: n.created_at,
       updatedAt: n.updated_at,
       photos: photosOf.get(n.id) ?? [],
-      cropEstimate: null,
+      cropEstimate: estimates.get(n.crop_estimate_id) ?? null,
     });
   }
   return out;
+}
+
+/** The sys estimates these notes sent, by id, read in one query. */
+async function estimatesFor(ids: string[]): Promise<Map<string, CropEstimate>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await createAdminClient().from("bi_crop_estimates").select("id, crop, arabica, conilon, created_at").in("id", ids);
+  if (error) throw new Error(`Crop estimates read failed: ${error.message}`);
+  // numeric columns may come back as strings.
+  const bags = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return new Map((data ?? []).map((e) => [e.id as string, { crop: e.crop, arabica: bags(e.arabica), conilon: bags(e.conilon), addedAt: e.created_at }]));
 }

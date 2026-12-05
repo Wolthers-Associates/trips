@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { VisitNote } from "@/lib/notes/types";
+import CropEstimateBox from "./CropEstimateBox";
 import NoteCard from "./NoteCard";
 import NoteComposer from "./NoteComposer";
 import { TAP, TONES, type NotesSurface } from "./tone";
@@ -19,6 +20,7 @@ export default function VisitNotes({
   canWrite,
   surface,
   timeZone = HOME_ZONE,
+  crop,
 }: {
   itemId: string;
   tripKey: string;
@@ -27,6 +29,8 @@ export default function VisitNotes({
   surface: NotesSurface;
   /** The trip's clock for note times (tripTimeZone); São Paulo if not given. */
   timeZone?: string;
+  /** Staff only: the visit's day and company (fantasy_name ?? name), so a host's crop estimate can go to sys. */
+  crop?: { visitDay: string; companyName: string };
 }) {
   const tone = TONES[surface];
   const headingId = useId();
@@ -120,7 +124,18 @@ export default function VisitNotes({
                     void reload();
                   }}
                   onChanged={changed}
-                />
+                >
+                  {crop && (
+                    <CropEstimateBox
+                      note={n}
+                      visitDay={crop.visitDay}
+                      companyName={crop.companyName}
+                      surface={surface}
+                      timeZone={timeZone}
+                      onAdded={changed}
+                    />
+                  )}
+                </NoteCard>
               )}
             </li>
           ))}

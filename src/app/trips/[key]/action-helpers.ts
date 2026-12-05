@@ -51,6 +51,12 @@ export const MESSAGES: Record<string, string> = {
   TOO_MANY_PHOTOS: "Up to 10 photos per note.",
   BAD_PHOTO_SIZE: "That photo's size couldn't be read. Try another photo.",
   NOT_A_PHOTO: "That file isn't a photo this browser can open.",
+  NO_FIGURES: "Give arabica, conilon or both.",
+  BAD_FIGURES: "Figures are million bags, between 0 and 150.",
+  BAD_CROP: "Pick this crop or the next.",
+  // addCropEstimateAction fills in {company}.
+  NO_ESTIMATE_SOURCE: "{company} isn't an estimate source in sys yet. The figures stay in this note.",
+  ALREADY_ADDED: "Already added. Correct it in sys.",
 };
 
 export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {

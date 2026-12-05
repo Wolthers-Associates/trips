@@ -155,6 +155,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           canWrite={notes.writer}
                           surface="trip"
                           timeZone={notes.timeZone}
+                          crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
                         />
                       </div>
                     </div>

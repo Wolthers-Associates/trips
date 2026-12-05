@@ -158,6 +158,8 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
               canWrite={notes.canWrite}
               surface="calendar"
               timeZone={timeZone}
+              // The calendar is staff-only (DndCalendar), so the crop estimate box is offered.
+              crop={{ visitDay: item.day, companyName: item.title }}
             />
           )}
         </div>
