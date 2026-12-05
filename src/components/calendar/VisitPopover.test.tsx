@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { VisitNote } from "@/lib/notes/types";
+import { item } from "@/test/trip-fixture";
+
+const h = vi.hoisted(() => ({ setStatus: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
+vi.mock("@/app/trips/[key]/actions", () => ({
+  setVisitStatusAction: h.setStatus,
+  setVisitHostAction: vi.fn(),
+  setVisitLocationAction: vi.fn(),
+}));
+vi.mock("./SupplierCard", () => ({ default: () => null }));
+vi.mock("./HostPicker", () => ({ default: () => null }));
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+}));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
+
+import VisitPopover from "./VisitPopover";
+
+const note = (id: string, text: string): VisitNote => ({
+  id,
+  planItemId: "v1",
+  companyId: "c1",
+  content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+  text,
+  template: null,
+  shareWithHost: false,
+  authorName: "Daniel",
+  mine: true,
+  canEdit: true,
+  canDelete: true,
+  createdAt: "2027-07-07T13:05:00Z",
+  updatedAt: "2027-07-07T13:05:00Z",
+  photos: [],
+  cropEstimate: null,
+});
+
+const companyVisit = item({ id: "v1", kind: "visit", title: "Cooxupé", companyId: "c1", status: "proposed" });
+const freeTextVisit = item({ id: "v2", kind: "visit", title: "Lunch with the mayor", companyId: null, status: "proposed" });
+
+/** What GET /api/visit-notes answers, by item id; an Error means no signal. */
+let replies: Record<string, unknown>;
+let fetchMock: ReturnType<typeof vi.fn>;
+const notesCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/visit-notes"));
+
+beforeEach(() => {
+  h.setStatus.mockReset().mockResolvedValue({ ok: true });
+  h.refresh.mockReset();
+  replies = {};
+  fetchMock = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/visit-notes?")) {
+      const reply = replies[new URL(url, "http://x").searchParams.get("itemId") ?? ""];
+      if (reply instanceof Error) throw reply;
+      if (reply === 500) return { ok: false, status: 500, json: async () => ({ error: "Could not load notes" }) };
+      return { ok: true, status: 200, json: async () => reply ?? { notes: [], canWrite: true } };
+    }
+    return { ok: true, status: 200, json: async () => ({ locations: [] }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const show = (visit = companyVisit, timeZone?: string) =>
+  render(<VisitPopover item={visit} tripKey="JOH-JUL27" timeZone={timeZone} onClose={() => {}} />);
+
+describe("VisitPopover notes", () => {
+  it("shows the Notes section for a company visit, with its notes, after a quiet loading line", async () => {
+    replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
+    show();
+    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    const section = await screen.findByRole("region", { name: "Notes" });
+    expect(notesCalls()).toEqual(["/api/visit-notes?itemId=v1"]);
+    expect(within(section).getByText("Bought 300 bags")).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading notes…")).toBeNull();
+  });
+
+  it("offers no way to add a note when the server says the viewer can't write", async () => {
+    replies.v1 = { notes: [], canWrite: false };
+    show();
+    await screen.findByRole("region", { name: "Notes" });
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+  });
+
+  it("has no Notes section, and asks for none, on a free-text visit", async () => {
+    show(freeTextVisit);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument());
+    expect(screen.queryByText("Notes")).toBeNull();
+    expect(screen.queryByText("Loading notes…")).toBeNull();
+    expect(notesCalls()).toEqual([]);
+  });
+
+  it.each([
+    ["no signal", new TypeError("Failed to fetch")],
+    ["a server error", 500],
+  ])("says quietly when the notes can't load (%s), and the rest still works", async (_, reply) => {
+    replies.v1 = reply;
+    show();
+    expect(await screen.findByText("Couldn't load notes.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Notes" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Confirmed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.setStatus).toHaveBeenCalledWith("v1", "confirmed", ""));
+  });
+
+  it("shows note times on the trip's clock", async () => {
+    replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
+    show(companyVisit, "Europe/Amsterdam");
+    expect(await screen.findByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+  });
+
+  it("shows the notes of the visit it is showing, after switching to another", async () => {
+    const other = item({ id: "v3", kind: "visit", title: "Exporter", companyId: "c3", status: "proposed" });
+    replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
+    replies.v3 = { notes: [note("n3", "Warehouse full")], canWrite: true };
+    const view = show();
+    await screen.findByText("Bought 300 bags");
+    view.rerender(<VisitPopover item={other} tripKey="JOH-JUL27" onClose={() => {}} />);
+    expect(await screen.findByText("Warehouse full")).toBeInTheDocument();
+    expect(screen.queryByText("Bought 300 bags")).toBeNull();
+  });
+});

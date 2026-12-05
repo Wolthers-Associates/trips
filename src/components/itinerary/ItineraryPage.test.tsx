@@ -5,7 +5,18 @@ import { render, screen, within } from "@testing-library/react";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("./RouteMap", () => ({ default: () => <div data-testid="route-map" /> }));
+// VisitNotes' server actions and browser helpers: nothing here saves a note.
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+}));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 
+import type { VisitNote } from "@/lib/notes/types";
 import ItineraryPage from "./ItineraryPage";
 
 describe("ItineraryPage", () => {
@@ -222,6 +233,80 @@ describe("ItineraryPage", () => {
     });
     render(<ItineraryPage trip={trip} isStaff={false} />);
     expect(screen.queryByText("gate code 1234")).toBeNull();
+  });
+
+  describe("visit notes", () => {
+    const visitNote = (id: string, text: string, extra: Partial<VisitNote> = {}): VisitNote => ({
+      id,
+      planItemId: null,
+      companyId: "c-coox",
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+      text,
+      template: null,
+      shareWithHost: false,
+      authorName: "Thomas",
+      mine: false,
+      canEdit: false,
+      canDelete: false,
+      createdAt: "2027-07-07T13:05:00Z",
+      updatedAt: "2027-07-07T13:05:00Z",
+      photos: [],
+      cropEstimate: null,
+      ...extra,
+    });
+    // Cooxupé and the Exporter are company visits; the Farm visit is free text.
+    const companyTrip = (overrides: Parameters<typeof johJohTrip>[0] = {}) => {
+      const trip = johJohTrip(overrides);
+      trip.items[2].companyId = "c-coox";
+      trip.items[6].companyId = "c-exp";
+      return trip;
+    };
+    const sections = () => screen.queryAllByRole("region", { name: "Notes" });
+    /** The title of the visit row a Notes section sits under. */
+    const visitOf = (section: HTMLElement) => section.parentElement!.parentElement!.querySelector("h4")?.textContent;
+
+    it("puts a Notes section under each company visit, with that visit's notes", () => {
+      const trip = companyTrip();
+      const coox = trip.items[2];
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [coox.id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      const all = sections();
+      expect(all.map(visitOf)).toEqual(["Cooxupé", "Exporter"]);
+      expect(within(all[0]).getByText("Bought 300 bags")).toBeInTheDocument();
+      expect(within(all[1]).queryByText("Bought 300 bags")).toBeNull();
+      expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    });
+
+    it("shows no Notes section without notes (link-only visitors)", () => {
+      render(<ItineraryPage trip={companyTrip()} isStaff={false} />);
+      expect(sections()).toHaveLength(0);
+      expect(screen.queryByText("Notes")).toBeNull();
+    });
+
+    it("offers no way to add a note to someone who can't write on the trip", () => {
+      render(<ItineraryPage trip={companyTrip()} isStaff={false} notes={{}} />);
+      expect(sections()).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+    });
+
+    it("shows note times on the trip's clock", () => {
+      const trip = companyTrip({ startPlace: { label: "Amsterdam", lat: 52.37, lng: 4.9 } });
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Fair stand")] }} />);
+      expect(screen.getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+    });
+
+    it("dims a past day's rows but not its notes", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-07-20T12:00:00Z"));
+      try {
+        const trip = companyTrip();
+        render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+        const [section] = sections();
+        expect(section.closest(".opacity-60")).toBeNull();
+        expect(screen.getByText("Cooxupé").closest(".opacity-60")).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("weather", () => {

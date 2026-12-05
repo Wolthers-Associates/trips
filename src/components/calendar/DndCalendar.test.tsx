@@ -14,6 +14,14 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   deleteItemAction: vi.fn(),
   addLunchAction: vi.fn(),
 }));
+// The visit popover's Notes section imports the note actions ("use server"); nothing here saves a note.
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+}));
 
 import { dropMinutes } from "./DndCalendar";
 

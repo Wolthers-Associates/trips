@@ -23,15 +23,41 @@ const companyRow = (id: string, name: string, city: string) => ({
   id, name, fantasy_name: null, city, state: "MG", country: "Brazil", address: null, latitude: null, longitude: null,
 });
 
-function seed(existingItems: Record<string, unknown>[] = []) {
-  const fake = fakeAdmin({
-    trips: [{ id: "t1", start_date: "2027-07-06", end_date: "2027-07-08", start_place: { label: "Santos", lat: -23.96, lng: -46.33 }, end_place: null }],
-    companies: [companyRow("a", "Cooxupé", "Guaxupé"), companyRow("b", "Exporter", "Varginha"), companyRow("c", "Lost Farm", "")],
-    trip_plan_items: existingItems,
-  });
+function seed(
+  existingItems: Record<string, unknown>[] = [],
+  { notes = [], companies = [], failures = {} }: { notes?: Record<string, unknown>[]; companies?: Record<string, unknown>[]; failures?: Record<string, string> } = {},
+) {
+  const fake = fakeAdmin(
+    {
+      trips: [{ id: "t1", start_date: "2027-07-06", end_date: "2027-07-08", start_place: { label: "Santos", lat: -23.96, lng: -46.33 }, end_place: null }],
+      companies: [companyRow("a", "Cooxupé", "Guaxupé"), companyRow("b", "Exporter", "Varginha"), companyRow("c", "Lost Farm", ""), ...companies],
+      trip_plan_items: existingItems,
+      company_visit_notes: notes,
+    },
+    {},
+    failures,
+  );
   h.admin = fake.client;
   return fake;
 }
+
+const note = (id: string, planItemId: string | null, companyId: string) => ({
+  id,
+  plan_item_id: planItemId,
+  company_id: companyId,
+  trip_id: "t1",
+  visit_day: "2027-07-06",
+  visit_title: "Old visit",
+  content: { type: "doc", content: [] },
+  body_text: `Text of ${id}`,
+  template: null,
+  share_with_host: true,
+  author_profile_id: "u1",
+  author_email: null,
+  author_name: "Daniel",
+  created_at: "2027-07-06T15:00:00Z",
+  updated_at: "2027-07-06T15:00:00Z",
+});
 
 describe("planTrip", () => {
   beforeEach(() => {
@@ -99,6 +125,11 @@ describe("planTrip", () => {
     expect(ops).toEqual(["insert", "delete"]);
   });
 
+  it("fails the plan when the old items can't be removed", async () => {
+    seed([{ id: "old", trip_id: "t1", group_id: "g1", kind: "visit" }], { failures: { "trip_plan_items:delete": "boom" } });
+    await expect(planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true })).rejects.toThrow("boom");
+  });
+
   it("keeps confirmed statuses, their notes and chosen hotels when replacing", async () => {
     const fake = seed([
       { id: "v-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06", company_id: "a", status: "confirmed", status_note: "João on WhatsApp" },
@@ -148,6 +179,73 @@ describe("planTrip", () => {
     seed();
     await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });
     expect(h.replanGroup).not.toHaveBeenCalled();
+  });
+
+  describe("visit notes", () => {
+    // A fresh list each time: the fake keeps the array it is given and adds to it.
+    const oldVisits = () => [
+      { id: "v-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06", company_id: "a", starts_at: "09:00" },
+      { id: "z-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-07", company_id: "z", starts_at: "10:00" },
+    ];
+    const newVisits = (fake: ReturnType<typeof seed>, companyId: string) =>
+      fake.tables.trip_plan_items
+        .filter((r) => r.kind === "visit" && r.company_id === companyId)
+        .sort((x, y) => String(x.day).localeCompare(String(y.day)) || String(x.starts_at).localeCompare(String(y.starts_at)));
+
+    it("moves a note to the new visit of its company when replacing", async () => {
+      const fake = seed(oldVisits(), { notes: [note("n1", "v-old", "a")] });
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+      const [visit] = newVisits(fake, "a");
+      expect(visit.id).not.toBe("v-old");
+      expect(fake.tables.company_visit_notes[0].plan_item_id).toBe(visit.id);
+    });
+
+    it("moves it to the earliest new visit when the company is visited twice", async () => {
+      // The same company twice in the new plan (the fake lets one id have two rows).
+      const fake = seed(oldVisits(), { notes: [note("n1", "v-old", "a")], companies: [companyRow("a", "Cooxupé", "Guaxupé")] });
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+      const visits = newVisits(fake, "a");
+      expect(visits).toHaveLength(2);
+      expect(fake.tables.company_visit_notes[0].plan_item_id).toBe(visits[0].id);
+    });
+
+    it("keeps a note whose company is no longer planned, with no visit and every other field as it was", async () => {
+      const kept = note("n2", "z-old", "z");
+      const fake = seed(oldVisits(), { notes: [{ ...kept }] });
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+      expect(fake.tables.company_visit_notes).toEqual([{ ...kept, plan_item_id: null }]);
+    });
+
+    it("moves the notes before the old visits are deleted, and leaves notes on other visits alone", async () => {
+      const elsewhere = note("n3", "other-group-visit", "a");
+      const fake = seed(oldVisits(), { notes: [note("n1", "v-old", "a"), { ...elsewhere }] });
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+      const at = (table: string, op: string) => fake.calls.findIndex((c) => c.table === table && c.op === op);
+      expect(at("company_visit_notes", "update")).toBeGreaterThan(-1);
+      expect(at("company_visit_notes", "update")).toBeLessThan(at("trip_plan_items", "delete"));
+      expect(fake.tables.company_visit_notes.find((n) => n.id === "n3")).toEqual(elsewhere);
+    });
+
+    it("doesn't touch notes on a first plan", async () => {
+      const fake = seed();
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });
+      expect(fake.calls.some((c) => c.table === "company_visit_notes")).toBe(false);
+    });
+
+    it("fails the plan, changing nothing, when the notes can't be read", async () => {
+      const fake = seed(oldVisits(), { notes: [note("n1", "v-old", "a")], failures: { "company_visit_notes:select": "boom" } });
+      await expect(planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true })).rejects.toThrow("boom");
+      expect(fake.tables.trip_plan_items.map((r) => r.id)).toEqual(["v-old", "z-old"]);
+      expect(fake.tables.company_visit_notes[0].plan_item_id).toBe("v-old");
+    });
+
+    it("fails the plan and keeps the old visits when a note can't be moved", async () => {
+      const fake = seed(oldVisits(), { notes: [note("n1", "v-old", "a")], failures: { "company_visit_notes:update": "boom" } });
+      await expect(planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true })).rejects.toThrow("boom");
+      expect(fake.tables.trip_plan_items.some((r) => r.id === "v-old")).toBe(true);
+      expect(fake.calls.some((c) => c.table === "trip_plan_items" && c.op === "delete")).toBe(false);
+      expect(fake.tables.company_visit_notes[0].plan_item_id).toBe("v-old");
+    });
   });
 
   it("drives carry the sort convention", async () => {

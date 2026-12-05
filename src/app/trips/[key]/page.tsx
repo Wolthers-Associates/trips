@@ -3,17 +3,32 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import CommentsSection from "@/components/itinerary/CommentsSection";
 import ItineraryPage from "@/components/itinerary/ItineraryPage";
-import { clientAccess } from "@/lib/auth/client-access";
 import { getViewer } from "@/lib/auth/viewer";
+import { canWriteOnTrip, readerFor, type NoteReader } from "@/lib/notes/access";
+import { notesForItems } from "@/lib/notes/load";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import { listComments } from "@/lib/trips/comments";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
+import type { TripView } from "@/lib/trips/types";
 import { tripWeather } from "@/lib/weather/trip-weather";
 
 type Props = { params: Promise<{ key: string }> };
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+// Notes on the trip's company visits, for staff and signed-in clients. Null (no Notes section) for link-only
+// visitors, and whenever the notes can't be read: a notes failure must never take the itinerary down.
+async function visitNotes(reader: NoteReader | null, trip: TripView, tripId: string) {
+  if (!reader) return null;
+  try {
+    const visits = trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.id);
+    return { notes: await notesForItems(visits, reader), noteWriter: canWriteOnTrip(reader, tripId) };
+  } catch (error) {
+    console.error("Trip page: notes did not load", error);
+    return null;
+  }
+}
 
 // The main view: anyone with the link sees it. Staff-only fields are
 // stripped by loadTripView before anything reaches the page.
@@ -24,18 +39,30 @@ export default async function TripItineraryPage({ params }: Props) {
   if (resolved.isAlias || resolved.canonicalKey !== decodeKeyParam(key)) redirect(`/trips/${resolved.canonicalKey}`);
 
   const viewer = await getViewer();
-  const [trip, comments] = await Promise.all([loadTripView(resolved.tripId, viewer), listComments(resolved.tripId)]);
-  const weatherPromise = tripWeather(trip);
+  // Who may read notes, and a client's name. Null for link-only visitors and for a client on no trip.
+  const reader = readerFor(viewer).catch((error) => {
+    console.error("Trip page: could not tell who is reading", error);
+    return null;
+  });
+  const [trip, comments, noteReader] = await Promise.all([loadTripView(resolved.tripId, viewer), listComments(resolved.tripId), reader]);
+  const [weather, notes] = await Promise.all([tripWeather(trip), visitNotes(noteReader, trip, resolved.tripId)]);
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   const account =
     viewer.kind === "staff"
       ? { name: viewer.name, audience: "staff" as const }
       : viewer.kind === "client"
-        ? { name: (await clientAccess(viewer.email))?.name ?? viewer.email, audience: "client" as const, email: viewer.email }
+        ? { name: noteReader?.kind === "client" ? noteReader.name : viewer.email, audience: "client" as const, email: viewer.email }
         : null;
-  const weather = await weatherPromise;
   return (
-    <ItineraryPage trip={trip} isStaff={viewer.kind === "staff"} account={account} theme={theme} weather={weather}>
+    <ItineraryPage
+      trip={trip}
+      isStaff={viewer.kind === "staff"}
+      account={account}
+      theme={theme}
+      weather={weather}
+      notes={notes?.notes}
+      noteWriter={notes?.noteWriter}
+    >
       <CommentsSection tripKey={trip.key} comments={comments} staffName={viewer.kind === "staff" ? viewer.name : null} />
     </ItineraryPage>
   );

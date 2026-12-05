@@ -10,6 +10,7 @@ import { blocksOfGroup } from "@/lib/planner/membership";
 import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { formatShortDate } from "@/lib/trips/format";
+import { tripTimeZone } from "@/lib/trips/time-zone";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
@@ -324,7 +325,8 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
           </div>
         </SideDrawer>
       </div>
-      {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
+      {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
+      {open && <VisitPopover key={open.id} item={open} tripKey={trip.key} timeZone={tripTimeZone(trip)} onClose={() => setOpen(null)} />}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

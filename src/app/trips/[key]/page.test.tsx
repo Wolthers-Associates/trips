@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import type { Viewer } from "@/lib/auth/viewer";
+import type { VisitNote } from "@/lib/notes/types";
+import { johJohTrip } from "@/test/trip-fixture";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  redirect: () => {
+    throw new Error("NEXT_REDIRECT");
+  },
+}));
+vi.mock("@/lib/auth/viewer", () => ({ getViewer: vi.fn() }));
+vi.mock("@/lib/auth/client-access", () => ({ clientAccess: vi.fn(), normaliseEmail: (e: string) => e.trim().toLowerCase() }));
+vi.mock("@/lib/trips/keys", () => ({ decodeKeyParam: (k: string) => k, resolveTripKey: vi.fn() }));
+vi.mock("@/lib/trips/load", () => ({ loadTripView: vi.fn() }));
+vi.mock("@/lib/trips/comments", () => ({ listComments: vi.fn(async () => []) }));
+vi.mock("@/lib/weather/trip-weather", () => ({ tripWeather: vi.fn(async () => ({})) }));
+vi.mock("@/lib/notes/load", () => ({ notesForItems: vi.fn() }));
+vi.mock("@/components/itinerary/RouteMap", () => ({ default: () => null }));
+vi.mock("@/components/itinerary/CommentsSection", () => ({ default: () => null }));
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+}));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
+
+import { getViewer } from "@/lib/auth/viewer";
+import { clientAccess } from "@/lib/auth/client-access";
+import { notesForItems } from "@/lib/notes/load";
+import { resolveTripKey } from "@/lib/trips/keys";
+import { loadTripView } from "@/lib/trips/load";
+import TripItineraryPage from "./page";
+
+const viewer = vi.mocked(getViewer);
+const access = vi.mocked(clientAccess);
+const notesFor = vi.mocked(notesForItems);
+
+const client: Viewer = { kind: "client", userId: "u2", email: "thomas@johjoh.com" };
+const staff: Viewer = { kind: "staff", profileId: "u1", name: "Daniel Wolthers", email: "daniel@wolthers.com" };
+
+// Cooxupé and the Exporter are company visits; the Farm visit is free text.
+const trip = johJohTrip();
+trip.items[2].companyId = "c-coox";
+trip.items[6].companyId = "c-exp";
+const [coox, exporter] = [trip.items[2], trip.items[6]];
+
+const SECRET = "Bought 300 bags at 1,450";
+const PHOTO_URL = "https://project.supabase.co/storage/v1/object/sign/visit-note-photos/n1/p1.jpg?token=t";
+const note: VisitNote = {
+  id: "n1",
+  planItemId: coox.id,
+  companyId: "c-coox",
+  content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: SECRET }] }] },
+  text: SECRET,
+  template: null,
+  shareWithHost: false,
+  authorName: "Daniel Wolthers",
+  mine: false,
+  canEdit: false,
+  canDelete: false,
+  createdAt: "2027-07-06T18:00:00Z",
+  updatedAt: "2027-07-06T18:00:00Z",
+  photos: [{ id: "p1", url: PHOTO_URL, width: 800, height: 600, transcript: "Safra 26/27", status: "done" }],
+  cropEstimate: null,
+};
+
+const open = async () => render(await TripItineraryPage({ params: Promise.resolve({ key: "JOH-JUL27" }) }));
+const sections = () => screen.queryAllByRole("region", { name: "Notes" });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(resolveTripKey).mockResolvedValue({ tripId: "t1", canonicalKey: "JOH-JUL27", isAlias: false });
+  vi.mocked(loadTripView).mockResolvedValue(trip);
+  notesFor.mockResolvedValue({ [coox.id]: [note] });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("the trip page's notes", () => {
+  it("gives a link-only visitor no notes: none are read, and neither a note's text nor a photo link is in the page", async () => {
+    viewer.mockResolvedValue({ kind: "public" });
+    const { container } = await open();
+    expect(screen.getByText("Cooxupé")).toBeInTheDocument();
+    expect(notesFor).not.toHaveBeenCalled();
+    expect(sections()).toHaveLength(0);
+    expect(container.ownerDocument.body.innerHTML).not.toContain(SECRET);
+    expect(container.ownerDocument.body.innerHTML).not.toContain("visit-note-photos");
+  });
+
+  it("shows a client on the trip the Notes section under each company visit, with that visit's notes", async () => {
+    viewer.mockResolvedValue(client);
+    access.mockResolvedValue({ tripIds: ["t1"], companyIds: ["c-joh"], name: "Thomas Johansson" });
+    await open();
+    expect(notesFor).toHaveBeenCalledTimes(1);
+    const [ids, reader] = notesFor.mock.calls[0];
+    expect(ids).toEqual([coox.id, exporter.id]);
+    expect(reader).toMatchObject({ kind: "client", email: "thomas@johjoh.com", tripIds: ["t1"] });
+    const [first, second] = sections();
+    expect(first.parentElement!.parentElement!.querySelector("h4")?.textContent).toBe("Cooxupé");
+    expect(within(first).getByText(SECRET)).toBeInTheDocument();
+    expect(within(first).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(within(second).queryByText(SECRET)).toBeNull();
+    // Who they are is read once, for their name and for the notes.
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Thomas/ })).toBeInTheDocument();
+  });
+
+  it("lets staff read and write notes", async () => {
+    viewer.mockResolvedValue(staff);
+    await open();
+    expect(notesFor.mock.calls[0][1]).toMatchObject({ kind: "staff", profileId: "u1" });
+    expect(within(sections()[0]).getByText(SECRET)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a note" })).toHaveLength(2);
+  });
+
+  it("offers no way to add a note to a signed-in client who isn't on this trip", async () => {
+    viewer.mockResolvedValue(client);
+    access.mockResolvedValue({ tripIds: ["t9"], companyIds: ["c-joh"], name: "Thomas Johansson" });
+    notesFor.mockResolvedValue({});
+    await open();
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+  });
+
+  it("shows the itinerary without the Notes section when the notes can't be read", async () => {
+    viewer.mockResolvedValue(staff);
+    notesFor.mockRejectedValue(new Error("Notes read failed: boom"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await open();
+    expect(screen.getByText("Cooxupé")).toBeInTheDocument();
+    expect(sections()).toHaveLength(0);
+    expect(logged).toHaveBeenCalled();
+  });
+
+  it("shows the itinerary without the Notes section when who's reading can't be worked out", async () => {
+    viewer.mockResolvedValue(client);
+    access.mockRejectedValue(new Error("trip_people read failed"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await open();
+    expect(screen.getByText("Cooxupé")).toBeInTheDocument();
+    expect(notesFor).not.toHaveBeenCalled();
+    expect(sections()).toHaveLength(0);
+    expect(logged).toHaveBeenCalled();
+  });
+});

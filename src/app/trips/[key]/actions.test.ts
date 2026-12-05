@@ -129,6 +129,19 @@ describe("calendar actions", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/");
   });
 
+  it("never touches visit notes or their photos when deleting a trip: the database unlinks them (on delete set null)", async () => {
+    const fake = seed();
+    const notes = [{ id: "n1", trip_id: "t1", plan_item_id: "i1", company_id: "c1", body_text: "Bought 300 bags" }];
+    const photos = [{ id: "p1", note_id: "n1", storage_path: "n1/p1.jpg" }];
+    fake.tables.company_visit_notes = notes.map((n) => ({ ...n }));
+    fake.tables.company_visit_note_photos = photos.map((p) => ({ ...p }));
+    expect(await deleteTripAction("JOH-JUL27", "JOH-JUL27")).toEqual({ ok: true });
+    expect(fake.calls.filter((c) => c.table === "company_visit_notes" || c.table === "company_visit_note_photos")).toEqual([]);
+    expect(fake.storageCalls).toEqual([]);
+    expect(fake.tables.company_visit_notes).toEqual(notes);
+    expect(fake.tables.company_visit_note_photos).toEqual(photos);
+  });
+
   it("deletes suggestions linked to the trip's drafts", async () => {
     const fake = seed();
     fake.tables.ai_itinerary_suggestions.push({ id: "s3", trip_id: null, draft_id: "d1" }, { id: "s4", trip_id: null, draft_id: "d2" });

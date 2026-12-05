@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setVisitHostAction, setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import VisitNotes from "@/components/notes/VisitNotes";
+import type { VisitNote } from "@/lib/notes/types";
 import SupplierCard from "./SupplierCard";
 import HostPicker from "./HostPicker";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
@@ -13,7 +15,18 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-export default function VisitPopover({ item, tripKey, onClose }: { item: PlanItem; tripKey: string; onClose: () => void }) {
+/** The notes GET /api/visit-notes gave for one visit, or that it failed. */
+type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean } | { itemId: string; failed: true };
+
+// Closes only through its Close button: the photo viewer is portaled to <body>, so an outside-click
+// close would shut the popover whenever a photo is tapped.
+export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
+  item: PlanItem;
+  tripKey: string;
+  /** The trip's clock (tripTimeZone), for note times. */
+  timeZone?: string;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
@@ -28,6 +41,34 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
       .then((r) => r.json())
       .then((d) => setSites(d.locations ?? []));
   }, [item.companyId]);
+
+  // Notes exist only on company visits. A failed load leaves the rest of the popover working.
+  const companyVisit = item.kind === "visit" && !!item.companyId;
+  const [loaded, setLoaded] = useState<LoadedNotes | null>(null);
+  useEffect(() => {
+    if (!companyVisit) return;
+    const itemId = item.id;
+    let live = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/visit-notes?itemId=${encodeURIComponent(itemId)}`, { cache: "no-store" });
+        const body = res.ok ? ((await res.json()) as { notes?: unknown; canWrite?: unknown }) : null;
+        if (!live) return;
+        setLoaded(
+          body && Array.isArray(body.notes)
+            ? { itemId, notes: body.notes as VisitNote[], canWrite: body.canWrite === true }
+            : { itemId, failed: true },
+        );
+      } catch {
+        if (live) setLoaded({ itemId, failed: true });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [item.id, companyVisit]);
+  // What was loaded for another visit doesn't count: this one is still loading.
+  const notes = loaded?.itemId === item.id ? loaded : null;
 
   return (
     <div className="fixed bottom-4 right-4 z-40 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
@@ -102,6 +143,25 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
       >
         {pending ? "Saving…" : "Save"}
       </button>
+      {companyVisit && (
+        <div className="mt-4 border-t border-cal-line pt-3">
+          {notes === null ? (
+            <p role="status" className="text-xs text-cal-faint">Loading notes…</p>
+          ) : "failed" in notes ? (
+            <p role="status" className="text-xs text-cal-faint">Couldn&apos;t load notes.</p>
+          ) : (
+            <VisitNotes
+              key={item.id}
+              itemId={item.id}
+              tripKey={tripKey}
+              initial={notes.notes}
+              canWrite={notes.canWrite}
+              surface="calendar"
+              timeZone={timeZone}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }
