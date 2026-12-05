@@ -192,6 +192,7 @@ describe("calendar actions", () => {
   it("sets, refuses and clears a visit's host", async () => {
     const fake = seed();
     Object.assign(fake.tables.trip_plan_items[0], { company_id: "c1" });
+    fake.tables.companies = [{ id: "c1", name: "Fazenda Boa Vista", fantasy_name: null }];
     fake.tables.contacts = [
       { id: "h1", company_id: "c1", name: "João" },
       { id: "h2", company_id: "c2", name: "Elsewhere" },
@@ -202,5 +203,32 @@ describe("calendar actions", () => {
     expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("h1");
     expect(await setVisitHostAction("i1", null)).toEqual({ ok: true });
     expect(fake.tables.trip_plan_items[0].host_contact_id).toBeNull();
+  });
+
+  it("accepts a host from another office of the same company, not from another company", async () => {
+    const fake = seed();
+    h.admin = fakeAdmin(
+      {
+        trip_plan_items: fake.tables.trip_plan_items.map((r) => ({ ...r, company_id: "guax" })),
+        trips: fake.tables.trips,
+        companies: [{ id: "guax", name: "Cooxupé Guaxupé", fantasy_name: null }],
+        contacts: [
+          { id: "santos-c", company_id: "santos", name: "Beto" },
+          { id: "carpec-c", company_id: "carpec", name: "Carlos" },
+        ],
+      },
+      { trip_search_companies: [{ id: "santos", name: "Cooxupé Santos", fantasy_name: null, city: "Santos" }, { id: "carpec", name: "Carpec", fantasy_name: null, city: "X" }] },
+    ).client;
+    expect(await setVisitHostAction("i1", "santos-c")).toEqual({ ok: true });
+    expect(await setVisitHostAction("i1", "carpec-c")).toEqual({ ok: false, error: "That contact is no longer in sys for this company." });
+  });
+
+  it("reports a failed host read or update instead of success", async () => {
+    const fake = seed({ "trip_plan_items:update": "boom" });
+    Object.assign(fake.tables.trip_plan_items[0], { company_id: "c1" });
+    fake.tables.companies = [{ id: "c1", name: "Fazenda Boa Vista", fantasy_name: null }];
+    fake.tables.contacts = [{ id: "h1", company_id: "c1", name: "João" }];
+    expect((await setVisitHostAction("i1", "h1")).ok).toBe(false);
+    expect((await setVisitHostAction("i1", null)).ok).toBe(false);
   });
 });

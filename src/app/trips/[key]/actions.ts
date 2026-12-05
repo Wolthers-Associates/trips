@@ -8,6 +8,7 @@ import { renderOverviewEmail } from "@/lib/email/overview";
 import { overviewUrls, sendOverview } from "@/lib/email/send";
 import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { companyDisplayName } from "@/lib/companies/display";
+import { sameCompanyOffices } from "@/lib/companies/offices";
 import { locateCompany } from "@/lib/geo/locate";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
@@ -166,13 +167,21 @@ export async function setVisitHostAction(itemId: string, contactId: string | nul
   return attempt(async () => {
     await requireStaff();
     const admin = createAdminClient();
-    const { data: item } = await admin.from("trip_plan_items").select("trip_id, company_id").eq("id", itemId).single();
+    const { data: item, error: itemError } = await admin.from("trip_plan_items").select("trip_id, company_id").eq("id", itemId).maybeSingle();
+    if (itemError) throw new Error(`Could not read visit: ${itemError.message}`);
     if (!item) throw new Error("ITEM_NOT_FOUND");
     if (contactId) {
-      const { data: contact } = await admin.from("contacts").select("id").eq("id", contactId).eq("company_id", item.company_id ?? "").maybeSingle();
+      const { data: contact, error: contactError } = await admin.from("contacts").select("id, company_id").eq("id", contactId).maybeSingle();
+      if (contactError) throw new Error(`Could not read contact: ${contactError.message}`);
       if (!contact || !item.company_id) throw new Error("CONTACT_NOT_FOUND");
+      // The host may come from any office of the visited company.
+      if (contact.company_id !== item.company_id) {
+        const offices = await sameCompanyOffices(item.company_id);
+        if (!offices.some((o) => o.id === contact.company_id)) throw new Error("CONTACT_NOT_FOUND");
+      }
     }
-    await admin.from("trip_plan_items").update({ host_contact_id: contactId, updated_at: new Date().toISOString() }).eq("id", itemId);
+    const { error } = await admin.from("trip_plan_items").update({ host_contact_id: contactId, updated_at: new Date().toISOString() }).eq("id", itemId);
+    if (error) throw new Error(`Could not set host: ${error.message}`);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });

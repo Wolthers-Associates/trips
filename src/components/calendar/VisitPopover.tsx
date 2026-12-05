@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setVisitHostAction, setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
 import SupplierCard from "./SupplierCard";
+import HostPicker from "./HostPicker";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
 
 const OPTIONS: { value: VisitStatus; label: string }[] = [
@@ -17,7 +18,6 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
-  const [contacts, setContacts] = useState<{ id: string; name: string; role: string | null }[]>([]);
   const [host, setHost] = useState(item.hostContactId ?? "");
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -27,13 +27,6 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
     fetch(`/api/company-locations?companyId=${item.companyId}`)
       .then((r) => r.json())
       .then((d) => setSites(d.locations ?? []));
-  }, [item.companyId]);
-
-  useEffect(() => {
-    if (!item.companyId) return;
-    fetch(`/api/company-contacts?companyId=${item.companyId}`)
-      .then((r) => r.json())
-      .then((d) => setContacts(d.contacts ?? []));
   }, [item.companyId]);
 
   return (
@@ -64,19 +57,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
           </button>
         ))}
       </div>
-      {item.companyId && (
-        <select
-          aria-label="Hosted by"
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-          className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs"
-        >
-          <option value="">No host yet</option>
-          {contacts.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}{c.role ? ` (${c.role})` : ""}</option>
-          ))}
-        </select>
-      )}
+      {item.companyId && <HostPicker itemId={item.id} companyId={item.companyId} value={host} onChange={setHost} />}
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}

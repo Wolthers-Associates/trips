@@ -1,22 +1,48 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { companyDisplayName } from "@/lib/companies/display";
+import { sameCompanyOffices } from "@/lib/companies/offices";
 
-// A company's active contacts, for choosing who hosts a visit. Never email or phone.
+// The active contacts of every office of a company, for choosing who hosts a visit. Never email or phone.
+// The visited office's people come first; the other offices follow, sorted by heading.
 export async function GET(request: NextRequest) {
   if ((await getViewer()).kind !== "staff") return NextResponse.json({ error: "Staff only" }, { status: 403 });
   const companyId = request.nextUrl.searchParams.get("companyId");
-  if (!companyId) return NextResponse.json({ contacts: [] });
-  const { data } = await createAdminClient()
-    .from("contacts")
-    .select("id, name, role")
-    .eq("company_id", companyId)
-    .eq("is_active", true)
-    .order("name");
-  return NextResponse.json({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    contacts: (data ?? [])
-      .map((c: any) => ({ id: c.id, name: c.name, role: c.role ?? null }))
-      .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)),
-  });
+  if (!companyId) return NextResponse.json({ groups: [] });
+
+  try {
+    const offices = await sameCompanyOffices(companyId);
+    if (!offices.length) return NextResponse.json({ groups: [] });
+
+    const { data, error } = await createAdminClient()
+      .from("contacts")
+      .select("id, name, role, company_id")
+      .in("company_id", offices.map((o) => o.id))
+      .eq("is_active", true);
+    if (error) throw new Error(error.message);
+
+    const rows = (data ?? []) as { id: string; name: string; role: string | null; company_id: string }[];
+    const townCount = new Map<string, number>();
+    for (const o of offices.slice(1)) if (o.city) townCount.set(o.city, (townCount.get(o.city) ?? 0) + 1);
+
+    const groups = offices
+      .map((o, i) => {
+        const display = companyDisplayName(o.name, o.fantasyName);
+        const label = i === 0 ? display : o.city ? ((townCount.get(o.city) ?? 0) > 1 ? `${o.city} · ${display}` : o.city) : display;
+        const contacts = rows
+          .filter((c) => c.company_id === o.id)
+          .map((c) => ({ id: c.id, name: c.name, role: c.role ?? null }))
+          .sort((a, b) => a.name.localeCompare(b.name, "pt"));
+        return { companyId: o.id, label, visited: i === 0, contacts };
+      })
+      .filter((g) => g.contacts.length > 0);
+
+    const [visited, others] = [groups.filter((g) => g.visited), groups.filter((g) => !g.visited)];
+    others.sort((a, b) => a.label.localeCompare(b.label, "pt"));
+    return NextResponse.json({ groups: [...visited, ...others] });
+  } catch (e) {
+    console.error("Company contacts failed", e);
+    return NextResponse.json({ error: "Could not load contacts" }, { status: 500 });
+  }
 }
