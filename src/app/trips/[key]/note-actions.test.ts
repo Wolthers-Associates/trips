@@ -17,6 +17,14 @@ vi.mock("@/lib/auth/client-access", () => ({
 
 import { deleteVisitNoteAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
 
+import type { FakeCall } from "@/test/fake-admin";
+const writes = (calls: FakeCall[]) => calls.filter((c) => c.op !== "select");
+const ownClientNote = {
+  id: "n3", company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Finca Sol",
+  content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "mine", template: null, share_with_host: false,
+  author_profile_id: null, author_email: "ann@x.com", author_name: "Ann", created_at: "a", updated_at: "a",
+};
+
 const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
 const client = { kind: "client", userId: "x", email: "  Ann@X.com " };
 const doc = (t: string) => ({ type: "doc", content: [{ type: "paragraph", content: t ? [{ type: "text", text: t }] : undefined }] });
@@ -73,17 +81,24 @@ describe("saveVisitNoteAction: create", () => {
   });
 
   it("refuses a non-visit item", async () => {
-    seed();
+    const fake = seed();
     expect(await saveVisitNoteAction("i2", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Notes are only for company visits." });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
   });
 
   it("refuses the public and a client not on the trip", async () => {
-    seed();
+    const fake = seed();
+    const refused = { ok: false, error: "Sign in to write notes." };
     h.viewer = { kind: "public" };
-    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Sign in to write notes." });
+    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual(refused);
     h.viewer = client;
     h.access = { tripIds: ["other"], companyIds: [], name: "Ann" };
-    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Sign in to write notes." });
+    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual(refused);
+    h.access = null; // no longer on any trip
+    expect(await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
   });
 
   it("refuses empty text unless photos are expected", async () => {
@@ -91,13 +106,30 @@ describe("saveVisitNoteAction: create", () => {
     expect(await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
     expect(await saveVisitNoteAction("i1", { content: "junk", shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
     expect(fake.tables.company_visit_notes).toHaveLength(2);
+    expect(writes(fake.calls)).toEqual([]);
     expect((await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false, expectPhotos: true })).ok).toBe(true);
   });
 
   it("refuses 20,001 characters and accepts 20,000", async () => {
-    seed();
+    const fake = seed();
     expect(await saveVisitNoteAction("i1", { content: doc("a".repeat(20001)), shareWithHost: false })).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
+    expect(writes(fake.calls)).toEqual([]);
     expect((await saveVisitNoteAction("i1", { content: doc("a".repeat(20000)), shareWithHost: false })).ok).toBe(true);
+  });
+
+  it("refuses a document of thousands of empty blocks", async () => {
+    const fake = seed();
+    const big = { type: "doc", content: Array.from({ length: 50_000 }, () => ({ type: "paragraph" })) };
+    expect(await saveVisitNoteAction("i1", { content: big, shareWithHost: false, expectPhotos: true })).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
+    expect(await saveVisitNoteAction("i1", { noteId: "n1", content: big, shareWithHost: false })).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("stores only a known template", async () => {
+    const fake = seed();
+    await saveVisitNoteAction("i1", { content: doc("a"), shareWithHost: false, template: "x".repeat(5000) });
+    await saveVisitNoteAction("i1", { content: doc("a"), shareWithHost: false, template: "swot" });
+    expect(fake.tables.company_visit_notes.slice(-2).map((n) => n.template)).toEqual([null, "swot"]);
   });
 
   it("reports a failed insert instead of success", async () => {
@@ -117,8 +149,33 @@ describe("saveVisitNoteAction: edit", () => {
   });
 
   it("refuses someone else's note", async () => {
-    seed();
+    const fake = seed();
     expect(await saveVisitNoteAction("i1", { noteId: "n2", content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes[1]).toMatchObject({ body_text: "theirs" });
+  });
+
+  it("refuses an edit whose note belongs to a different item", async () => {
+    const fake = seed();
+    fake.tables.trip_plan_items.push({ id: "i3", trip_id: "t1", kind: "visit", company_id: "c1", day: "2027-07-08", title: "Other" });
+    expect(await saveVisitNoteAction("i3", { noteId: "n1", content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes[0]).toMatchObject({ body_text: "old" });
+  });
+
+  it("stops a client author who lost the trip or access from editing their own note", async () => {
+    h.viewer = client;
+    const fake = seed();
+    fake.tables.company_visit_notes.push({ ...ownClientNote });
+    const edit = () => saveVisitNoteAction("i1", { noteId: "n3", content: doc("changed"), shareWithHost: false });
+    expect((await edit()).ok).toBe(true); // still on the trip: allowed
+    fake.calls.length = 0;
+    h.access = { tripIds: ["other"], companyIds: [], name: "Ann" };
+    expect(await edit()).toEqual({ ok: false, error: "Sign in to write notes." });
+    h.access = null;
+    expect(await edit()).toEqual({ ok: false, error: "Sign in to write notes." });
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes[2]).toMatchObject({ body_text: "changed" });
   });
 
   it("allows empty text when the note has a photo, otherwise not", async () => {
@@ -148,6 +205,22 @@ describe("deleteVisitNoteAction", () => {
     const fake = seed();
     expect(await deleteVisitNoteAction("n1")).toEqual({ ok: false, error: "Only the author can change this note." });
     expect(fake.storageCalls).toEqual([]);
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
+  });
+
+  it("stops a client author who lost the trip from deleting their own note", async () => {
+    h.viewer = client;
+    const fake = seed();
+    fake.tables.company_visit_notes.push({ ...ownClientNote });
+    fake.tables.company_visit_note_photos.push({ id: "p3", note_id: "n3", storage_path: "n3/p3.jpg" });
+    h.access = { tripIds: ["other"], companyIds: [], name: "Ann" };
+    expect((await deleteVisitNoteAction("n3")).ok).toBe(false);
+    h.access = null;
+    expect((await deleteVisitNoteAction("n3")).ok).toBe(false);
+    expect(fake.storageCalls).toEqual([]);
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(3);
   });
 
   it("makes no Storage call for a note without photos", async () => {
@@ -173,5 +246,6 @@ describe("setTranscriptAction", () => {
     seed();
     expect(await setTranscriptAction("p2", "a".repeat(20001))).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
     expect(await setTranscriptAction("p1", "x")).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(h.admin && (h.admin as { from: unknown })).toBeTruthy();
   });
 });

@@ -4,10 +4,12 @@ import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
 import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
+import { templateById } from "@/lib/notes/templates";
 import { removePhotoObjects } from "@/lib/notes/photos";
 import { attempt, revalidateTrip, type ActionResult } from "./action-helpers";
 
 const MAX_CHARS = 20_000;
+const MAX_DOC_JSON = 200_000;
 
 async function requireReader() {
   const reader = await readerFor(await getViewer());
@@ -35,7 +37,8 @@ export async function saveVisitNoteAction(
 
     const doc = cleanDoc(input.content) ?? EMPTY_DOC;
     const text = docText(doc);
-    if (text.trim().length > MAX_CHARS) throw new Error("NOTE_TOO_LONG");
+    // docText skips empty blocks, so the stored document is capped too.
+    if (text.trim().length > MAX_CHARS || JSON.stringify(doc).length > MAX_DOC_JSON) throw new Error("NOTE_TOO_LONG");
     const share = input.shareWithHost === true;
 
     if (input.noteId) {
@@ -72,7 +75,7 @@ export async function saveVisitNoteAction(
         visit_title: item.title,
         content: doc,
         body_text: text,
-        template: input.template ?? null,
+        template: typeof input.template === "string" && templateById(input.template) ? input.template : null,
         share_with_host: share,
         author_profile_id: reader.kind === "staff" ? reader.profileId : null,
         author_email: reader.kind === "client" ? reader.email : null,

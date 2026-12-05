@@ -51,6 +51,8 @@ describe("notesForItems", () => {
     expect(out.i1[0].photos.map((p) => [p.id, p.url, p.status])).toEqual([["p1", null, "done"], ["p2", null, "pending"]]);
     const photoRead = fake.calls.find((c) => c.table === "company_visit_note_photos");
     expect(photoRead?.filters).toEqual(["note_id in"]);
+    // n1 is hidden from the host company: its id is never queried.
+    expect(photoRead?.ins?.note_id).toEqual(["n2", "n3"]);
     expect(fake.calls.filter((c) => c.table === "company_visit_note_photos")).toHaveLength(1);
   });
 

@@ -9,6 +9,8 @@ export interface FakeCall {
   op: "select" | "insert" | "update" | "upsert" | "delete";
   payload?: unknown;
   filters: string[];
+  /** The values given to each `in` filter, by column. */
+  ins?: Record<string, unknown[]>;
 }
 
 /** `failures` makes a write fail, keyed "table:op" (e.g. "trip_groups:insert"), like a constraint violation. */
@@ -37,6 +39,7 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
     let payload: unknown;
     const filters: Filter[] = [];
     const filterNames: string[] = [];
+    const ins: Record<string, unknown[]> = {};
     let single: "single" | "maybe" | null = null;
     let limit: number | null = null;
     let range: [number, number] | null = null;
@@ -44,7 +47,7 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
     const rows = () => (tables[table] ??= []);
 
     const run = () => {
-      calls.push({ table, op, payload, filters: filterNames });
+      calls.push({ table, op, payload, filters: filterNames, ins });
       const failure = failures[`${table}:${op}`];
       if (failure) return { data: null, error: { message: failure } };
       const matched = rows().filter((r) => filters.every((f) => f(r)));
@@ -81,7 +84,7 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
       delete: () => ((op = "delete"), b),
       eq: (col: string, val: unknown) => (filterNames.push(`${col}=${val}`), filters.push((r) => r[col] === val), b),
       neq: (col: string, val: unknown) => (filterNames.push(`${col}!=${val}`), filters.push((r) => r[col] !== val), b),
-      in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), filters.push((r) => vals.includes(r[col])), b),
+      in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), (ins[col] = vals), filters.push((r) => vals.includes(r[col])), b),
       ilike: (col: string, pattern: string) => {
         const re = new RegExp(
           // PostgREST treats unescaped %, _ and * as wildcards in (i)like.
