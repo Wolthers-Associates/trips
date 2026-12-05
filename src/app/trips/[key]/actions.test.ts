@@ -273,20 +273,20 @@ describe("calendar actions", () => {
       expect(fake.calls.some((c) => c.table === "contacts" && c.op === "insert")).toBe(true);
     });
 
-    it("reactivates an inactive contact with that email", async () => {
+    const INACTIVE = "That email belongs to someone marked inactive in sys. Reactivate them there first.";
+    const writes = (fake: ReturnType<typeof seedVisit>) =>
+      fake.calls.filter((c) => c.op !== "select").map((c) => `${c.table}:${c.op}`);
+
+    it("refuses an inactive contact with that email and writes nothing", async () => {
       const fake = seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: false }]);
-      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: true, value: { contactId: "c9", existing: true } });
-      expect(fake.tables.contacts[0].is_active).toBe(true);
-      expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("c9");
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: false, error: INACTIVE });
+      expect(writes(fake)).toEqual([]);
+      expect(fake.tables.contacts[0].is_active).toBe(false);
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBeUndefined();
     });
 
-    it("reports a failed reactivation", async () => {
-      seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: false }], { "contacts:update": "boom" });
-      expect((await addVisitHostAction("i1", ana)).ok).toBe(false);
-    });
-
-    it("reuses the existing contact when two people add the same email at once", async () => {
-      const fake = seedVisit();
+    /** The other person's insert lands first (pushing `theirs`); ours hits the unique index. */
+    function race(fake: ReturnType<typeof seedVisit>, theirs: Record<string, unknown>) {
       const real = h.admin as { from: (t: string) => unknown };
       h.admin = {
         ...real,
@@ -296,8 +296,7 @@ describe("calendar actions", () => {
           const racer: Record<string, unknown> = {
             ...(reader as object),
             insert: () => {
-              // The other person's insert lands first; ours hits the unique index.
-              fake.tables.contacts.push({ id: "c-other", company_id: "co1", name: "Ana S.", email: "ana@coop.com.br", is_active: true });
+              fake.tables.contacts.push(theirs);
               const failed: Record<string, unknown> = {
                 select: () => failed,
                 single: () => failed,
@@ -309,8 +308,32 @@ describe("calendar actions", () => {
           return racer;
         },
       };
+    }
+
+    it("reuses the existing contact when two people add the same email at once", async () => {
+      const fake = seedVisit();
+      race(fake, { id: "c-other", company_id: "co1", name: "Ana S.", email: "ana@coop.com.br", is_active: true });
       expect(await addVisitHostAction("i1", ana)).toEqual({ ok: true, value: { contactId: "c-other", existing: true } });
       expect(fake.tables.trip_plan_items[0].host_contact_id).toBe("c-other");
+    });
+
+    it("refuses an inactive contact found after a clash on the same email, without touching the visit", async () => {
+      const fake = seedVisit();
+      race(fake, { id: "c-other", company_id: "co1", name: "Ana S.", email: "ana@coop.com.br", is_active: false });
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: false, error: INACTIVE });
+      expect(writes(fake).filter((w) => w !== "contacts:insert")).toEqual([]);
+      expect(fake.tables.trip_plan_items[0].host_contact_id).toBeUndefined();
+    });
+
+    it("says the contact was saved but not made host when the host update fails", async () => {
+      const fake = seedVisit([], { "trip_plan_items:update": "boom" });
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: false, error: "Saved to sys, but couldn't make them host. Pick them from the list." });
+      expect(fake.tables.contacts).toHaveLength(1);
+    });
+
+    it("reports a failed host update for an existing contact as a plain failure", async () => {
+      seedVisit([{ id: "c9", company_id: "co1", name: "Ana", email: "ana@coop.com.br", is_active: true }], { "trip_plan_items:update": "boom" });
+      expect(await addVisitHostAction("i1", ana)).toEqual({ ok: false, error: "Something went wrong. Try again, or reload the page." });
     });
 
     it("explains bad input", async () => {
@@ -319,6 +342,15 @@ describe("calendar actions", () => {
       expect(await addVisitHostAction("i1", { name: "Ana", email: "Ana <ana@x.com>" })).toEqual({ ok: false, error: "That email address doesn't look right." });
       expect(await addVisitHostAction("i1", { name: "Ana", role: "r".repeat(51) })).toEqual({ ok: false, error: "Keep the role under 50 characters." });
       expect(await addVisitHostAction("i1", { name: "Ana", phone: "1".repeat(31) })).toEqual({ ok: false, error: "Keep the phone number under 30 characters." });
+    });
+
+    it("refuses an email over 255 characters", async () => {
+      const fake = seedVisit();
+      const long = `${"a".repeat(250)}@x.com`;
+      expect(long).toHaveLength(256);
+      expect(await addVisitHostAction("i1", { name: "Ana", email: long })).toEqual({ ok: false, error: "That email address doesn't look right." });
+      expect(fake.calls).toEqual([]);
+      expect((await addVisitHostAction("i1", { name: "Ana", email: long.slice(1) })).ok).toBe(true);
     });
 
     it("fails without touching the visit when the insert fails", async () => {

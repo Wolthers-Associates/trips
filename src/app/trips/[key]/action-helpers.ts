@@ -28,6 +28,8 @@ export const MESSAGES: Record<string, string> = {
   COMPANY_NOT_FOUND: "That company is no longer in sys.",
   HOST_NAME: "Give the host a name.",
   BAD_EMAIL: "That email address doesn't look right.",
+  CONTACT_INACTIVE: "That email belongs to someone marked inactive in sys. Reactivate them there first.",
+  HOST_SAVED_NOT_SET: "Saved to sys, but couldn't make them host. Pick them from the list.",
   HOST_ROLE_LONG: "Keep the role under 50 characters.",
   HOST_PHONE_LONG: "Keep the phone number under 30 characters.",
   LOCATION_HAS_NO_COORDINATES: "That site has no map position in sys yet.",

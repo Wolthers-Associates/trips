@@ -201,7 +201,7 @@ export async function addVisitHostAction(
     const email = (person.email ?? "").trim() || null;
     const phone = (person.phone ?? "").trim() || null;
     if (!name || name.length > 200) throw new Error("HOST_NAME");
-    if (email && !EMAIL_FORMAT.test(email)) throw new Error("BAD_EMAIL");
+    if (email && (email.length > 255 || !EMAIL_FORMAT.test(email))) throw new Error("BAD_EMAIL");
     if (role && role.length > 50) throw new Error("HOST_ROLE_LONG");
     if (phone && phone.length > 30) throw new Error("HOST_PHONE_LONG");
 
@@ -242,14 +242,16 @@ export async function addVisitHostAction(
       }
     }
     if (found) {
+      // sys owns a contact's active state (it drives sys's email routing): never reactivate from here.
+      if (found.is_active !== true) throw new Error("CONTACT_INACTIVE");
       contactId = found.id;
-      if (found.is_active === false) {
-        const { error } = await admin.from("contacts").update({ is_active: true }).eq("id", found.id);
-        if (error) throw new Error(`Could not reactivate contact: ${error.message}`);
-      }
     }
 
     const { error } = await admin.from("trip_plan_items").update({ host_contact_id: contactId!, updated_at: new Date().toISOString() }).eq("id", itemId);
+    if (error && !existing) {
+      console.error("Contact saved, host not set", error);
+      throw new Error("HOST_SAVED_NOT_SET");
+    }
     if (error) throw new Error(`Could not set host: ${error.message}`);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
