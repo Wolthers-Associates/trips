@@ -30,6 +30,10 @@ function seed(failures: Record<string, string> = {}) {
       { id: "s1", trip_id: "t1" },
       { id: "s2", trip_id: "t2" },
     ],
+    trip_drafts: [
+      { id: "d1", trip_id: "t1" },
+      { id: "d2", trip_id: "t2" },
+    ],
     trip_plan_items: [{ id: "i1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "visit", starts_at: "13:30:00", ends_at: "16:30:00" }],
   }, {}, failures);
   h.admin = fake.client;
@@ -123,6 +127,21 @@ describe("calendar actions", () => {
     expect(fake.tables.trips.map((t) => t.id)).toEqual(["t2"]);
     expect(fake.tables.ai_itinerary_suggestions).toEqual([{ id: "s2", trip_id: "t2" }]);
     expect(revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("deletes suggestions linked to the trip's drafts", async () => {
+    const fake = seed();
+    fake.tables.ai_itinerary_suggestions.push({ id: "s3", trip_id: null, draft_id: "d1" }, { id: "s4", trip_id: null, draft_id: "d2" });
+    expect(await deleteTripAction("JOH-JUL27", "JOH-JUL27")).toEqual({ ok: true });
+    expect(fake.tables.ai_itinerary_suggestions.map((t) => t.id).sort()).toEqual(["s2", "s4"]);
+  });
+
+  it("does not delete when the drafts lookup fails", async () => {
+    const fake = seed({ "trip_drafts:select": "boom" });
+    expect((await deleteTripAction("JOH-JUL27", "JOH-JUL27")).ok).toBe(false);
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+    expect(fake.tables.ai_itinerary_suggestions.map((t) => t.id)).toContain("s1");
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("refuses a wrong key", async () => {

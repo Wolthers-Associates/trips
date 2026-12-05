@@ -237,8 +237,15 @@ export async function deleteTripAction(key: string, typedKey: string): Promise<A
       if (error) throw new Error(`Could not check ${table}: ${error.message}`);
       if (data && data.length > 0) throw new Error("TRIP_HAS_MONEY");
     }
+    const drafts = await admin.from("trip_drafts").select("id").eq("trip_id", tripId);
+    if (drafts.error) throw new Error(`Could not check drafts: ${drafts.error.message}`);
+    const draftIds = (drafts.data ?? []).map((d) => d.id as string);
     const suggestions = await admin.from("ai_itinerary_suggestions").delete().eq("trip_id", tripId);
     if (suggestions.error) throw new Error(`Could not delete suggestions: ${suggestions.error.message}`);
+    if (draftIds.length > 0) {
+      const draftLinked = await admin.from("ai_itinerary_suggestions").delete().in("draft_id", draftIds);
+      if (draftLinked.error) throw new Error(`Could not delete draft suggestions: ${draftLinked.error.message}`);
+    }
     const removed = await admin.from("trips").delete().eq("id", tripId);
     if (removed.error) throw new Error(`Could not delete trip: ${removed.error.message}`);
     revalidatePath("/");
