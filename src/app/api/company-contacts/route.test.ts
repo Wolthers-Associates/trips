@@ -29,7 +29,7 @@ function seed(opts: { companies?: Record<string, unknown>[]; rpc?: unknown[]; co
         contact("o", "z", "Other"),
       ],
     },
-    { trip_search_companies: opts.rpc ?? [rpcRow("s", "Cooxupé Santos", "Santos"), rpcRow("a", "Cooxupé Alfenas", "Alfenas"), rpcRow("e", "Cooxupé Empty", "Empty")] },
+    { trip_search_companies: opts.rpc ?? [rpcRow("s", "COOXUPÉ", "Santos"), rpcRow("a", " cooxupe ", "Alfenas"), rpcRow("e", "Cooxupé Empty", "Empty")] },
     opts.failures,
   ).client;
 }
@@ -62,17 +62,25 @@ describe("GET /api/company-contacts", () => {
     expect(body.groups.map((g: { companyId: string }) => g.companyId)).not.toContain("e");
   });
 
-  it("adds the display name to headings of offices that share a town", async () => {
+  it("heads an office named like the visited one with its town alone, ignoring accents, capitals and spaces", async () => {
+    const body = await (await GET(req("g"))).json();
+    expect(body.groups.map((g: { label: string }) => g.label)).toEqual(["Cooxupé", "Alfenas", "Santos"]);
+  });
+
+  it("adds the office's own name to the town when it differs from the visited office's", async () => {
     seed({
       rpc: [
         { ...rpcRow("s", "Cooxupé Santos", "Santos"), fantasy_name: "Cooxupé Porto" },
         rpcRow("t", "Cooxupé Armazém", "Santos"),
-        rpcRow("a", "Cooxupé Alfenas", "Alfenas"),
+        rpcRow("a", "Cooxupé", "Alfenas"),
+        rpcRow("v", "Cooxupé Varginha", "Varginha"),
       ],
-      contacts: [contact("s1", "s", "Beto"), contact("t1", "t", "Rui"), contact("l1", "a", "Carla")],
+      contacts: [contact("g1", "g", "Ana"), contact("s1", "s", "Beto"), contact("t1", "t", "Rui"), contact("l1", "a", "Carla"), contact("v1", "v", "Vera")],
     });
     const body = await (await GET(req("g"))).json();
-    expect(body.groups.map((g: { label: string }) => g.label)).toEqual(["Alfenas", "Santos · Cooxupé Armazém", "Santos · Cooxupé Porto"]);
+    expect(body.groups.map((g: { label: string }) => g.label)).toEqual([
+      "Cooxupé", "Alfenas", "Santos · Cooxupé Armazém", "Santos · Cooxupé Porto", "Varginha · Cooxupé Varginha",
+    ]);
   });
 
   it("uses the display name for an office with no town", async () => {

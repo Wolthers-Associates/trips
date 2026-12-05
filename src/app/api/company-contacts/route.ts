@@ -5,7 +5,10 @@ import { companyDisplayName } from "@/lib/companies/display";
 import { sameCompanyOffices } from "@/lib/companies/offices";
 
 // The active contacts of every office of a company, for choosing who hosts a visit. Never email or phone.
-// The visited office's people come first; the other offices follow, sorted by heading.
+// The visited office's people come first; the other offices follow, sorted by heading. Another office's
+// heading is its town, plus its own name when that differs from the visited office's, so a wrong match shows.
+const plain = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+
 export async function GET(request: NextRequest) {
   if ((await getViewer()).kind !== "staff") return NextResponse.json({ error: "Staff only" }, { status: 403 });
   const companyId = request.nextUrl.searchParams.get("companyId");
@@ -23,13 +26,13 @@ export async function GET(request: NextRequest) {
     if (error) throw new Error(error.message);
 
     const rows = (data ?? []) as { id: string; name: string; role: string | null; company_id: string }[];
-    const townCount = new Map<string, number>();
-    for (const o of offices.slice(1)) if (o.city) townCount.set(o.city, (townCount.get(o.city) ?? 0) + 1);
+    const visitedName = plain(companyDisplayName(offices[0].name, offices[0].fantasyName));
 
     const groups = offices
       .map((o, i) => {
         const display = companyDisplayName(o.name, o.fantasyName);
-        const label = i === 0 ? display : o.city ? ((townCount.get(o.city) ?? 0) > 1 ? `${o.city} · ${display}` : o.city) : display;
+        const town = o.city?.trim();
+        const label = i === 0 || !town ? display : plain(display) === visitedName ? town : `${town} · ${display}`;
         const contacts = rows
           .filter((c) => c.company_id === o.id)
           .map((c) => ({ id: c.id, name: c.name, role: c.role ?? null }))
