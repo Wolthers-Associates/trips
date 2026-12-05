@@ -1,0 +1,396 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { NoteDoc, VisitNote } from "@/lib/notes/types";
+import { templateById } from "@/lib/notes/templates";
+
+const h = vi.hoisted(() => ({
+  save: vi.fn(),
+  deleteNote: vi.fn(),
+  uploads: vi.fn(),
+  deletePhoto: vi.fn(),
+  setTranscript: vi.fn(),
+  resize: vi.fn(),
+  upload: vi.fn(),
+}));
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: h.save,
+  deleteVisitNoteAction: h.deleteNote,
+  photoUploadsAction: h.uploads,
+  deletePhotoAction: h.deletePhoto,
+  setTranscriptAction: h.setTranscript,
+}));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
+
+import VisitNotes from "./VisitNotes";
+
+const NO_SIGNAL = "No signal? The photo didn't upload. Your text is still here — try again.";
+
+const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
+const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
+
+const note = (id: string, extra: Partial<VisitNote> = {}): VisitNote => ({
+  id,
+  planItemId: "i1",
+  companyId: "c1",
+  content: doc(p(`Text of ${id}`)),
+  text: `Text of ${id}`,
+  template: null,
+  shareWithHost: false,
+  authorName: "Someone",
+  mine: false,
+  canEdit: false,
+  canDelete: false,
+  createdAt: "2027-07-07T13:05:00Z",
+  updatedAt: "2027-07-07T13:05:00Z",
+  photos: [],
+  cropEstimate: null,
+  ...extra,
+});
+
+const OLDER = note("older", { authorName: "Ann", shareWithHost: true, createdAt: "2027-07-07T13:05:00Z" });
+const NEWER = note("newer", { authorName: "Bob", createdAt: "2027-07-08T09:30:00Z" });
+const MINE = note("mine", { authorName: "Daniel", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T10:00:00Z" });
+const STAFF_SEES = note("theirs", { authorName: "Guest", canDelete: true, createdAt: "2027-07-08T10:00:00Z" });
+
+let listReplies: unknown[];
+/** What every list reload answers once listReplies is used up. */
+let listDefault: unknown;
+let fetchMock: ReturnType<typeof vi.fn>;
+const listCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).startsWith("/api/visit-notes?"));
+
+function paste(target: Element, text: string) {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+  event.clipboardData = { getData: (t: string) => (t === "text/plain" ? text : ""), types: ["text/plain"], files: [] };
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+function show(props: Partial<Parameters<typeof VisitNotes>[0]> = {}) {
+  return render(<VisitNotes itemId="i1" tripKey="RIC-DEC26" initial={[]} canWrite surface="calendar" {...props} />);
+}
+
+const cards = () => screen.getAllByRole("article");
+const composerBox = () => screen.getByRole("textbox", { name: "Note" });
+function openComposer() {
+  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+  return composerBox();
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(h)) fn.mockReset();
+  listReplies = [];
+  listDefault = { notes: [], canWrite: true };
+  fetchMock = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/visit-notes?")) {
+      const next = listReplies.shift();
+      if (next instanceof Error) throw next;
+      if (next === 500) return { ok: false, status: 500, json: async () => ({ error: "Could not load notes" }) };
+      return { ok: true, status: 200, json: async () => next ?? listDefault };
+    }
+    return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  h.save.mockResolvedValue({ ok: true, value: { noteId: "n-new" } });
+  h.deleteNote.mockResolvedValue({ ok: true });
+  h.deletePhoto.mockResolvedValue({ ok: true });
+  h.resize.mockResolvedValue({ blob: new Blob(["x"]), width: 1200, height: 900 });
+  h.uploads.mockResolvedValue({ ok: true, value: [{ photoId: "ph1", path: "n-new/ph1.jpg", token: "tok" }] });
+  h.upload.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("VisitNotes: the list", () => {
+  it("lists notes newest first, each with author, time and, if shared, the Shared with host tag", () => {
+    show({ initial: [OLDER, NEWER] });
+    expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    const [first, second] = cards();
+    expect(within(first).getByText("Bob")).toBeInTheDocument();
+    // Times are on the trip's clock (São Paulo by default), the same on the server and in the browser.
+    expect(within(first).getByText("8 Jul 2027, 06:30")).toBeInTheDocument();
+    expect(within(first).queryByText("Shared with host")).toBeNull();
+    expect(within(first).getByText("Text of newer")).toBeInTheDocument();
+    expect(within(second).getByText("Ann")).toBeInTheDocument();
+    expect(within(second).getByText("7 Jul 2027, 10:05")).toBeInTheDocument();
+    expect(within(second).getByText("Shared with host")).toBeInTheDocument();
+  });
+
+  it("shows times on the clock it is given", () => {
+    show({ initial: [OLDER], timeZone: "Europe/Amsterdam" });
+    expect(screen.getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+  });
+
+  it("shows own notes with Edit and Delete, others' with Delete only when allowed", () => {
+    show({ initial: [MINE, STAFF_SEES, NEWER] });
+    const [mine, theirs, plain] = cards();
+    expect(within(mine).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(mine).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(within(theirs).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(theirs).getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(within(plain).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(plain).queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("shows a note's photos with their reading status", () => {
+    show({ initial: [note("ph", { photos: [{ id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" }] })] });
+    expect(within(cards()[0]).getByText("Reading…")).toBeInTheDocument();
+  });
+
+  it("reloads every 15 seconds while a photo is still being read, and stops once none is", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = { id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" as const };
+      listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "done", transcript: "Safra 26/27" }] })], canWrite: true };
+      show({ initial: [note("ph", { photos: [pending] })] });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(14_000);
+      });
+      expect(listCalls()).toHaveLength(0);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(listCalls()).toHaveLength(1);
+      expect(screen.getByText("Safra 26/27")).toBeInTheDocument();
+      expect(screen.queryByText("Reading…")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(listCalls()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps looking while a photo is pending, even after a reload with no signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = { id: "p1", url: "https://s/p1.jpg", width: 1, height: 1, transcript: null, status: "pending" as const };
+      listReplies.push(new TypeError("Failed to fetch"), 500);
+      listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "failed" }] })], canWrite: true };
+      show({ initial: [note("ph", { photos: [pending] })] });
+      for (const calls of [1, 2, 3]) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        expect(listCalls()).toHaveLength(calls);
+      }
+      expect(screen.getByText("Couldn't read this photo")).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(listCalls()).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers no composer to someone who can't write, and says when there are no notes", () => {
+    show({ canWrite: false });
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+    expect(screen.getByText("No notes yet.")).toBeInTheDocument();
+  });
+
+  it("uses the trip page's colours on the trip surface", () => {
+    show({ initial: [OLDER], surface: "trip" });
+    const section = screen.getByRole("region", { name: "Notes" });
+    expect(section.innerHTML).toContain("it-");
+    expect(section.innerHTML).not.toContain("cal-");
+  });
+});
+
+describe("VisitNotes: writing a note", () => {
+  it("offers Start from a template on an empty note; SWOT fills it with the SWOT headings", () => {
+    show();
+    openComposer();
+    const picker = screen.getByRole("combobox", { name: "Start from a template" });
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toContain("SWOT");
+    fireEvent.change(picker, { target: { value: "swot" } });
+    expect(within(composerBox()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual([
+      "Strengths", "Weaknesses", "Opportunities", "Threats",
+    ]);
+    // No longer empty, so no template offer.
+    expect(screen.queryByRole("combobox", { name: "Start from a template" })).toBeNull();
+  });
+
+  it("saves the SWOT doc with its template id", async () => {
+    show();
+    openComposer();
+    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "swot" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(h.save).toHaveBeenCalledWith("i1", { content: templateById("swot")!.doc, shareWithHost: false, template: "swot" });
+  });
+
+  it("has Share with host unticked by default and sends it as shareWithHost", async () => {
+    show();
+    paste(openComposer(), "Good meeting");
+    const share = screen.getByRole("checkbox", { name: "Share with host" });
+    expect(share).not.toBeChecked();
+    fireEvent.click(share);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][1]).toMatchObject({ shareWithHost: true });
+  });
+
+  it("saves the editor's doc, then reloads the list and closes the composer", async () => {
+    listReplies.push({ notes: [MINE], canWrite: true });
+    show();
+    paste(openComposer(), "Good meeting");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { content: doc(p("Good meeting")), shareWithHost: false, template: null }));
+    await waitFor(() => expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument());
+    expect(listCalls()[0]).toEqual(["/api/visit-notes?itemId=i1", { cache: "no-store" }]);
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+  });
+
+  it("keeps the text and shows the reason when saving fails", async () => {
+    h.save.mockResolvedValue({ ok: false, error: "Keep a note under 20,000 characters." });
+    show();
+    paste(openComposer(), "Long text");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Keep a note under 20,000 characters.")).toBeInTheDocument();
+    expect(composerBox()).toHaveTextContent("Long text");
+  });
+
+  it("says the note was saved when the list can't be reloaded", async () => {
+    listReplies.push(new TypeError("Failed to fetch"));
+    show({ initial: [NEWER] });
+    paste(openComposer(), "Good meeting");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved. Reload the page to see it.")).toBeInTheDocument();
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("disables Save on an empty note", () => {
+    show();
+    openComposer();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("asks before throwing away typed text on Cancel", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    show();
+    paste(openComposer(), "Draft");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).toHaveBeenCalled();
+    expect(composerBox()).toHaveTextContent("Draft");
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+  });
+});
+
+describe("VisitNotes: photos on a new note", () => {
+  const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
+  const fileInput = () => document.querySelector("input[type='file']") as HTMLInputElement;
+
+  it("saves the note first with expectPhotos, adds the photo, and then edits that note", async () => {
+    show();
+    paste(openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    await waitFor(() => expect(h.upload).toHaveBeenCalledWith("n-new/ph1.jpg", "tok", expect.any(Blob)));
+    expect(h.save).toHaveBeenCalledTimes(1);
+    expect(h.save).toHaveBeenCalledWith("i1", { content: doc(p("Whiteboard")), shareWithHost: false, template: null, expectPhotos: true });
+    expect(h.uploads).toHaveBeenCalledWith("n-new", [{ width: 1200, height: 900 }]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/visit-notes/photos/ph1/read", { method: "POST" }));
+
+    paste(composerBox(), " and more");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    expect(h.save.mock.calls[1]).toEqual(["i1", { noteId: "n-new", content: doc(p("Whiteboard and more")), shareWithHost: false, template: null }]);
+  });
+
+  it("doesn't list the note being written while its photos go up", async () => {
+    // Every reload now has the new note, with its photo.
+    listDefault = {
+      notes: [NEWER, note("n-new", { mine: true, canEdit: true, canDelete: true, photos: [{ id: "ph1", url: "https://s/ph1.jpg", width: 1, height: 1, transcript: "typed", status: "done" }] })],
+      canWrite: true,
+    };
+    show({ initial: [NEWER] });
+    paste(openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    // Reloads after the note was created, after the upload and after the read.
+    await waitFor(() => expect(listCalls().length).toBeGreaterThanOrEqual(3));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Text of photo 1" })).toHaveValue("typed"));
+    expect(cards()).toHaveLength(1);
+    expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
+    expect(composerBox()).toHaveTextContent("Whiteboard");
+  });
+
+  it("keeps the typed text when the photo doesn't upload, and removes the photo's row", async () => {
+    h.upload.mockRejectedValue(new Error("Failed to fetch"));
+    show();
+    paste(openComposer(), "Notes from the cupping");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    expect(await screen.findByText(NO_SIGNAL)).toBeInTheDocument();
+    expect(h.deletePhoto).toHaveBeenCalledWith("ph1");
+    expect(composerBox()).toHaveTextContent("Notes from the cupping");
+  });
+});
+
+describe("VisitNotes: editing and deleting", () => {
+  it("opens an own note in the editor in place, and saves it under its id", async () => {
+    show({ initial: [MINE, NEWER] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    expect(composerBox()).toHaveTextContent("Text of mine");
+    paste(composerBox(), "!");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][0]).toBe("i1");
+    expect(h.save.mock.calls[0][1]).toMatchObject({ noteId: "mine", shareWithHost: false });
+    expect(JSON.stringify(h.save.mock.calls[0][1].content)).toContain("Text of mine");
+  });
+
+  it("goes back to the note, unchanged, on Cancel", () => {
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
+    expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it("deletes a note after confirming, and reloads the list", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    listReplies.push({ notes: [NEWER], canWrite: true });
+    show({ initial: [MINE, NEWER] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(screen.queryByText("Text of mine")).toBeNull();
+    expect(listCalls()).toHaveLength(1);
+  });
+
+  it("keeps the note when deletion isn't confirmed", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    expect(h.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("shows why a note couldn't be deleted", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockResolvedValue({ ok: false, error: "Only the author can change this note." });
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Only the author can change this note.")).toBeInTheDocument();
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("keeps the current list when reloading it fails", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    listReplies.push(500);
+    show({ initial: [MINE, NEWER] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    // The deleted note is gone; the other stays although the reload failed.
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
+  });
+});

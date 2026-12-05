@@ -1,0 +1,172 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
+import { docText, EMPTY_DOC } from "@/lib/notes/doc";
+import { TEMPLATES, templateById } from "@/lib/notes/templates";
+import type { NoteDoc, VisitNote } from "@/lib/notes/types";
+import NoteEditor from "./NoteEditor";
+import NotePhotos, { COPY } from "./NotePhotos";
+import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
+
+// Writes a new note, or edits one in place. A new note is saved as soon as a photo is added (the photo needs a
+// note to belong to); from then on this composer edits that note. Whatever happens to a photo, the text stays.
+export default function NoteComposer({
+  itemId,
+  note,
+  surface,
+  onCreated,
+  onSaved,
+  onCancel,
+  onChanged,
+}: {
+  itemId: string;
+  /** The note being edited; for a new note, the note its first photo created (once the list has it). */
+  note: VisitNote | null;
+  surface: NotesSurface;
+  onCreated: (noteId: string) => void;
+  onSaved: () => void;
+  onCancel: () => void;
+  onChanged: () => void;
+}) {
+  const tone = TONES[surface];
+  const [editing] = useState(note !== null);
+  const [doc, setDoc] = useState<NoteDoc>(note?.content ?? EMPTY_DOC);
+  const [share, setShare] = useState(note?.shareWithHost ?? false);
+  const [template, setTemplate] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const creating = useRef<Promise<string | null> | null>(null);
+  const startedWith = useRef(doc);
+
+  const noteId = note?.id ?? createdId;
+  const empty = docText(doc) === "";
+
+  function change(next: NoteDoc) {
+    setDoc(next);
+    if (docText(next) === "") setTemplate(null);
+  }
+
+  function pick(id: string) {
+    const t = templateById(id);
+    if (!t) return;
+    setDoc(structuredClone(t.doc));
+    setTemplate(t.id);
+  }
+
+  // Adding a photo to a note not saved yet: save it first, once, even if photos are added twice quickly.
+  function ensureNoteId(): Promise<string | null> {
+    if (noteId) return Promise.resolve(noteId);
+    creating.current ??= (async () => {
+      setError(null);
+      try {
+        const res = await saveVisitNoteAction(itemId, { content: doc, shareWithHost: share, template, expectPhotos: true });
+        if (!res.ok || !res.value) {
+          setError(res.ok ? COPY.generic : res.error);
+          return null;
+        }
+        setCreatedId(res.value.noteId);
+        onCreated(res.value.noteId);
+        return res.value.noteId;
+      } catch {
+        setError(COPY.offline);
+        return null;
+      } finally {
+        creating.current = null;
+      }
+    })();
+    return creating.current;
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      // A note being created for its first photo: wait for it, then save onto it.
+      const id = noteId ?? (creating.current ? await creating.current : null);
+      const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : {}), content: doc, shareWithHost: share, template });
+      if (!res.ok) return setError(res.error);
+      onSaved();
+    } catch {
+      setError(COPY.offline);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function cancel() {
+    if (editing) {
+      if (doc !== startedWith.current && !window.confirm("Discard your changes?")) return;
+      return onCancel();
+    }
+    if (!noteId) {
+      if (!empty && !window.confirm("Discard this note?")) return;
+      return onCancel();
+    }
+    // A new note already saved for its photos: discarding it deletes it, photos and all.
+    if (!window.confirm("Discard this note and its photos?")) return;
+    setError(null);
+    try {
+      const res = await deleteVisitNoteAction(noteId);
+      if (!res.ok) return setError(res.error);
+    } catch {
+      return setError(COPY.offline);
+    }
+    onCancel();
+  }
+
+  return (
+    <div className={`space-y-2 rounded-lg border p-2.5 ${tone.line}`}>
+      {empty && (
+        <select
+          aria-label="Start from a template"
+          value=""
+          onChange={(e) => pick(e.target.value)}
+          className={`block w-full rounded-md border px-2 py-1.5 text-xs ${tone.field} ${TAP} ${NO_ZOOM}`}
+        >
+          <option value="" disabled>
+            Start from a template
+          </option>
+          {TEMPLATES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <NoteEditor value={doc} onChange={change} editable surface={surface} placeholder="Write your note…" />
+      <NotePhotos
+        noteId={noteId}
+        photos={note?.photos ?? []}
+        canEdit
+        canRetry
+        surface={surface}
+        ensureNoteId={ensureNoteId}
+        onChanged={onChanged}
+      />
+      <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
+        <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
+        Share with host
+      </label>
+      {error && (
+        <p role="alert" className={`text-xs ${tone.error}`}>
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => void cancel()} className={`rounded-md px-3 py-1.5 text-xs ${tone.secondary} ${TAP}`}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={saving || (noteId === null && empty)}
+          onClick={() => void save()}
+          className={`rounded-md px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${tone.primary} ${TAP}`}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}
