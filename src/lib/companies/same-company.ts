@@ -34,20 +34,32 @@ export interface CompanyGroup {
 
 const trading = (h: CompanyHit) => (h.fantasyName?.trim() ? h.fantasyName.trim() : h.name);
 
-/** One group per company, in the order its first office appears; offices sorted by town, label = shortest trading name. */
+/**
+ * One group per company, independent of result order. Each hit joins the candidate brand (a brand word of any hit)
+ * that it matches and that matches the most hits; ties go to the brand whose first match comes earliest.
+ * Groups are ordered by their first office's position; offices sorted by town; label = shortest trading name.
+ */
 export function groupHits(hits: CompanyHit[]): CompanyGroup[] {
-  const taken = new Set<string>();
-  const groups: CompanyGroup[] = [];
+  const brands = [...new Set(hits.map((h) => brandWord(h.name, h.fantasyName)).filter((b): b is string => !!b))];
+  const matches = new Map(
+    brands.map((b) => [b, hits.map((h, i) => (sameCompany(b, h.name, h.fantasyName) ? i : -1)).filter((i) => i >= 0)]),
+  );
+  const groups = new Map<string, CompanyGroup>();
   for (const hit of hits) {
-    if (taken.has(hit.id)) continue;
-    const brand = brandWord(hit.name, hit.fantasyName);
-    const offices = brand
-      ? hits.filter((o) => !taken.has(o.id) && (o.id === hit.id || sameCompany(brand, o.name, o.fantasyName)))
-      : [hit];
-    for (const o of offices) taken.add(o.id);
-    offices.sort((a, b) => (a.city ?? "￿").localeCompare(b.city ?? "￿"));
-    const label = offices.map(trading).reduce((s, n) => (n.length < s.length ? n : s));
-    groups.push({ key: brand ?? `id:${hit.id}`, label, offices });
+    let best: string | null = null;
+    for (const b of brands) {
+      if (!sameCompany(b, hit.name, hit.fantasyName)) continue;
+      const m = matches.get(b)!;
+      const cur = best ? matches.get(best)! : null;
+      if (!cur || m.length > cur.length || (m.length === cur.length && m[0] < cur[0])) best = b;
+    }
+    const key = best ?? `id:${hit.id}`;
+    const g = groups.get(key);
+    if (g) g.offices.push(hit);
+    else groups.set(key, { key, label: "", offices: [hit] });
   }
-  return groups;
+  return [...groups.values()].map((g) => {
+    const offices = [...g.offices].sort((a, b) => (a.city ?? "\uffff").localeCompare(b.city ?? "\uffff"));
+    return { ...g, offices, label: offices.map(trading).reduce((s, n) => (n.length < s.length ? n : s)) };
+  });
 }

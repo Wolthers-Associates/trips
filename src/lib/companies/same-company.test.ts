@@ -40,6 +40,19 @@ describe("groupHits", () => {
     expect(groups.map((g) => g.label)).toEqual(["Cooxupé", "Carpec"]);
     expect(groups[0].offices.map((o) => o.id)).toEqual(["d", "c", "a"]);
   });
+  it("does not depend on the order of the results", () => {
+    const groups = groupHits([
+      hit({ id: "1", name: "Armazém Cooxupé", city: "Santos" }),
+      hit({ id: "2", name: "Cooxupé", city: "Guaxupé" }),
+      hit({ id: "3", name: "COOXUPE ARMAZEM", city: "Alfenas" }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].label).toBe("Cooxupé");
+    expect(groups[0].offices.map((o) => o.id)).toEqual(["3", "2", "1"]);
+  });
+  it("groups a generic-named office seen before its company", () => {
+    expect(groupHits([hit({ id: "f", name: "Fazenda Cooxupé" }), hit({ id: "s", name: "Cooxupé Santos" })])).toHaveLength(1);
+  });
   it("never groups companies with generic names", () => {
     const groups = groupHits([hit({ id: "x", name: "Fazenda Boa Vista" }), hit({ id: "y", name: "Fazenda Santa Clara" })]);
     expect(groups).toHaveLength(2);
