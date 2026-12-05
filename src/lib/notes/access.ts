@@ -43,11 +43,13 @@ export function isAuthor(r: NoteReader, n: AuthorFields): boolean {
 
 export function canReadNote(r: NoteReader, n: ReadFields): boolean {
   if (r.kind === "staff") return true;
+  // Every client read needs a trip they can see; a note with no trip is staff-only.
+  if (n.trip_id === null || !r.tripIds.includes(n.trip_id)) return false;
   if (r.companyIds.includes(n.company_id)) {
     // The host, not an attendee: only what was shared with them, and their own.
     return n.share_with_host || (n.author_email !== null && normaliseEmail(n.author_email) === r.email);
   }
-  return n.trip_id !== null && r.tripIds.includes(n.trip_id);
+  return true;
 }
 
 export function canEditNote(r: NoteReader, n: AuthorFields & { trip_id: string | null }): boolean {

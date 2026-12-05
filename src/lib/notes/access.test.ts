@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth/client-access", () => ({
   clientAccess: vi.fn(),
@@ -14,6 +14,10 @@ import {
   readerFor,
   type NoteReader,
 } from "./access";
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
 
 const staff: NoteReader = { kind: "staff", profileId: "p1", name: "Daniel" };
 const client = (o: Partial<Extract<NoteReader, { kind: "client" }>> = {}): NoteReader => ({
@@ -39,6 +43,12 @@ describe("canReadNote", () => {
     expect(canReadNote(host, note())).toBe(false);
     expect(canReadNote(host, note({ share_with_host: true }))).toBe(true);
     expect(canReadNote(host, note({ author_profile_id: null, author_email: " Ola@Buyer.com " }))).toBe(true);
+  });
+
+  it("a host-company client cannot read a shared note with no trip, or on a trip they are not on", () => {
+    const host = client({ companyIds: ["host"] });
+    expect(canReadNote(host, note({ share_with_host: true, trip_id: null }))).toBe(false);
+    expect(canReadNote(host, note({ share_with_host: true, trip_id: "t2" }))).toBe(false);
   });
 
   it("a client cannot read a note with no trip, nor one on a trip they can't see", () => {
@@ -88,7 +98,7 @@ describe("readerFor", () => {
   });
 
   it("builds a staff and a client reader", async () => {
-    expect(await readerFor({ kind: "staff", profileId: "p1", name: "D", email: "d@w.com" })).toEqual(staff.kind === "staff" ? { kind: "staff", profileId: "p1", name: "D" } : null);
+    expect(await readerFor({ kind: "staff", profileId: "p1", name: "D", email: "d@w.com" })).toEqual({ kind: "staff", profileId: "p1", name: "D" });
     vi.mocked(clientAccess).mockResolvedValue({ tripIds: ["t1"], companyIds: ["c"], name: "Ola" });
     expect(await readerFor({ kind: "client", userId: "u", email: "A@b.com" })).toEqual({
       kind: "client", email: "a@b.com", name: "Ola", tripIds: ["t1"], companyIds: ["c"],
