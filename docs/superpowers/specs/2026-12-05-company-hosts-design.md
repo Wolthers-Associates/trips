@@ -1,15 +1,17 @@
 # Hosts from every office of a company — design
 
-Status: approved by Daniel 2026-12-05 ("and all good", on the proposal below). Short design, small change.
+Status: approved by Daniel 2026-12-05 ("and all good", on the proposal below; the company search part added from his follow-up the same day). Short design, small change.
 
 ## Why
 
 - **Too many Cooxupés.** sys holds each office, warehouse and buying station of a company as its own company, because their contracts and addresses differ. Today the "Hosted by" list on a visit shows only the people saved under the one office being visited. The person hosting us is often saved under another office ("registered in cooxupé Santos, or guaxupe… Doesn't matter, same company").
 - **Offices stay apart.** Daniel doesn't want them grouped in sys: "some of them have different warehouses, purchase stations, and internal market needs them distinct — sales contract are different as well". His rule: "if we have the same name of the company, but different addresses, consider to show the people from the same company as hosts".
 - **New hosts get saved.** "For hosts, if we add someone, add them to the company too, saving a new contact."
+- **One company, many locations.** "If it's the same company name or fantasy name, add one, and we can see a list of all locations — with the address, so we know the destination. The people can be mixed in."
 
 ## Goals
 
+- The company search shows a company once, however many offices it has. Picking it lists all its locations with their addresses, and picking a location sets where the visit goes.
 - The "Hosted by" list shows the people of the visited office first, then the people of the company's other offices.
 - "+ Add someone" saves a new person as a contact of the visited office in sys and makes them the host.
 - The company search hides inactive companies, so retired duplicates stop showing.
@@ -49,7 +51,13 @@ Status: approved by Daniel 2026-12-05 ("and all good", on the proposal below). S
 - The email is checked the way sys's `contacts_email_format` check does. sys keeps one contact per email per company, so if the office already has that email, the existing contact becomes the host and the popover says so.
 - Every write checks `{ error }`; a failure shows a message, and nothing is half-saved.
 
-**Company search:** `trip_search_companies` gains `and c.is_active`. The SQL goes to Daniel to paste.
+**Company search: one row per company, then the location:**
+- **Where:** the two host-side searches on the staff calendar, the drawer's company tab (`FindPlacePanel`) and "+ Add a supplier" (`SupplierPanel`). The client search on the new-trip form (buyers) stays as it is (Claude's call: Daniel's request is about hosts).
+- **One row:** results that are the same company under the rule above show as one row: the company's name and "{n} locations". The name shown is the shortest trading name among its offices, usually the plain one ("Cooxupé") (Claude's call). A company with one office shows as today.
+- **The locations:** picking the row lists every active office of that company, not only those matching the typed text. Each shows its trading name if it differs from the row's, its address, and its town and state, so it's clear where the visit goes. They're sorted by town.
+- **Picking a location** does exactly what picking a company does today: that office becomes the visit's company, and its place.
+- **Inactive companies:** `trip_search_companies` gains `and c.is_active`. The SQL goes to Daniel to paste.
+- **Not changed:** the suggested-suppliers list (ranked from sys contracts) keeps one row per office, because its bags and contracts belong to each office (Claude's call).
 
 ## Constraints
 
