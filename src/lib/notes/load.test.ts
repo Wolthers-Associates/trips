@@ -45,15 +45,33 @@ describe("notesForItems", () => {
     expect(out.i1[1]).toMatchObject({ mine: true, canEdit: true, canDelete: true });
   });
 
-  it("orders photos by sort with null urls, and never reads photos of hidden notes", async () => {
+  it("orders photos by sort, and never reads photos of hidden notes", async () => {
     const fake = seed();
     const out = await notesForItems(["i1"], host);
-    expect(out.i1[0].photos.map((p) => [p.id, p.url, p.status])).toEqual([["p1", null, "done"], ["p2", null, "pending"]]);
+    expect(out.i1[0].photos.map((p) => [p.id, p.url, p.status])).toEqual([["p1", "https://storage.test/sign/n2/p1.jpg", "done"], ["p2", "https://storage.test/sign/n2/p2.jpg", "pending"]]);
     const photoRead = fake.calls.find((c) => c.table === "company_visit_note_photos");
     expect(photoRead?.filters).toEqual(["note_id in"]);
     // n1 is hidden from the host company: its id is never queried.
     expect(photoRead?.ins?.note_id).toEqual(["n2", "n3"]);
     expect(fake.calls.filter((c) => c.table === "company_visit_note_photos")).toHaveLength(1);
+  });
+
+  it("fills urls from one batched signing call over readable notes' photos only", async () => {
+    const fake = seed();
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1[0].photos.map((p) => p.url)).toEqual(["https://storage.test/sign/n2/p1.jpg", "https://storage.test/sign/n2/p2.jpg"]);
+    expect(fake.storageCalls).toHaveLength(1);
+    expect([...(fake.storageCalls[0].args[0] as string[])].sort()).toEqual(["n2/p1.jpg", "n2/p2.jpg"]);
+  });
+
+  it("makes no signing call when no readable note has photos", async () => {
+    const fake = seed();
+    const out = await notesForItems(["i1"], { ...host, companyIds: ["c1"] , email: "other@c1.com" });
+    expect(out.i1.map((n) => n.id)).toEqual(["n2"]);
+    fake.tables.company_visit_note_photos.length = 0;
+    fake.storageCalls.length = 0;
+    await notesForItems(["i1"], host);
+    expect(fake.storageCalls).toEqual([]);
   });
 
   it("gives staff everything, editable only when their own", async () => {

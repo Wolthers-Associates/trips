@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canReadNote, isAuthor, type NoteReader } from "./access";
+import { signPhotoUrls } from "./photos";
 import { cleanDoc, EMPTY_DOC } from "./doc";
 import type { NotePhoto, TranscriptStatus, VisitNote } from "./types";
 
@@ -24,17 +25,18 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
 
   const { data: photoRows, error: photoError } = await admin
     .from("company_visit_note_photos")
-    .select("id, note_id, width, height, sort, transcript, transcript_status")
+    .select("id, note_id, storage_path, width, height, sort, transcript, transcript_status")
     .in("note_id", rows.map((n) => n.id))
     .order("sort", { ascending: true });
   if (photoError) throw new Error(`Note photos read failed: ${photoError.message}`);
 
+  const urls = await signPhotoUrls((photoRows ?? []).map((p) => p.storage_path as string).filter(Boolean));
   const photosOf = new Map<string, NotePhoto[]>();
   for (const p of [...(photoRows ?? [])].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
     const list = photosOf.get(p.note_id) ?? [];
     list.push({
       id: p.id,
-      url: null,
+      url: urls.get(p.storage_path as string) ?? null,
       width: p.width ?? null,
       height: p.height ?? null,
       transcript: p.transcript ?? null,

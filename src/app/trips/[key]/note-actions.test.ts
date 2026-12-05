@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/client-access", () => ({
   clientAccess: async () => h.access,
 }));
 
-import { deleteVisitNoteAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
+import { deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
 const writes = (calls: FakeCall[]) => calls.filter((c) => c.op !== "select");
@@ -247,5 +247,89 @@ describe("setTranscriptAction", () => {
     expect(await setTranscriptAction("p2", "a".repeat(20001))).toEqual({ ok: false, error: "Keep a note under 20,000 characters." });
     expect(await setTranscriptAction("p1", "x")).toEqual({ ok: false, error: "Only the author can change this note." });
     expect(h.admin && (h.admin as { from: unknown })).toBeTruthy();
+  });
+});
+
+describe("photoUploadsAction", () => {
+  const nine = () => Array.from({ length: 9 }, (_, i) => ({ id: `x${i}`, note_id: "n1", storage_path: `n1/x${i}.jpg`, sort: i, transcript: null, transcript_status: "done" }));
+
+  it("refuses more than 10 in total, with no insert", async () => {
+    const fake = seed();
+    fake.tables.company_visit_note_photos.push(...nine());
+    const r = await photoUploadsAction("n1", [{ width: 10, height: 10 }, { width: 10, height: 10 }]);
+    expect(r).toEqual({ ok: false, error: "Up to 10 photos per note." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("inserts pending rows after the existing ones and signs one upload per photo", async () => {
+    const fake = seed();
+    fake.tables.company_visit_note_photos.length = 0;
+    const r = await photoUploadsAction("n1", [{ width: 1999.6, height: 1500 }, { width: 800, height: 600 }]);
+    expect(r.ok).toBe(true);
+    const rows = fake.tables.company_visit_note_photos;
+    expect(rows).toHaveLength(2);
+    const value = (r as { value: { photoId: string; path: string; token: string }[] }).value;
+    value.forEach((v, i) => {
+      expect(v.path).toBe(`n1/${v.photoId}.jpg`);
+      expect(rows[i]).toMatchObject({ id: v.photoId, note_id: "n1", storage_path: v.path, transcript_status: "pending", sort: i });
+      expect(v.token).toBe(`tok-${v.path}`);
+    });
+    expect(rows[0]).toMatchObject({ width: 2000, height: 1500 });
+    expect(fake.storageCalls.filter((c) => c.op === "createSignedUploadUrl")).toHaveLength(2);
+  });
+
+  it("continues sort after the note's existing photos", async () => {
+    const fake = seed();
+    fake.tables.company_visit_note_photos.length = 0;
+    fake.tables.company_visit_note_photos.push(...nine().slice(0, 3));
+    await photoUploadsAction("n1", [{ width: 5, height: 5 }]);
+    expect(fake.tables.company_visit_note_photos[3]).toMatchObject({ sort: 3 });
+  });
+
+  it("returns [] without writes for an empty list", async () => {
+    const fake = seed();
+    expect(await photoUploadsAction("n1", [])).toEqual({ ok: true, value: [] });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("refuses bad sizes", async () => {
+    const fake = seed();
+    expect((await photoUploadsAction("n1", [{ width: NaN, height: 10 }])).ok).toBe(false);
+    expect((await photoUploadsAction("n1", [{ width: 0, height: 10 }])).ok).toBe(false);
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("refuses non-authors", async () => {
+    const fake = seed();
+    expect(await photoUploadsAction("n2", [{ width: 5, height: 5 }])).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("removes the rows it inserted when signing fails", async () => {
+    const fake = seed({ "storage:createSignedUploadUrl": "down" });
+    const before = fake.tables.company_visit_note_photos.length;
+    expect((await photoUploadsAction("n1", [{ width: 5, height: 5 }])).ok).toBe(false);
+    expect(fake.tables.company_visit_note_photos).toHaveLength(before);
+  });
+});
+
+describe("deletePhotoAction", () => {
+  it("removes the object, then the row", async () => {
+    const fake = seed();
+    expect(await deletePhotoAction("p2")).toEqual({ ok: true });
+    expect(fake.storageCalls).toEqual([{ bucket: "visit-note-photos", op: "remove", args: [["n1/p2.jpg"]] }]);
+    expect(fake.tables.company_visit_note_photos.map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("leaves the row when Storage fails", async () => {
+    const fake = seed({ "storage:remove": "down" });
+    expect((await deletePhotoAction("p2")).ok).toBe(false);
+    expect(fake.tables.company_visit_note_photos).toHaveLength(2);
+  });
+
+  it("is for the author only, even for staff", async () => {
+    const fake = seed();
+    expect(await deletePhotoAction("p1")).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(fake.storageCalls).toEqual([]);
   });
 });

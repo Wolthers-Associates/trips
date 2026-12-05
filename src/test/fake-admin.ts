@@ -28,8 +28,14 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
   const storage = {
     from: (bucket: string) => ({
       remove: storageOp(bucket, "remove", []),
-      createSignedUrls: storageOp(bucket, "createSignedUrls", []),
-      createSignedUploadUrl: storageOp(bucket, "createSignedUploadUrl", { signedUrl: "https://storage.test/upload", token: "t", path: "" }),
+      createSignedUrls: async (...args: unknown[]) => {
+        const paths = (args[0] as string[]) ?? [];
+        return storageOp(bucket, "createSignedUrls", paths.map((path) => ({ path, signedUrl: `https://storage.test/sign/${path}`, error: null })))(...args);
+      },
+      createSignedUploadUrl: async (...args: unknown[]) => {
+        const path = String(args[0] ?? "");
+        return storageOp(bucket, "createSignedUploadUrl", { signedUrl: "https://storage.test/upload", token: `tok-${path}`, path })(...args);
+      },
       download: storageOp(bucket, "download", null),
     }),
   };
