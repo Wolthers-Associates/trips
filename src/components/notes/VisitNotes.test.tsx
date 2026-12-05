@@ -79,6 +79,11 @@ function openComposer() {
   fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
   return composerBox();
 }
+/** The composer's editor, once it has loaded. */
+const findComposerBox = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+  return screen.findByRole("textbox", { name: "Note" });
+};
 
 beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset();
@@ -402,6 +407,30 @@ describe("VisitNotes: photos on a new note", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     expect(screen.queryByText("Uploading…")).toBeNull();
+  });
+
+  it("frees Save and Cancel, with the text kept, when an upload has stalled for 60 seconds", async () => {
+    h.upload.mockReturnValueOnce(new Promise<void>(() => {}));
+    show();
+    paste(await findComposerBox(), "Whiteboard");
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(fileInput(), { target: { files: [file] } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(59_000);
+      });
+      expect(screen.getByText(NO_SIGNAL)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      expect(composerBox()).toHaveTextContent("Whiteboard");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("discards a new note already saved for its photos on Cancel, after asking", async () => {

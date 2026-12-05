@@ -445,3 +445,56 @@ describe("NotePhotos: thumbnails and links", () => {
     expect(h.upload.mock.calls.map((c) => c[0])).toEqual(["n1/new1.jpg", "n1/new2.jpg"]);
   });
 });
+
+describe("NotePhotos: a stalled upload", () => {
+  // A dead connection can leave an upload hanging for minutes; after 60 seconds it counts as failed.
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const never = () => new Promise<void>(() => {});
+  const wait = (ms: number) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+  it("gives up on a photo after 60 seconds: says there's no signal, removes its row, and ends the batch", async () => {
+    h.upload.mockImplementation(async (path: string) => (path === "n1/new1.jpg" ? never() : undefined));
+    const onBusyChange = vi.fn();
+    const { onChanged } = setup({ canEdit: true, onBusyChange });
+    choose([file("a.jpg"), file("b.jpg")]);
+    await wait(59_000);
+    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(onBusyChange.mock.calls).toEqual([[true]]);
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull();
+    await wait(1_000);
+    expect(screen.getByText(NO_SIGNAL)).toBeInTheDocument();
+    expect(h.deletePhoto).toHaveBeenCalledWith("new1");
+    expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
+    // The same as any failed upload: nothing after it, nothing read.
+    expect(h.uploads).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("gives up on a thumbnail after 60 seconds and keeps the photo", async () => {
+    h.upload.mockImplementation(async (path: string) => (path.endsWith(".thumb.jpg") ? never() : undefined));
+    const onBusyChange = vi.fn();
+    setup({ canEdit: true, onBusyChange });
+    choose([file("a.jpg")]);
+    await wait(59_000);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await wait(1_000);
+    expect(fetchMock).toHaveBeenCalledWith("/api/visit-notes/photos/new1/read", { method: "POST" });
+    expect(h.deletePhoto).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("leaves an upload that answers in time alone", async () => {
+    h.upload.mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, 50_000)));
+    setup({ canEdit: true });
+    choose([file("a.jpg")]);
+    await wait(100_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.deletePhoto).not.toHaveBeenCalled();
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull();
+  });
+});

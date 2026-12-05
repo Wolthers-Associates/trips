@@ -10,6 +10,16 @@ import { NO_ZOOM, TAP, TONES, type NotesSurface, type Tone } from "./tone";
 
 const MAX_PHOTOS = 10;
 const STATUSES: TranscriptStatus[] = ["pending", "done", "failed", "empty"];
+/** Storage's upload takes no abort signal, and a dead connection can hang for minutes: after this, it has failed. */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
+function withinTime(work: Promise<void>, ms = UPLOAD_TIMEOUT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("UPLOAD_TIMEOUT")), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 export const COPY = {
   add: "Add photos",
@@ -171,16 +181,17 @@ export default function NotePhotos({
         const slot = slots.value[0];
         changed = true;
         try {
-          await uploadNotePhoto(slot.path, slot.token, photo.blob);
+          await withinTime(uploadNotePhoto(slot.path, slot.token, photo.blob));
         } catch {
-          // No "pending" row left behind for a photo that never arrived. The note's text stays in the composer.
+          // No signal, or none for 60 seconds. No "pending" row left behind for a photo that never arrived. The
+          // note's text stays in the composer.
           await deletePhotoAction(slot.photoId).catch(() => undefined);
           setMessage(COPY.noSignal);
           break;
         }
         // Then its thumbnail. Without one the cards show the photo itself, so a failure here fails nothing.
         if (photo.thumb && slot.thumb) {
-          await uploadNotePhoto(slot.thumb.path, slot.thumb.token, photo.thumb).catch(() => undefined);
+          await withinTime(uploadNotePhoto(slot.thumb.path, slot.thumb.token, photo.thumb)).catch(() => undefined);
         }
         // The upload in flight always finishes, so its file and row match; it is read even if this has closed.
         if (mounted.current) {
