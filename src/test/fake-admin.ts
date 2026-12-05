@@ -47,7 +47,10 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
     const rows = () => (tables[table] ??= []);
 
     const run = () => {
-      calls.push({ table, op, payload, filters: filterNames, ins });
+      const call: FakeCall = { table, op, payload, filters: filterNames };
+      // Non-enumerable, so existing deep-equality assertions on calls are unaffected.
+      Object.defineProperty(call, "ins", { value: ins, enumerable: false });
+      calls.push(call);
       const failure = failures[`${table}:${op}`];
       if (failure) return { data: null, error: { message: failure } };
       const matched = rows().filter((r) => filters.every((f) => f(r)));
