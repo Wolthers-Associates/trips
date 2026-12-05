@@ -312,8 +312,31 @@ describe("CalendarPage", () => {
     it("shows a day's forecast in its heading, and nothing on days without one", () => {
       const trip = johJohTrip();
       render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{ [trip.startDate]: w }} />);
-      expect(screen.getAllByText("27° / 18° · 60% rain")).toHaveLength(1);
+      expect(screen.getAllByText("27° / 18°")).toHaveLength(1);
+      expect(screen.getAllByText("· 60% rain")).toHaveLength(1);
       expect(screen.getAllByText(/°/)).toHaveLength(1);
+    });
+
+    it("puts the forecast after the town on one line that hides, never cuts, what doesn't fit", () => {
+      const trip = johJohTrip();
+      render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{ [trip.startDate]: w }} />);
+      // Hover spells it all out, even when the column is too narrow to show the forecast.
+      const line = screen.getByTitle("Guaxupé · Light rain · 27° / 18° · 60% rain");
+      expect(line).toHaveAttribute("data-day-line");
+      expect(line).toHaveTextContent(/^Guaxupé.*27° \/ 18°.*· 60% rain$/);
+      // One line high: whatever wraps (rain first, then the forecast) is clipped whole.
+      expect(line.className).toMatch(/flex-wrap/);
+      expect(line.className).toMatch(/overflow-hidden/);
+      expect(line.className).toMatch(/h-\[1lh\]/);
+      expect(within(line).getByText("Guaxupé").className).toMatch(/truncate/);
+      expect(within(line).getByText("27° / 18°").closest("span.flex-none")).not.toBeNull();
+      expect(within(line).getByText("· 60% rain").className).toMatch(/flex-none/);
+    });
+
+    it("titles a day without weather with just its town", () => {
+      const trip = johJohTrip();
+      render(<CalendarPage trip={trip} isStaff={false} bar={bar} weather={{}} />);
+      expect(screen.getByTitle("Guaxupé")).toHaveAttribute("data-day-line");
     });
 
     it("credits Google when there is any weather, and not otherwise", () => {

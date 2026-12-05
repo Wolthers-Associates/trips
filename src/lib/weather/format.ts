@@ -21,7 +21,16 @@ export function weatherKind(type: string | undefined): WeatherKind {
   return "cloud";
 }
 
+export function formatTemps(w: DayWeather): string {
+  return `${w.highC}° / ${w.lowC}°`;
+}
+
+/** The chance of rain, only when it is 20% or more. */
+export function formatRain(w: DayWeather): string | null {
+  return w.rainPercent >= 20 ? `${w.rainPercent}% rain` : null;
+}
+
 export function formatWeather(w: DayWeather): string {
-  const line = `${w.highC}° / ${w.lowC}°`;
-  return w.rainPercent >= 20 ? `${line} · ${w.rainPercent}% rain` : line;
+  const rain = formatRain(w);
+  return rain ? `${formatTemps(w)} · ${rain}` : formatTemps(w);
 }

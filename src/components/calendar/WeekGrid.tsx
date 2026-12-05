@@ -1,8 +1,8 @@
 import { blockBox, GRID, laneBox } from "@/lib/planner/layout";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
-import type { DayWeather } from "@/lib/weather/format";
-import DayWeatherLine from "@/components/weather/DayWeatherLine";
+import { formatRain, formatTemps, formatWeather, type DayWeather } from "@/lib/weather/format";
+import WeatherIcon from "@/components/weather/WeatherIcon";
 import PlanBlock from "./PlanBlock";
 
 export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.ReactNode;
@@ -31,6 +31,27 @@ function dayRoute(items: PlanItem[]): string {
   const towns = items.filter((i) => (i.kind === "visit" || isPlaceKind(i.kind)) && i.place?.town).map((i) => i.place!.town!);
   const unique = towns.filter((t, i) => towns.indexOf(t) === i);
   return unique.length > 1 ? `${unique[0]} → ${unique[unique.length - 1]}` : (unique[0] ?? "");
+}
+
+/**
+ * The town, then the forecast, on one line. The line is one line high and wraps, so what doesn't fit
+ * (the rain chance first, then the forecast) drops out of sight whole instead of being cut; hover shows it all.
+ */
+function DayLine({ route, weather }: { route: string; weather?: DayWeather }) {
+  const rain = weather && formatRain(weather);
+  const title = weather ? [route, weather.condition, formatWeather(weather)].filter(Boolean).join(" · ") : route || undefined;
+  return (
+    <span data-day-line title={title} className="flex h-[1lh] flex-wrap items-center gap-x-2 overflow-hidden font-normal text-cal-ink-3">
+      <span className="max-w-full truncate">{route}</span>
+      {weather && (
+        <span className="flex flex-none items-center gap-1 whitespace-nowrap">
+          <WeatherIcon kind={weather.kind} label={weather.condition} />
+          <span>{formatTemps(weather)}</span>
+        </span>
+      )}
+      {rain && <span className="-ml-1 flex-none whitespace-nowrap">{`· ${rain}`}</span>}
+    </span>
+  );
 }
 
 const BedIcon = () => (
@@ -81,12 +102,7 @@ export default function WeekGrid({
           {days.map((day) => (
             <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
               {formatShortDate(day)}
-              <span className="block font-normal text-cal-ink-3">{dayRoute(trip.items.filter((i) => i.day === day))}</span>
-              {weather?.[day] && (
-                <span className="mt-0.5 block overflow-hidden whitespace-nowrap font-normal text-cal-ink-3">
-                  <DayWeatherLine weather={weather[day]} />
-                </span>
-              )}
+              <DayLine route={dayRoute(trip.items.filter((i) => i.day === day))} weather={weather?.[day]} />
             </div>
           ))}
         </div>

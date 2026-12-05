@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWeather, weatherKind } from "./format";
+import { formatRain, formatTemps, formatWeather, weatherKind } from "./format";
 
 const w = (rainPercent: number) => ({ condition: "Rain", kind: "rain" as const, highC: 27, lowC: 18, rainPercent });
 
@@ -10,6 +10,14 @@ describe("formatWeather", () => {
   it("leaves out rain under 20%", () => {
     expect(formatWeather(w(19))).toBe("27° / 18°");
     expect(formatWeather(w(20))).toBe("27° / 18° · 20% rain");
+  });
+});
+
+describe("formatTemps and formatRain", () => {
+  it("are the two halves of formatWeather, rain only from 20%", () => {
+    expect(formatTemps(w(60))).toBe("27° / 18°");
+    expect(formatRain(w(60))).toBe("60% rain");
+    expect(formatRain(w(19))).toBeNull();
   });
 });
 
