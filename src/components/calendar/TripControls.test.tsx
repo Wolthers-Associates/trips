@@ -18,7 +18,7 @@ describe("RenameTrip", () => {
   it("saves the new name", async () => {
     vi.mocked(renameTripAction).mockResolvedValue({ ok: true });
     render(<RenameTrip tripKey="RIC-DEC26" title="Old" />);
-    fireEvent.click(screen.getByRole("button", { name: "Rename trip" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Rename trip/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Trip name" }), { target: { value: "Brazil Dec 2026" } });
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
     await waitFor(() => expect(renameTripAction).toHaveBeenCalledWith("RIC-DEC26", "Brazil Dec 2026"));
@@ -28,16 +28,16 @@ describe("RenameTrip", () => {
   it("shows the error", async () => {
     vi.mocked(renameTripAction).mockResolvedValue({ ok: false, error: "Give the trip a name." });
     render(<RenameTrip tripKey="RIC-DEC26" title="Old" />);
-    fireEvent.click(screen.getByRole("button", { name: "Rename trip" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Rename trip/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
     expect(await screen.findByText("Give the trip a name.")).toBeInTheDocument();
   });
 
   it("Escape cancels", () => {
     render(<RenameTrip tripKey="RIC-DEC26" title="Old" />);
-    fireEvent.click(screen.getByRole("button", { name: "Rename trip" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Rename trip/ }));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Trip name" }), { key: "Escape" });
-    expect(screen.getByRole("button", { name: "Rename trip" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Rename trip/ })).toBeInTheDocument();
     expect(renameTripAction).not.toHaveBeenCalled();
   });
 });
@@ -88,5 +88,46 @@ describe("DeleteTrip", () => {
     open();
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("stays open while the delete is pending", async () => {
+    let resolve!: (v: { ok: false; error: string }) => void;
+    vi.mocked(deleteTripAction).mockReturnValue(new Promise((r) => (resolve = r)));
+    open();
+    const input = screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" });
+    fireEvent.change(input, { target: { value: "RIC-DEC26" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.click(screen.getByRole("alertdialog").parentElement!);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    resolve({ ok: false, error: "late error" });
+    expect(await screen.findByText("late error")).toBeInTheDocument();
+  });
+
+  it("shows the refusal as a wrapping alert", async () => {
+    vi.mocked(deleteTripAction).mockResolvedValue({ ok: false, error: "This trip has expenses or driver costs recorded." });
+    open();
+    fireEvent.change(screen.getByRole("textbox", { name: "Type RIC-DEC26 to confirm" }), { target: { value: "RIC-DEC26" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This trip has expenses");
+    expect(alert.className).not.toContain("truncate");
+  });
+
+  it("names the trip in the rename button and keeps tap targets and width in check", () => {
+    render(<RenameTrip tripKey="RIC-DEC26" title="Old" />);
+    const btn = screen.getByRole("button", { name: "Rename trip: Old" });
+    expect(btn.className).toContain("[@media(hover:none)]:min-h-11");
+    fireEvent.click(btn);
+    expect(screen.getByRole("textbox", { name: "Trip name" }).className).toContain("max-w-[60vw]");
+  });
+
+  it("the Delete trip button has a phone-sized tap target", () => {
+    render(<DeleteTrip tripKey="RIC-DEC26" title="Goodme Brazil" />);
+    expect(screen.getByRole("button", { name: "Delete trip" }).className).toContain("[@media(hover:none)]:min-h-11");
   });
 });

@@ -40,6 +40,7 @@ describe("calendar actions", () => {
   beforeEach(() => {
     h.staff = true;
     h.replanDay.mockReset();
+    revalidatePath.mockReset();
   });
 
   it("moves a visit, keeping its length and snapping to 15 minutes", async () => {
@@ -88,9 +89,26 @@ describe("calendar actions", () => {
   });
 
   it("rename is staff only", async () => {
-    seed();
+    const fake = seed();
     h.staff = false;
     expect(await renameTripAction("JOH-JUL27", "New")).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+    expect(fake.tables.trips[0].title).toBe("Old");
+  });
+
+  it("does not report success when the rename update fails", async () => {
+    const fake = seed({ "trips:update": "boom" });
+    const result = await renameTripAction("JOH-JUL27", "New name");
+    expect(result.ok).toBe(false);
+    expect(fake.tables.trips[0].title).toBe("Old");
+    expect(fake.tables.trips[0].plan_updated_at).toBeUndefined();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete through an alias or other-case key", async () => {
+    const fake = seed();
+    expect(await deleteTripAction("joh-jul27", "JOH-JUL27")).toEqual({ ok: false, error: "Type the trip key to confirm." });
+    expect(fake.tables.trips.map((t) => t.id)).toContain("t1");
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("renaming to the current name changes nothing", async () => {
@@ -126,7 +144,6 @@ describe("calendar actions", () => {
 
   it("does not report success when the trips delete fails", async () => {
     const fake = seed({ "trips:delete": "boom" });
-    vi.mocked(revalidatePath).mockClear();
     const result = await deleteTripAction("JOH-JUL27", "JOH-JUL27");
     expect(result.ok).toBe(false);
     expect(revalidatePath).not.toHaveBeenCalledWith("/");

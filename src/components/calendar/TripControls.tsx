@@ -20,14 +20,14 @@ export function RenameTrip({ tripKey, title }: { tripKey: string; title: string 
     return (
       <button
         type="button"
-        aria-label="Rename trip"
+        aria-label={`Rename trip: ${title}`}
         title={title}
         onClick={() => {
           setName(title);
           setError(null);
           setEditing(true);
         }}
-        className="block max-w-full truncate text-left hover:underline"
+        className="block max-w-full truncate text-left hover:underline [@media(hover:none)]:min-h-11"
       >
         {title}
       </button>
@@ -57,7 +57,7 @@ export function RenameTrip({ tripKey, title }: { tripKey: string; title: string 
             if (e.key === "Escape") setEditing(false);
           }}
           aria-label="Trip name"
-          className="w-64 rounded-md border border-cal-field-line px-1.5 py-1 text-sm [@media(hover:none)]:min-h-11"
+          className="w-64 max-w-[60vw] rounded-md border border-cal-field-line px-1.5 py-1 text-sm [@media(hover:none)]:min-h-11"
         />
         <button disabled={pending} className="rounded-md bg-brand px-2 py-1 text-white disabled:opacity-60 [@media(hover:none)]:min-h-11">
           Save name
@@ -79,7 +79,9 @@ export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string 
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const matches = typed.trim().toUpperCase() === tripKey.toUpperCase();
-  const close = () => setOpen(false);
+  const close = () => {
+    if (!pending) setOpen(false);
+  };
   const label = `Type ${tripKey} to confirm`;
 
   return (
@@ -91,7 +93,7 @@ export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string 
           setError(null);
           setOpen(true);
         }}
-        className="text-[13px] text-accent hover:underline"
+        className="text-[13px] text-accent hover:underline [@media(hover:none)]:min-h-11"
       >
         Delete trip
       </button>
@@ -121,15 +123,16 @@ export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string 
                 className="mt-3 w-full rounded-md border border-cal-field-line px-2 py-1.5 font-mono text-sm [@media(hover:none)]:min-h-11"
               />
               {error && (
-                <div className="mt-2">
-                  <ErrorText text={error} />
-                </div>
+                <p role="alert" className="mt-2 text-sm text-red-600">
+                  {error}
+                </p>
               )}
               <div className="mt-4 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={close}
-                  className="rounded-lg border border-cal-border bg-cal-card px-3 py-2 text-sm text-cal-ink [@media(hover:none)]:min-h-11"
+                  disabled={pending}
+                  className="rounded-lg border border-cal-border bg-cal-card px-3 py-2 text-sm text-cal-ink disabled:opacity-60 [@media(hover:none)]:min-h-11"
                 >
                   Cancel
                 </button>

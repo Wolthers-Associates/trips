@@ -217,7 +217,8 @@ export async function renameTripAction(key: string, title: string): Promise<Acti
     const admin = createAdminClient();
     const { data: trip } = await admin.from("trips").select("title").eq("id", tripId).maybeSingle();
     if (trip?.title === name) return;
-    await admin.from("trips").update({ title: name }).eq("id", tripId);
+    const { error } = await admin.from("trips").update({ title: name }).eq("id", tripId);
+    if (error) throw new Error(`Could not rename trip: ${error.message}`);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
   });
@@ -228,6 +229,7 @@ export async function deleteTripAction(key: string, typedKey: string): Promise<A
   return attempt(async () => {
     await requireStaff();
     const { tripId, canonicalKey } = await tripForKey(key);
+    if (key !== canonicalKey) throw new Error("KEY_MISMATCH");
     if (typedKey.trim().toUpperCase() !== canonicalKey.toUpperCase()) throw new Error("KEY_MISMATCH");
     const admin = createAdminClient();
     for (const table of ["expenses", "trip_driver_costs"]) {
