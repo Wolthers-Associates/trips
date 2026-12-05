@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/client-access", () => ({
   clientAccess: async () => h.access,
 }));
 
+import { revalidatePath } from "next/cache";
 import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
@@ -56,6 +57,24 @@ function seed(failures: Record<string, string> = {}) {
 beforeEach(() => {
   h.viewer = staff;
   h.access = { tripIds: ["t1"], companyIds: [], name: "Ann Client" };
+  vi.mocked(revalidatePath).mockClear();
+});
+
+// VisitNotes reloads its own list after every change; a re-rendered page in the action's response is wasted
+// work and a bigger reply to lose on weak signal.
+describe("note actions: no page re-render", () => {
+  it("never revalidates the trip page", async () => {
+    const fake = seed();
+    expect((await saveVisitNoteAction("i1", { content: doc("new"), shareWithHost: false })).ok).toBe(true);
+    expect((await saveVisitNoteAction("i1", { noteId: "n1", content: doc("edit"), shareWithHost: false })).ok).toBe(true);
+    expect((await setTranscriptAction("p2", "typed")).ok).toBe(true);
+    expect((await photoUploadsAction("n1", [{ width: 5, height: 5 }])).ok).toBe(true);
+    expect((await deletePhotoAction("p2")).ok).toBe(true);
+    expect((await deleteVisitNoteAction("n1")).ok).toBe(true);
+    expect(revalidatePath).not.toHaveBeenCalled();
+    // Nor is the trip's key read for it.
+    expect(fake.calls.some((c) => c.table === "trips")).toBe(false);
+  });
 });
 
 describe("saveVisitNoteAction: create", () => {
@@ -430,6 +449,8 @@ describe("addCropEstimateAction", () => {
     expect(r.ok && typeof r.value?.addedAt).toBe("string");
     // Nothing else is written: no source is created, no other note touched.
     expect(writes(fake.calls).map((c) => `${c.table}:${c.op}`)).toEqual(["bi_crop_estimates:insert", "company_visit_notes:update"]);
+    // The box shows what went and the list reloads itself: no page re-render.
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("takes the next crop and a single figure, rounded to sys's three decimals", async () => {

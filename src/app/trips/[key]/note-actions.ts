@@ -10,7 +10,7 @@ import { companyDisplayName } from "@/lib/companies/display";
 import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
 import { estimateSourceFor } from "@/lib/crop-estimates/source";
 import { formatDateRange } from "@/lib/trips/format";
-import { attempt, revalidateTrip, type ActionResult } from "./action-helpers";
+import { attempt, type ActionResult } from "./action-helpers";
 
 const MAX_CHARS = 20_000;
 const MAX_DOC_JSON = 200_000;
@@ -66,7 +66,6 @@ export async function saveVisitNoteAction(
         .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString(), ...template })
         .eq("id", note.id);
       if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
-      await revalidateTrip(item.trip_id);
       return { noteId: note.id };
     }
 
@@ -90,7 +89,6 @@ export async function saveVisitNoteAction(
       .select("id")
       .single();
     if (insertError || !created) throw new Error(`Note insert failed: ${insertError?.message ?? "no row"}`);
-    await revalidateTrip(item.trip_id);
     return { noteId: created.id as string };
   });
 }
@@ -115,7 +113,6 @@ export async function deleteVisitNoteAction(noteId: string): Promise<ActionResul
 
     const { error: deleteError } = await admin.from("company_visit_notes").delete().eq("id", note.id);
     if (deleteError) throw new Error(`Note delete failed: ${deleteError.message}`);
-    if (note.trip_id) await revalidateTrip(note.trip_id);
   });
 }
 
@@ -142,7 +139,6 @@ export async function setTranscriptAction(photoId: string, text: string): Promis
       .update(trimmed === "" ? { transcript: null, transcript_status: "empty" } : { transcript: trimmed, transcript_status: "done" })
       .eq("id", photo.id);
     if (updateError) throw new Error(`Transcript update failed: ${updateError.message}`);
-    if (note.trip_id) await revalidateTrip(note.trip_id);
   });
 }
 
@@ -220,7 +216,6 @@ export async function deletePhotoAction(photoId: string): Promise<ActionResult> 
     await removePhotoObjects([photo.storage_path as string]);
     const { error: deleteError } = await admin.from("company_visit_note_photos").delete().eq("id", photo.id);
     if (deleteError) throw new Error(`Photo delete failed: ${deleteError.message}`);
-    if (note.trip_id) await revalidateTrip(note.trip_id);
   });
 }
 
@@ -315,7 +310,6 @@ export async function addCropEstimateAction(
       if (linkError) throw new Error(`Note link failed: ${linkError.message}`);
       throw new Error("ALREADY_ADDED");
     }
-    await revalidateTrip(item.trip_id);
     return { addedAt: (estimate.created_at as string | null | undefined) ?? new Date().toISOString() };
   });
   return result.ok ? result : { ok: false, error: result.error.replace("{company}", company) };
