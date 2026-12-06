@@ -101,6 +101,7 @@ File `supabase/migrations/20261207_visit_note_recordings.sql`:
   - `size_bytes` int;
   - `transcript` text;
   - `transcript_status` text not null default `'pending'`, checked in (pending, done, failed, empty);
+  - `transcribe_started_at` timestamptz: when the latest typing-up began. The 10-minute rule counts from it, or from `created_at` before the first. Added in the final review, because a row is reused when an upload is retried. The file also adds it with `add column if not exists`, so it applies to a table already created;
   - `created_at` timestamptz not null default `now()`.
 
   It has an index on (`note_id`, `recorded_at`). RLS is on, with no policies, and the table is revoked from anon and authenticated, as for the notes tables.
