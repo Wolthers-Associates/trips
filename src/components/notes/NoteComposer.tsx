@@ -5,7 +5,7 @@ import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/no
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft, writeDraft } from "@/lib/notes/drafts";
 import { newNoteId } from "@/lib/notes/ids";
-import { dropNoteParts } from "@/lib/notes/recording-queue";
+import { dropNoteParts, flushSettled, NOTE_GONE } from "@/lib/notes/recording-queue";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
@@ -69,10 +69,12 @@ export default function NoteComposer({
   const [saving, setSaving] = useState(false);
   // Photos going up: Save and Close wait, so the screen can't close under them.
   const [uploading, setUploading] = useState(false);
+  // A discard waiting for an upload under way, then the server: Close and Discard wait too.
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
   const picker = useRef<{ open(): void }>(null);
-  const recorder = useRef<{ stop(): Promise<void> }>(null);
+  const recorder = useRef<{ stop(): Promise<{ allKept: boolean }> }>(null);
   const [recording, setRecording] = useState(false);
   // A take was started here. It counts as a recording from then on: a part just kept may not be listed yet.
   const [recorded, setRecorded] = useState(false);
@@ -144,8 +146,10 @@ export default function NoteComposer({
     setSaving(true);
     setError(null);
     try {
-      // A take in progress stops first, and its last part is kept, so nothing recorded is lost with the screen.
-      await recorder.current?.stop();
+      // A take in progress stops first, and its last part is kept, so nothing recorded is lost with the screen. A
+      // part that couldn't be kept holds the screen once, with the reason by Record.
+      const kept = await recorder.current?.stop();
+      if (kept && !kept.allKept) return;
       // A note being created for its first photo: wait for it, then save onto it.
       const id = noteId ?? (creating.current ? await creating.current : null);
       const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : { newId: plannedId }), content: doc, shareWithHost: share, template });
@@ -160,21 +164,22 @@ export default function NoteComposer({
   }
 
   // Close keeps what was typed, as its draft (the effect above has written it), and asks nothing, unless a take is
-  // in progress: that stops, keeping everything recorded, before the screen goes.
+  // in progress: that stops, keeping everything recorded, before the screen goes. A part that couldn't be kept
+  // holds the screen once, with the reason by Record.
   async function close() {
-    if (uploading) return;
+    if (uploading || discarding) return;
     if (recording) {
       if (!window.confirm("Stop the recording and close?")) return;
-      await recorder.current?.stop();
+      const kept = await recorder.current?.stop();
+      if (kept && !kept.allKept) return;
     }
     onCancel();
   }
 
   // Discard: a take in progress stops first. Then an edit asks before dropping its changes; a new note asks before
-  // dropping typed text and recordings kept here, or, once the server has it, before deleting it with whatever
-  // went up. Its parts still on this phone go with it, or they would upload it again.
+  // dropping typed text, or, with recordings or once the server has it, before deleting it with whatever went up.
   async function discard() {
-    if (uploading) return;
+    if (uploading || discarding) return;
     const withRecordings = hasRecordings;
     if (recording) await recorder.current?.stop();
     if (editing) {
@@ -182,23 +187,34 @@ export default function NoteComposer({
       dropDraft();
       return onCancel();
     }
-    if (!noteId) {
-      if (withRecordings ? !window.confirm("Discard this note, its photos and recordings?") : !empty && !window.confirm("Discard this note?")) return;
-      if (owner) void dropNoteParts(owner, plannedId);
+    if (!noteId && !withRecordings) {
+      if (!empty && !window.confirm("Discard this note?")) return;
       dropDraft();
       return onCancel();
     }
     if (!window.confirm("Discard this note, its photos and recordings?")) return;
     setError(null);
+    setDiscarding(true);
+    // Its parts leave this phone first, and an upload already under way (it took its parts before they were
+    // dropped) ends; only then is the note deleted, so nothing of it goes up after. A recording may have made the
+    // note on the server before the list knew: its planned id is deleted too. A note that isn't there is done.
+    const id = noteId ?? plannedId;
     try {
-      const res = await deleteVisitNoteAction(noteId);
-      if (!res.ok) return setError(res.error);
-    } catch {
-      return setError(COPY.offline);
+      if (owner) await dropNoteParts(owner, id);
+      await flushSettled();
+      try {
+        const res = await deleteVisitNoteAction(id);
+        if (!res.ok && res.error !== NOTE_GONE) return setError(res.error);
+      } catch {
+        // No signal, so nothing went up just now. A note the server is known to have stays, with the reason; one
+        // known only here is gone with its parts.
+        if (noteId) return setError(COPY.offline);
+      }
+      dropDraft();
+      onCancel();
+    } finally {
+      setDiscarding(false);
     }
-    if (owner) void dropNoteParts(owner, noteId);
-    dropDraft();
-    onCancel();
   }
 
   return (
@@ -208,7 +224,7 @@ export default function NoteComposer({
       when={visit.when}
       surface={surface}
       onClose={() => void close()}
-      closeDisabled={uploading}
+      closeDisabled={uploading || discarding}
       actions={
         <button
           type="button"
@@ -309,7 +325,7 @@ export default function NoteComposer({
         <div className="pt-2">
           <button
             type="button"
-            disabled={uploading}
+            disabled={uploading || discarding}
             onClick={() => void discard()}
             className={`rounded-md py-1.5 text-xs font-medium underline-offset-2 hover:underline disabled:opacity-50 ${tone.error} ${TAP}`}
           >

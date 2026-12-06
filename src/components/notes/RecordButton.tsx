@@ -32,8 +32,9 @@ export function formatElapsed(seconds: number): string {
 
 // The note screen's Record: while recording, a red dot, the time so far and Stop. Each part the recorder hands over
 // is kept on this phone at once (recording-queue), under its own id, then sent if there is signal. The screen stops
-// a take through stopRef (Save, Close), and that waits until its last part is kept. Closing the screen any other
-// way stops the take too, keeping what it has.
+// a take through stopRef (Save, Close), and that waits until its last part is kept, and says whether every part
+// was: if not, the screen stays, with the reason here. Closing the screen any other way stops the take too,
+// keeping what it has.
 export default function RecordButton({
   owner,
   itemId,
@@ -52,7 +53,8 @@ export default function RecordButton({
   partsSoFar: number;
   surface: NotesSurface;
   onRecordingChange: (recording: boolean) => void;
-  stopRef: Ref<{ stop(): Promise<void> }>;
+  /** Ends the take; `allKept` is false if a part couldn't be kept since the last stop (the reason shows here). */
+  stopRef: Ref<{ stop(): Promise<{ allKept: boolean }> }>;
 }) {
   const tone = TONES[surface];
   const [take, setTake] = useState<Take | null>(null);
@@ -63,6 +65,8 @@ export default function RecordButton({
   const live = useRef<Take | null>(null);
   const keeping = useRef(new Set<Promise<void>>());
   const counted = useRef(0);
+  // A part was lost (it couldn't be kept) and no stop has said so yet.
+  const lost = useRef(false);
   const mounted = useRef(false);
   // The latest props, for parts that end later.
   const latest = useRef({ owner, itemId, noteId, onRecordingChange });
@@ -75,6 +79,9 @@ export default function RecordButton({
   const stop = useCallback(async () => {
     await live.current?.stop();
     await Promise.all([...keeping.current]);
+    const allKept = !lost.current;
+    lost.current = false;
+    return { allKept };
   }, []);
   useImperativeHandle(stopRef, () => ({ stop }), [stop]);
 
@@ -94,7 +101,12 @@ export default function RecordButton({
 
   function keep(p: RecordedPart) {
     const { owner, itemId, noteId } = latest.current;
-    if (!owner) return;
+    if (!owner) {
+      // Nobody to keep it for (signed out mid-take): it is lost, and the screen says so.
+      lost.current = true;
+      setMessage(RECORD_COPY.failed);
+      return;
+    }
     const work = (async () => {
       try {
         await keepPart({
@@ -112,6 +124,7 @@ export default function RecordButton({
         });
       } catch {
         // Nowhere to keep the next part either: stop rather than record what would be lost.
+        lost.current = true;
         setMessage(RECORD_COPY.noStorage);
         void live.current?.stop();
         return;
@@ -131,6 +144,7 @@ export default function RecordButton({
     setMessage(null);
     setStarting(true);
     counted.current = partsSoFar;
+    lost.current = false;
     let over = false;
     const ended = (reason: StopReason) => {
       over = true;

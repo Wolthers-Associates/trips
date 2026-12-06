@@ -36,6 +36,7 @@ export default function NoteCard({
   surface,
   timeZone,
   onEdit,
+  beforeDelete,
   onDeleted,
   onChanged,
   onLinksExpired,
@@ -45,6 +46,8 @@ export default function NoteCard({
   surface: NotesSurface;
   timeZone: string;
   onEdit: () => void;
+  /** Once Delete is confirmed, before the server is asked: this phone's waiting parts of the note go first. */
+  beforeDelete?: () => Promise<void>;
   onDeleted: (noteId: string) => void;
   onChanged: () => void;
   /** A photo's or recording's link no longer loads: reload the notes with fresh links. */
@@ -60,6 +63,7 @@ export default function NoteCard({
     setDeleting(true);
     setError(null);
     try {
+      await beforeDelete?.();
       const res = await deleteVisitNoteAction(note.id);
       if (!res.ok) return setError(res.error);
       onDeleted(note.id);

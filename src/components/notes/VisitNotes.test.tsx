@@ -32,32 +32,57 @@ vi.mock("@/lib/notes/recorder", async (importOriginal) => ({ ...(await importOri
 // This phone's waiting recordings, in memory: what recording-queue keeps in IndexedDB.
 const q = vi.hoisted(() => {
   type Part = { id: string; owner: string; itemId: string; noteId: string; takeId: string; recordedAt: string; refused: string | null };
-  const state = { parts: [] as Part[], listeners: new Set<() => void>() };
+  // `running`: the flush under way, as recording-queue has one per tab.
+  const state = { parts: [] as Part[], listeners: new Set<() => void>(), running: null as Promise<unknown> | null };
   const changed = () => state.listeners.forEach((l) => l());
-  return {
-    state,
-    keepPart: vi.fn(async (p: Omit<Part, "refused">) => {
+  // What each does unless a test says otherwise; put back before every test.
+  const plain = {
+    keepPart: async (p: Omit<Part, "refused">) => {
       state.parts.push({ ...p, refused: null });
       changed();
-    }),
-    waitingParts: vi.fn(async (owner: string, f?: { itemId?: string; noteId?: string }) =>
+    },
+    waitingParts: async (owner: string, f?: { itemId?: string; noteId?: string }) =>
       state.parts
         .filter((p) => p.owner === owner && (!f?.itemId || p.itemId === f.itemId) && (!f?.noteId || p.noteId === f.noteId))
         .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)),
-    ),
-    dropPart: vi.fn(async (id: string) => {
+    dropPart: async (id: string) => {
       state.parts = state.parts.filter((p) => p.id !== id);
       changed();
-    }),
-    dropNoteParts: vi.fn(async (owner: string, noteId: string) => {
+    },
+    dropNoteParts: async (owner: string, noteId: string) => {
       state.parts = state.parts.filter((p) => !(p.owner === owner && p.noteId === noteId));
       changed();
-    }),
+    },
+    flushQueue: async (_owner: string) => ({ uploaded: 0, waiting: 0 }),
+    flushSettled: async () => {
+      await state.running;
+    },
+  };
+  const fns = {
+    keepPart: vi.fn(plain.keepPart),
+    waitingParts: vi.fn(plain.waitingParts),
+    dropPart: vi.fn(plain.dropPart),
+    dropNoteParts: vi.fn(plain.dropNoteParts),
+    flushQueue: vi.fn(plain.flushQueue),
+    flushSettled: vi.fn(plain.flushSettled),
+  };
+  return {
+    state,
+    ...fns,
     subscribeQueue: (fn: () => void) => {
       state.listeners.add(fn);
       return () => void state.listeners.delete(fn);
     },
-    flushQueue: vi.fn(async () => ({ uploaded: 0, waiting: 0 })),
+    reset() {
+      state.parts = [];
+      state.running = null;
+      fns.keepPart.mockReset().mockImplementation(plain.keepPart);
+      fns.waitingParts.mockReset().mockImplementation(plain.waitingParts);
+      fns.dropPart.mockReset().mockImplementation(plain.dropPart);
+      fns.dropNoteParts.mockReset().mockImplementation(plain.dropNoteParts);
+      fns.flushQueue.mockReset().mockImplementation(plain.flushQueue);
+      fns.flushSettled.mockReset().mockImplementation(plain.flushSettled);
+    },
   };
 });
 vi.mock("@/lib/notes/recording-queue", () => ({
@@ -67,6 +92,8 @@ vi.mock("@/lib/notes/recording-queue", () => ({
   dropNoteParts: q.dropNoteParts,
   subscribeQueue: q.subscribeQueue,
   flushQueue: q.flushQueue,
+  flushSettled: q.flushSettled,
+  NOTE_GONE: "That note is no longer there. Reload the page.",
 }));
 
 import type { RecordedPart, StopReason } from "@/lib/notes/recorder";
@@ -159,8 +186,7 @@ beforeEach(() => {
   h.upload.mockResolvedValue(undefined);
   h.addCrop.mockResolvedValue({ ok: true, value: { addedAt: "2026-12-14T17:00:00Z" } });
   h.deleteTake.mockResolvedValue({ ok: true });
-  q.state.parts = [];
-  for (const fn of [q.keepPart, q.waitingParts, q.dropPart, q.dropNoteParts, q.flushQueue]) fn.mockClear();
+  q.reset();
 });
 
 afterEach(() => {
@@ -1046,6 +1072,8 @@ describe("VisitNotes: recording a meeting", () => {
   const PLANNED = "6f1d2c3b-4a59-4e8f-9a7b-1c2d3e4f5a6b";
   const TAKE = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
   const UPLOADING = "Still uploading from the phone it was recorded on";
+  const NOTE_GONE = "That note is no longer there. Reload the page.";
+  const NO_STORAGE = "This phone can't keep recordings. Free some space, or try another browser.";
   /** The take startTake gave, with the callbacks it was given. Stopping delivers its last part. */
   let take: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; stop: ReturnType<typeof vi.fn> };
   let order: string[];
@@ -1214,6 +1242,8 @@ describe("VisitNotes: recording a meeting", () => {
 
   it("Discard while recording stops first, then asks; a note only on this phone loses its waiting recordings", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    // Nothing of it reached the server.
+    h.deleteNote.mockResolvedValue({ ok: false, error: NOTE_GONE });
     show();
     await openComposer();
     await record();
@@ -1229,8 +1259,98 @@ describe("VisitNotes: recording a meeting", () => {
     expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, planned);
     expect(q.state.parts).toEqual([]);
     expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    expect(h.deleteNote).not.toHaveBeenCalled();
+    // Its planned id is deleted on the server too, in case a part went up; "no longer there" is fine.
+    expect(h.deleteNote).toHaveBeenCalledWith(planned);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+  });
+
+  it("Discard of a just-recorded note waits for the upload under way, then deletes the note it made", async () => {
+    const server = { hasNote: false };
+    let uploadEnds!: () => void;
+    show();
+    await openComposer();
+    await record();
+    // From here a flush takes what waits on the phone, and holds it until its upload ends; that upload makes the note.
+    q.flushQueue.mockImplementation(async (owner: string) => {
+      if (!q.state.running) {
+        const held = q.state.parts.filter((x) => x.owner === owner);
+        q.state.running = new Promise<void>((resolve) => {
+          uploadEnds = () => {
+            if (held.length) {
+              server.hasNote = true;
+              order.push("uploaded");
+            }
+            q.state.running = null;
+            resolve();
+          };
+        });
+      }
+      await q.state.running;
+      return { uploaded: 1, waiting: 0 };
+    });
+    h.deleteNote.mockImplementation(async () => {
+      order.push("delete");
+      return server.hasNote ? { ok: true } : { ok: false, error: NOTE_GONE };
+    });
+    vi.spyOn(window, "confirm").mockImplementation(() => {
+      order.push("confirm");
+      return true;
+    });
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
+    await waitFor(() => expect(q.dropNoteParts).toHaveBeenCalled());
+    // The part left the phone's queue, but the flush took it before the question: the note isn't deleted yet.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    expect(noteScreen()).toBeInTheDocument();
+    // Held meanwhile, as while photos upload: the screen can't close under the discard.
+    expect(within(noteScreen()).getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(within(noteScreen()).getByRole("button", { name: "Discard this note" })).toBeDisabled();
+    await act(async () => uploadEnds());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(order).toEqual(["stop", "kept", "confirm", "uploaded", "delete"]);
+    expect(h.deleteNote).toHaveBeenCalledWith(q.keepPart.mock.calls[0][0].noteId);
+  });
+
+  it("Discard of a recording only on this phone, with no signal, still discards it here", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    await openComposer();
+    await record();
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(q.state.parts).toEqual([]);
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+  });
+
+  it("Save while recording stays on the screen and says why when the last part can't be kept", async () => {
+    q.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
+    show();
+    paste(await openComposer(), "Good meeting");
+    await record();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await within(footer()).findByRole("alert")).toHaveTextContent(NO_STORAGE);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    expect(h.save).not.toHaveBeenCalled();
+    expect(noteScreen()).toBeInTheDocument();
+    // Told once: Save then saves the text.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+  });
+
+  it("Close while recording stays on the screen and says why when the last part can't be kept", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    q.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
+    show();
+    paste(await openComposer(), "Good meeting");
+    await record();
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+    expect(await within(footer()).findByRole("alert")).toHaveTextContent(NO_STORAGE);
+    expect(noteScreen()).toBeInTheDocument();
+    expect(within(footer()).getByRole("button", { name: "Record" })).toBeInTheDocument();
   });
 
   it("Discard this note on a note already on the server deletes it and drops this phone's waiting parts for it", async () => {
@@ -1244,6 +1364,21 @@ describe("VisitNotes: recording a meeting", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(h.deleteNote).toHaveBeenCalledWith(PLANNED);
     expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, PLANNED);
+    // The phone's parts first, then any upload under way ends, then the delete: nothing goes up after it.
+    expect(q.dropNoteParts.mock.invocationCallOrder[0]).toBeLessThan(q.flushSettled.mock.invocationCallOrder[0]);
+    expect(q.flushSettled.mock.invocationCallOrder.at(-1)!).toBeLessThan(h.deleteNote.mock.invocationCallOrder[0]);
+  });
+
+  it("Discard of a note the server no longer has counts as done", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockResolvedValue({ ok: false, error: NOTE_GONE });
+    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
+    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    await screen.findByRole("textbox", { name: "Note" });
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
   });
 
   it("the note screen shows its recordings and this phone's waiting ones, with Try again", async () => {
@@ -1320,7 +1455,23 @@ describe("VisitNotes: recording a meeting", () => {
     show({ initial: [MINE] });
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
+    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, "mine");
+  });
+
+  it("deleting a note from its card waits for an upload under way, so none of it goes up after", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let uploadEnds!: () => void;
+    q.state.running = new Promise<void>((resolve) => (uploadEnds = resolve));
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, "mine"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    await act(async () => uploadEnds());
+    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
+    await waitFor(() => expect(screen.queryAllByRole("article")).toHaveLength(0));
   });
 
   it("deleting, from its card, the note a new note's draft was planned for drops that draft", async () => {

@@ -42,7 +42,7 @@ const part = (n: number): RecordedPart => ({
 type Props = Parameters<typeof RecordButton>[0];
 function show(props: Partial<Props> = {}) {
   const onRecordingChange = vi.fn();
-  const stopRef = createRef<{ stop(): Promise<void> }>();
+  const stopRef = createRef<{ stop(): Promise<{ allKept: boolean }> }>();
   const view = render(
     <RecordButton owner={OWNER} itemId="i1" noteId={NOTE} partsSoFar={0} surface="calendar" onRecordingChange={onRecordingChange} stopRef={stopRef} {...props} />,
   );
@@ -136,10 +136,11 @@ describe("RecordButton", () => {
     const { stopRef } = show();
     await record();
     let done = false;
-    let stopping!: Promise<void>;
+    let stopping!: Promise<{ allKept: boolean }>;
     act(() => {
-      stopping = stopRef.current!.stop().then(() => {
+      stopping = stopRef.current!.stop().then((r) => {
         done = true;
+        return r;
       });
     });
     await act(async () => {
@@ -152,11 +153,53 @@ describe("RecordButton", () => {
       await stopping;
     });
     expect(done).toBe(true);
+    expect(await stopping).toEqual({ allKept: true });
+  });
+
+  it("stop through the ref says when the last part couldn't be kept, and shows why", async () => {
+    h.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
+    h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void }) => {
+      const stop = vi.fn(async () => {
+        opts.onPart(part(1));
+        opts.onStopped("stopped");
+      });
+      take = { ...opts, stop };
+      return { takeId: "t1", startedAt: Date.now(), stop };
+    });
+    const { stopRef } = show();
+    await record();
+    let result: { allKept: boolean } | undefined;
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: false });
+    expect(screen.getByRole("alert")).toHaveTextContent(NO_STORAGE);
+    // Said once: the next stop has nothing new to report.
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: true });
+  });
+
+  it("stop through the ref says when a part ended mid-take couldn't be kept", async () => {
+    h.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
+    const { stopRef } = show();
+    await record();
+    await act(async () => take.onPart(part(1)));
+    let result: { allKept: boolean } | undefined;
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: false });
   });
 
   it("stop through the ref does nothing when not recording", async () => {
     const { stopRef } = show();
-    await act(async () => stopRef.current!.stop());
+    let result: { allKept: boolean } | undefined;
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: true });
     expect(h.startTake).not.toHaveBeenCalled();
   });
 
@@ -209,6 +252,22 @@ describe("RecordButton", () => {
     await act(async () => take.onPart(part(2)));
     expect(take.stop).toHaveBeenCalled();
     expect(screen.getByText(FULL)).toBeInTheDocument();
+  });
+
+  it("a part that ends after the owner went away is reported, with a reason", async () => {
+    const view = show();
+    await record();
+    view.rerender(
+      <RecordButton owner={null} itemId="i1" noteId={NOTE} partsSoFar={0} surface="calendar" onRecordingChange={view.onRecordingChange} stopRef={view.stopRef} />,
+    );
+    await act(async () => take.onPart(part(1)));
+    expect(h.keepPart).not.toHaveBeenCalled();
+    let result: { allKept: boolean } | undefined;
+    await act(async () => {
+      result = await view.stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: false });
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Try again, or reload the page.");
   });
 
   it("with no owner Record is off", async () => {

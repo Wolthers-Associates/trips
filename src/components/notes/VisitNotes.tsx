@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
-import { dropNoteParts } from "@/lib/notes/recording-queue";
+import { dropNoteParts, flushSettled } from "@/lib/notes/recording-queue";
 import type { VisitNote } from "@/lib/notes/types";
 import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import CropEstimateBox from "./CropEstimateBox";
@@ -191,10 +191,14 @@ export default function VisitNotes({
                 timeZone={timeZone}
                 // The note a new note's draft was planned for: Edit goes on with what was typed.
                 onEdit={() => (newDraft && n.id === newDraft ? openNew() : setOpen({ mode: "edit", id: n.id }))}
+                // Its recordings still on this phone go first, and an upload under way ends: none of it goes up after.
+                beforeDelete={async () => {
+                  if (draftOwner) await dropNoteParts(draftOwner, n.id);
+                  await flushSettled();
+                }}
                 onDeleted={(id) => {
                   setNotes((all) => all.filter((x) => x.id !== id));
-                  // Its recordings still on this phone, and a new note's draft planned for it, go with it.
-                  if (draftOwner) void dropNoteParts(draftOwner, id);
+                  // A new note's draft planned for it goes with it.
                   if (newDraft === id) removeDraft(newNoteDraftKey(draftOwner, itemId));
                   void reload();
                 }}

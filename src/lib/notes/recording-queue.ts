@@ -22,8 +22,10 @@ const STORE = "parts";
 // The server's messages (MESSAGES in action-helpers) that mean "never": retrying can't help. That module is
 // server-only, so the text is repeated here; the test checks each is still in it. Any other failure just waits.
 const BAD_RECORDING = "That recording can't be saved. Try again.";
+/** NOTE_NOT_FOUND: deleting a note (or a take of it) that isn't there is done already. */
+export const NOTE_GONE = "That note is no longer there. Reload the page.";
 export const PERMANENT_REFUSALS: readonly string[] = [
-  "That note is no longer there. Reload the page.", // NOTE_NOT_FOUND
+  NOTE_GONE, // NOTE_NOT_FOUND
   "Only the author can change this note.", // NOT_NOTE_AUTHOR
   "This note has 5 hours of recordings. Start a new note to record more.", // TOO_MANY_RECORDINGS
   BAD_RECORDING, // BAD_RECORDING
@@ -143,6 +145,14 @@ function withinTime(work: Promise<void>, ms = UPLOAD_TIMEOUT_MS): Promise<void> 
 }
 
 let running: Promise<{ uploaded: number; waiting: number }> | null = null;
+
+/**
+ * Resolves once the flush under way in this tab, if any, has ended. A flush takes its parts when it starts, so a
+ * part dropped from the phone after that still goes up: deleting a note or a take waits for this first.
+ */
+export function flushSettled(): Promise<void> {
+  return running ? running.then(() => undefined, () => undefined) : Promise.resolve();
+}
 
 /** Sends the owner's waiting parts, oldest first, one flush at a time per tab. A passing failure stops it. */
 export function flushQueue(owner: string): Promise<{ uploaded: number; waiting: number }> {

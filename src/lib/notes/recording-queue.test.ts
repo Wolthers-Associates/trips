@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ action: vi.fn(), upload: vi.fn() }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: h.action }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNoteAudio: h.upload }));
 
-import { dropNoteParts, dropPart, flushQueue, keepPart, PERMANENT_REFUSALS, subscribeQueue, waitingParts, type WaitingPart } from "./recording-queue";
+import { dropNoteParts, dropPart, flushQueue, flushSettled, keepPart, NOTE_GONE, PERMANENT_REFUSALS, subscribeQueue, waitingParts, type WaitingPart } from "./recording-queue";
 
 const NOT_FOUND = "That note is no longer there. Reload the page.";
 let n = 0;
@@ -111,6 +111,34 @@ describe("recording queue", () => {
     expect(h.action).toHaveBeenCalledTimes(2);
   });
 
+  it("flushSettled waits for the flush under way, which still sends a part it already holds", async () => {
+    await keepPart(part({ id: "a" }));
+    let answer!: (v: unknown) => void;
+    h.action.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    h.upload.mockResolvedValue(undefined);
+    const flushing = flushQueue("u1");
+    await vi.waitFor(() => expect(h.action).toHaveBeenCalled());
+    // Dropped from the phone while the flush holds it.
+    await dropPart("a");
+    let settled = false;
+    const done = flushSettled().then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+    answer({ ok: true, value: { path: "p", token: "t" } });
+    await done;
+    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(await flushing).toEqual({ uploaded: 1, waiting: 0 });
+  });
+
+  it("flushSettled resolves at once when no flush runs, and after a flush that failed", async () => {
+    await expect(flushSettled()).resolves.toBeUndefined();
+    await keepPart(part({ id: "a" }));
+    h.action.mockRejectedValue(new Error("offline"));
+    const flushing = flushQueue("u1");
+    await expect(flushSettled()).resolves.toBeUndefined();
+    await flushing;
+  });
+
   it("dropNoteParts drops only that note's parts", async () => {
     await keepPart(part({ id: "a", noteId: "n1" }));
     await keepPart(part({ id: "b", noteId: "n2" }));
@@ -137,6 +165,11 @@ describe("recording queue", () => {
     await expect(keepPart(part())).rejects.toThrow("NO_STORAGE");
     expect(await waitingParts("u1")).toEqual([]);
     vi.unstubAllGlobals();
+  });
+
+  it("NOTE_GONE is the server's note-not-found message, a permanent refusal", () => {
+    expect(PERMANENT_REFUSALS).toContain(NOTE_GONE);
+    expect(NOTE_GONE).toBe(NOT_FOUND);
   });
 
   it("its permanent refusals are the server's messages", () => {

@@ -3,9 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { WaitingPart } from "@/lib/notes/recording-queue";
 import type { NoteRecording } from "@/lib/notes/types";
 
-const h = vi.hoisted(() => ({ deleteTake: vi.fn(), dropPart: vi.fn() }));
+const h = vi.hoisted(() => ({ deleteTake: vi.fn(), dropPart: vi.fn(), settled: vi.fn() }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ deleteRecordingTakeAction: h.deleteTake }));
-vi.mock("@/lib/notes/recording-queue", () => ({ dropPart: h.dropPart }));
+vi.mock("@/lib/notes/recording-queue", () => ({
+  dropPart: h.dropPart,
+  flushSettled: h.settled,
+  NOTE_GONE: "That note is no longer there. Reload the page.",
+}));
 
 import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
 
@@ -58,6 +62,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   h.deleteTake.mockReset().mockResolvedValue({ ok: true });
   h.dropPart.mockReset().mockResolvedValue(undefined);
+  h.settled.mockReset().mockResolvedValue(undefined);
   fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "done", transcript: "Speaker 1: again" }) });
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -210,18 +215,60 @@ describe("NoteRecordings", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(h.deleteTake).toHaveBeenCalledWith(NOTE, T1);
     expect(h.dropPart).toHaveBeenCalledWith("a2");
+    // This phone's part goes first, and an upload under way ends, so nothing of the take goes up after it is deleted.
+    expect(h.dropPart.mock.invocationCallOrder[0]).toBeLessThan(h.settled.mock.invocationCallOrder[0]);
+    expect(h.settled.mock.invocationCallOrder[0]).toBeLessThan(h.deleteTake.mock.invocationCallOrder[0]);
     // Gone until the reload says otherwise; the other take stays.
     expect(takes()).toHaveLength(1);
     expect(within(takes()[0]).getByText("Recording · 5 min · 14:30")).toBeInTheDocument();
   });
 
-  it("Remove on a take only on this phone drops it here, with no server call", async () => {
+  it("Remove waits for an upload under way before deleting the take on the server", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
+    let uploaded!: () => void;
+    h.settled.mockReturnValue(new Promise<void>((resolve) => (uploaded = resolve)));
+    const { onChanged } = show({ recordings: [rec("a1")], waiting: [waiting("a2", { takeId: T1, part: 2 })], canEdit: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove recording 1" }));
+    await waitFor(() => expect(h.settled).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.deleteTake).not.toHaveBeenCalled();
+    await act(async () => uploaded());
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(h.deleteTake).toHaveBeenCalledWith(NOTE, T1);
+  });
+
+  it("Remove on a take only on this phone drops it here, then makes sure none of it went up", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    // The note isn't on the server: nothing of the take can be either.
+    h.deleteTake.mockResolvedValue({ ok: false, error: "That note is no longer there. Reload the page." });
     const { onChanged } = show({ waiting: [waiting("w1"), waiting("w2", { part: 2 })], canEdit: true });
     fireEvent.click(screen.getByRole("button", { name: "Remove recording 1" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(h.deleteTake).not.toHaveBeenCalled();
     expect(h.dropPart.mock.calls.map((c) => c[0])).toEqual(["w1", "w2"]);
+    expect(h.deleteTake).toHaveBeenCalledWith(NOTE, T2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Recordings" })).toBeNull();
+  });
+
+  it("Remove on a take only on this phone, with no signal, still removes it here", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteTake.mockRejectedValue(new TypeError("Failed to fetch"));
+    const { onChanged } = show({ waiting: [waiting("w1")], canEdit: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove recording 1" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(h.dropPart).toHaveBeenCalledWith("w1");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Remove of a take on the server, with no signal, says so and keeps it", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteTake.mockRejectedValue(new TypeError("Failed to fetch"));
+    show({ recordings: [rec("a1")], canEdit: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove recording 1" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No signal? That didn't go through. Try again.");
+    expect(takes()).toHaveLength(1);
   });
 
   it("shows why a recording couldn't be removed, and keeps it", async () => {

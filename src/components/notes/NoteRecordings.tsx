@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { deleteRecordingTakeAction } from "@/app/trips/[key]/recording-actions";
-import { dropPart, type WaitingPart } from "@/lib/notes/recording-queue";
+import { dropPart, flushSettled, NOTE_GONE, type WaitingPart } from "@/lib/notes/recording-queue";
 import type { NoteRecording, TranscriptStatus } from "@/lib/notes/types";
 import { TAP, TONES, type NotesSurface, type Tone } from "./tone";
 
@@ -134,19 +134,23 @@ export default function NoteRecordings({
     onChanged();
   }
 
+  // Its parts still on this phone go first, and an upload already under way (it took its parts before they were
+  // dropped) ends; only then is the take deleted on the server, so nothing of it goes up after. That is asked even
+  // for a take only on this phone, in case a part just went up. A note that isn't there has no take to delete.
   async function remove(takeId: string) {
     if (!window.confirm(RECORDINGS_COPY.remove)) return;
     setError(null);
-    if (recordings.some((r) => r.takeId === takeId)) {
-      try {
-        const res = await deleteRecordingTakeAction(noteId, takeId);
-        if (!res.ok) return setError(res.error);
-      } catch {
-        return setError(RECORDINGS_COPY.offline);
-      }
+    const onServer = recordings.some((r) => r.takeId === takeId);
+    const here = waiting.filter((w) => w.takeId === takeId);
+    for (const w of here) await dropPart(w.id);
+    if (here.length) await flushSettled();
+    try {
+      const res = await deleteRecordingTakeAction(noteId, takeId);
+      if (!res.ok && res.error !== NOTE_GONE) return setError(res.error);
+    } catch {
+      // No signal, so nothing went up just now: a take known only here is gone already.
+      if (onServer) return setError(RECORDINGS_COPY.offline);
     }
-    // Its parts still on this phone go too, or they would upload it again.
-    for (const w of waiting.filter((w) => w.takeId === takeId)) await dropPart(w.id);
     setGone((g) => [...g, takeId]);
     onChanged();
   }
