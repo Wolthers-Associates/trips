@@ -15,7 +15,7 @@ export { STAGE_LABEL };
 // dialog is a portal, so it can't).
 // At 600px and under, where the bar shows ☰, two short lines instead: ← Trips
 // beside the name and key with the dates under them, then the stage beside the
-// two views. Rename key and Delete trip live in ☰ there (the calendar page passes
+// two views; no room for Changed since sent there. Rename key and Delete trip live in ☰ there (the calendar page passes
 // them to AppBar). The two wrappers are display: contents above 600px, so their
 // parts sit in the one line, put back in order by `order`: name, key, stage,
 // then Changed since sent, the dates, and the views.
@@ -44,7 +44,7 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
           {dates}
         </span>
         {trip.changedSinceSent && (
-          <span className="flex-none whitespace-nowrap rounded-full bg-cal-meal px-2 py-0.5 text-[11px] text-cal-meal-ink min-[601px]:order-1">Changed since sent</span>
+          <span className="flex-none whitespace-nowrap rounded-full bg-cal-meal px-2 py-0.5 text-[11px] text-cal-meal-ink min-[601px]:order-1 max-[600px]:hidden">Changed since sent</span>
         )}
       </div>
       <div data-trip-controls="" className="contents max-[600px]:col-span-2 max-[600px]:flex max-[600px]:items-center max-[600px]:gap-2">

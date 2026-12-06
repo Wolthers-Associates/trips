@@ -77,6 +77,11 @@ describe("CalendarPage", () => {
     expect(within(line).getByText("Stage")).toHaveClass("sr-only");
   });
 
+  it("shows Changed since sent in the header line, but not on a phone", () => {
+    render(<CalendarPage trip={{ ...johJohTrip(), changedSinceSent: true }} isStaff bar={bar} />);
+    expect(within(headerLine()).getByText("Changed since sent")).toHaveClass("max-[600px]:hidden");
+  });
+
   it("on a phone runs the calendar edge to edge, without its frame", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     const card = headerLine().parentElement!;
