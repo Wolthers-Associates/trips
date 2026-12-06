@@ -16,7 +16,7 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
 ];
 
 /** The notes GET /api/visit-notes gave for one visit, or that it failed. */
-type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean } | { itemId: string; failed: true };
+type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean; draftOwner: string | null } | { itemId: string; failed: true };
 
 // Closes only through its Close button: the photo viewer is portaled to <body>, so an outside-click
 // close would shut the popover whenever a photo is tapped.
@@ -54,11 +54,16 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
     (async () => {
       try {
         const res = await fetch(`/api/visit-notes?itemId=${encodeURIComponent(itemId)}`, { cache: "no-store" });
-        const body = res.ok ? ((await res.json()) as { notes?: unknown; canWrite?: unknown }) : null;
+        const body = res.ok ? ((await res.json()) as { notes?: unknown; canWrite?: unknown; draftOwner?: unknown }) : null;
         if (!live) return;
         setLoaded(
           body && Array.isArray(body.notes)
-            ? { itemId, notes: body.notes as VisitNote[], canWrite: body.canWrite === true }
+            ? {
+                itemId,
+                notes: body.notes as VisitNote[],
+                canWrite: body.canWrite === true,
+                draftOwner: typeof body.draftOwner === "string" ? body.draftOwner : null,
+              }
             : { itemId, failed: true },
         );
       } catch {
@@ -174,6 +179,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
               canWrite={notes.canWrite}
               surface="calendar"
               timeZone={timeZone}
+              draftOwner={notes.draftOwner}
               // The calendar is staff-only (DndCalendar), so the crop estimate box is offered.
               crop={{ visitDay: item.day, companyName: item.title }}
             />

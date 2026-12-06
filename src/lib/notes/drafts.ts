@@ -1,5 +1,7 @@
 // Browser only, client-safe. The composer's text kept on the phone, so a reload (Android discarding the tab when
 // the camera opens, iOS evicting a background tab) doesn't lose it. Not offline mode: nothing is queued or sent.
+// Drafts are kept per person (an opaque owner id from the server), so on a shared phone the next person to sign
+// in never gets someone else's; with no owner nothing is kept. Sign-out clears them all.
 // Storage can throw (private mode, quota, blocked): every call is guarded, and then there is simply no draft.
 import { cleanDoc } from "./doc";
 import { templateById } from "./templates";
@@ -13,10 +15,14 @@ export interface NoteDraft {
 const PREFIX = "trips:note-draft:";
 const CHANGED = "trips:note-drafts-changed";
 
+/** Whose drafts: the server's draftOwnerOf. A key is null without one, and a null key keeps nothing. */
+type Owner = string | null | undefined;
+type Key = string | null;
+
 /** A note not saved yet, on one visit. */
-export const newNoteDraftKey = (itemId: string) => `${PREFIX}new:${itemId}`;
+export const newNoteDraftKey = (owner: Owner, itemId: string): Key => (owner ? `${PREFIX}${owner}:new:${itemId}` : null);
 /** Changes to a saved note (including one first saved for its photos). */
-export const editDraftKey = (noteId: string) => `${PREFIX}edit:${noteId}`;
+export const editDraftKey = (owner: Owner, noteId: string): Key => (owner ? `${PREFIX}${owner}:edit:${noteId}` : null);
 
 function storage(): Storage | null {
   try {
@@ -34,7 +40,8 @@ function changed() {
   }
 }
 
-export function readDraft(key: string): NoteDraft | null {
+export function readDraft(key: Key): NoteDraft | null {
+  if (!key) return null;
   try {
     const raw = storage()?.getItem(key);
     if (!raw) return null;
@@ -50,9 +57,10 @@ export function readDraft(key: string): NoteDraft | null {
   }
 }
 
-export const hasDraft = (key: string) => readDraft(key) !== null;
+export const hasDraft = (key: Key) => readDraft(key) !== null;
 
-export function writeDraft(key: string, draft: NoteDraft): void {
+export function writeDraft(key: Key, draft: NoteDraft): void {
+  if (!key) return;
   try {
     const s = storage();
     if (!s) return;
@@ -65,7 +73,8 @@ export function writeDraft(key: string, draft: NoteDraft): void {
   }
 }
 
-export function removeDraft(key: string): void {
+export function removeDraft(key: Key): void {
+  if (!key) return;
   try {
     const s = storage();
     if (s?.getItem(key) === null) return;
@@ -73,6 +82,23 @@ export function removeDraft(key: string): void {
     changed();
   } catch {
     // Blocked: nothing was kept anyway.
+  }
+}
+
+/** Every draft on this browser, everyone's: on sign-out, before the request goes. */
+export function clearAllDrafts(): void {
+  try {
+    const s = storage();
+    if (!s) return;
+    const keys: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const key = s.key(i);
+      if (key?.startsWith(PREFIX)) keys.push(key);
+    }
+    keys.forEach((key) => s.removeItem(key));
+    if (keys.length) changed();
+  } catch {
+    // Blocked: nothing could have been kept.
   }
 }
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 import { fakeAdmin } from "@/test/fake-admin";
 
@@ -120,6 +121,16 @@ describe("GET /api/visit-notes", () => {
     expect(JSON.stringify(body)).not.toContain("staff-private/p2.jpg");
   });
 
+  it("says whose drafts the composer keeps: an opaque id of the reader, never the email", async () => {
+    const owner = (who: string) => createHash("sha256").update(who).digest("hex").slice(0, 16);
+    expect((await (await call()).json()).draftOwner).toBe(owner("staff:u1"));
+    h.viewer = { kind: "client", userId: "x", email: " Guest@X.com " };
+    h.access = { name: "Guest", tripIds: ["t1"], companyIds: [] };
+    const body = await (await call()).json();
+    expect(body.draftOwner).toBe(owner("client:guest@x.com"));
+    expect(body.draftOwner).not.toContain("guest");
+  });
+
   it("gives a client traveller on the trip every note, and canWrite", async () => {
     h.viewer = { kind: "client", userId: "x", email: "guest@x.com" };
     h.access = { name: "Guest", tripIds: ["t1"], companyIds: ["c7"] };
@@ -142,8 +153,8 @@ describe("GET /api/visit-notes", () => {
   });
 
   it("says nobody can write on a free-text visit or on a non-visit, even staff", async () => {
-    expect(await (await call("i2")).json()).toEqual({ notes: [], canWrite: false });
-    expect(await (await call("i3")).json()).toEqual({ notes: [], canWrite: false });
+    expect(await (await call("i2")).json()).toMatchObject({ notes: [], canWrite: false });
+    expect(await (await call("i3")).json()).toMatchObject({ notes: [], canWrite: false });
   });
 
   it("is 500 when the item can't be read", async () => {

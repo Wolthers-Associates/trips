@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { editDraftKey, hasDraft, newNoteDraftKey, readDraft, removeDraft, subscribeDrafts, writeDraft } from "./drafts";
+import { clearAllDrafts, editDraftKey, hasDraft, newNoteDraftKey, readDraft, removeDraft, subscribeDrafts, writeDraft } from "./drafts";
 import type { NoteDoc } from "./types";
 
 const doc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
@@ -8,27 +8,58 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe("note drafts", () => {
-  it("are kept per visit for a new note and per note for an edit", () => {
-    expect(newNoteDraftKey("i1")).toBe("trips:note-draft:new:i1");
-    expect(editDraftKey("n1")).toBe("trips:note-draft:edit:n1");
+  it("are kept per person, and per visit for a new note or per note for an edit", () => {
+    expect(newNoteDraftKey("a1b2", "i1")).toBe("trips:note-draft:a1b2:new:i1");
+    expect(editDraftKey("a1b2", "n1")).toBe("trips:note-draft:a1b2:edit:n1");
+  });
+
+  it("are not kept at all for no one", () => {
+    for (const owner of [null, undefined, ""]) {
+      expect(newNoteDraftKey(owner, "i1")).toBeNull();
+      expect(editDraftKey(owner, "n1")).toBeNull();
+    }
+    writeDraft(newNoteDraftKey(null, "i1"), { doc: doc("x"), template: null });
+    expect(localStorage.length).toBe(0);
+    expect(readDraft(null)).toBeNull();
+    expect(hasDraft(null)).toBe(false);
+    expect(() => removeDraft(null)).not.toThrow();
+  });
+
+  it("are all cleared, everyone's, and nothing else", () => {
+    writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("x"), template: null });
+    writeDraft(editDraftKey("c3d4", "n1"), { doc: doc("y"), template: null });
+    localStorage.setItem("trips:theme", "dark");
+    const seen = vi.fn();
+    const stop = subscribeDrafts(seen);
+    clearAllDrafts();
+    stop();
+    expect(Object.keys({ ...localStorage })).toEqual(["trips:theme"]);
+    expect(seen).toHaveBeenCalled();
+  });
+
+  it("clears quietly when storage throws", () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("SecurityError");
+    });
+    expect(() => clearAllDrafts()).not.toThrow();
   });
 
   it("keep a document and its template, and give them back", () => {
-    writeDraft(newNoteDraftKey("i1"), { doc: doc("Half a page"), template: "swot" });
-    expect(hasDraft(newNoteDraftKey("i1"))).toBe(true);
-    expect(hasDraft(newNoteDraftKey("i2"))).toBe(false);
-    expect(readDraft(newNoteDraftKey("i1"))).toEqual({ doc: doc("Half a page"), template: "swot" });
-    removeDraft(newNoteDraftKey("i1"));
-    expect(readDraft(newNoteDraftKey("i1"))).toBeNull();
+    writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("Half a page"), template: "swot" });
+    expect(hasDraft(newNoteDraftKey("a1b2", "i1"))).toBe(true);
+    expect(hasDraft(newNoteDraftKey("a1b2", "i2"))).toBe(false);
+    expect(readDraft(newNoteDraftKey("a1b2", "i1"))).toEqual({ doc: doc("Half a page"), template: "swot" });
+    removeDraft(newNoteDraftKey("a1b2", "i1"));
+    expect(readDraft(newNoteDraftKey("a1b2", "i1"))).toBeNull();
   });
 
   it("give back only what the editor could have written: a cleaned document and a known template", () => {
-    localStorage.setItem("trips:note-draft:new:i1", JSON.stringify({ doc: { type: "doc", content: [{ type: "image", attrs: { src: "x" } }, { type: "paragraph", content: [{ type: "text", text: "kept" }] }] }, template: "nope" }));
-    expect(readDraft("trips:note-draft:new:i1")).toEqual({ doc: doc("kept"), template: null });
+    localStorage.setItem("trips:note-draft:a1b2:new:i1", JSON.stringify({ doc: { type: "doc", content: [{ type: "image", attrs: { src: "x" } }, { type: "paragraph", content: [{ type: "text", text: "kept" }] }] }, template: "nope" }));
+    expect(readDraft("trips:note-draft:a1b2:new:i1")).toEqual({ doc: doc("kept"), template: null });
     for (const junk of ["{", "null", "42", JSON.stringify({ doc: "text" }), JSON.stringify({ template: "swot" })]) {
-      localStorage.setItem("trips:note-draft:new:i2", junk);
-      expect(readDraft("trips:note-draft:new:i2")).toBeNull();
-      expect(hasDraft("trips:note-draft:new:i2")).toBe(false);
+      localStorage.setItem("trips:note-draft:a1b2:new:i2", junk);
+      expect(readDraft("trips:note-draft:a1b2:new:i2")).toBeNull();
+      expect(hasDraft("trips:note-draft:a1b2:new:i2")).toBe(false);
     }
   });
 
@@ -42,32 +73,32 @@ describe("note drafts", () => {
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new DOMException("SecurityError");
     });
-    expect(() => writeDraft(newNoteDraftKey("i1"), { doc: doc("x"), template: null })).not.toThrow();
-    expect(readDraft(newNoteDraftKey("i1"))).toBeNull();
-    expect(hasDraft(newNoteDraftKey("i1"))).toBe(false);
-    expect(() => removeDraft(newNoteDraftKey("i1"))).not.toThrow();
+    expect(() => writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("x"), template: null })).not.toThrow();
+    expect(readDraft(newNoteDraftKey("a1b2", "i1"))).toBeNull();
+    expect(hasDraft(newNoteDraftKey("a1b2", "i1"))).toBe(false);
+    expect(() => removeDraft(newNoteDraftKey("a1b2", "i1"))).not.toThrow();
   });
 
   it("are silently none when the page can't reach storage at all", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("SecurityError");
     });
-    expect(() => writeDraft(newNoteDraftKey("i1"), { doc: doc("x"), template: null })).not.toThrow();
-    expect(readDraft(newNoteDraftKey("i1"))).toBeNull();
-    expect(hasDraft(newNoteDraftKey("i1"))).toBe(false);
+    expect(() => writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("x"), template: null })).not.toThrow();
+    expect(readDraft(newNoteDraftKey("a1b2", "i1"))).toBeNull();
+    expect(hasDraft(newNoteDraftKey("a1b2", "i1"))).toBe(false);
   });
 
   it("tell subscribers when one appears or is removed, here or in another tab, but not on every keystroke", () => {
     const seen = vi.fn();
     const stop = subscribeDrafts(seen);
-    writeDraft(newNoteDraftKey("i1"), { doc: doc("x"), template: null });
-    writeDraft(newNoteDraftKey("i1"), { doc: doc("xy"), template: null });
-    removeDraft(newNoteDraftKey("i1"));
-    removeDraft(newNoteDraftKey("i1"));
-    window.dispatchEvent(new StorageEvent("storage", { key: "trips:note-draft:new:i1" }));
+    writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("x"), template: null });
+    writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("xy"), template: null });
+    removeDraft(newNoteDraftKey("a1b2", "i1"));
+    removeDraft(newNoteDraftKey("a1b2", "i1"));
+    window.dispatchEvent(new StorageEvent("storage", { key: "trips:note-draft:a1b2:new:i1" }));
     expect(seen).toHaveBeenCalledTimes(3);
     stop();
-    writeDraft(newNoteDraftKey("i1"), { doc: doc("x"), template: null });
+    writeDraft(newNoteDraftKey("a1b2", "i1"), { doc: doc("x"), template: null });
     expect(seen).toHaveBeenCalledTimes(3);
   });
 });

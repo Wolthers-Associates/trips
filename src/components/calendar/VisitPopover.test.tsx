@@ -161,6 +161,22 @@ describe("VisitPopover notes", () => {
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
   });
 
+  it("keeps a note being typed under the owner the server gave, so a closed popover doesn't lose it", async () => {
+    localStorage.clear();
+    replies.v1 = { notes: [], canWrite: true, draftOwner: "0123456789abcdef" };
+    const first = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    event.clipboardData = { getData: (t: string) => (t === "text/plain" ? "Halfway" : ""), types: ["text/plain"], files: [] };
+    box.dispatchEvent(event);
+    await waitFor(() => expect(localStorage.getItem("trips:note-draft:0123456789abcdef:new:v1")).toContain("Halfway"));
+    first.unmount();
+    show();
+    expect(await screen.findByRole("button", { name: "Continue your note" })).toBeInTheDocument();
+    localStorage.clear();
+  });
+
   it("heads the popover with the visit, and the Notes under it", async () => {
     show();
     await screen.findByRole("region", { name: "Notes" });

@@ -23,6 +23,7 @@ export default function NoteComposer({
   onCancel,
   onChanged,
   onLinksExpired,
+  draftOwner,
 }: {
   itemId: string;
   /** The note being edited; for a new note, the note its first photo created (once the list has it). */
@@ -34,11 +35,13 @@ export default function NoteComposer({
   onChanged: () => void;
   /** A photo's link no longer loads: reload the notes with fresh links. */
   onLinksExpired?: () => void;
+  /** Whose drafts (the server's draftOwnerOf); without it nothing is kept on the phone. */
+  draftOwner?: string | null;
 }) {
   const tone = TONES[surface];
   const [editing] = useState(note !== null);
   // What this composer left last time, if anything.
-  const [restored] = useState(() => readDraft(note ? editDraftKey(note.id) : newNoteDraftKey(itemId)));
+  const [restored] = useState(() => readDraft(note ? editDraftKey(draftOwner, note.id) : newNoteDraftKey(draftOwner, itemId)));
   const [doc, setDoc] = useState<NoteDoc>(restored?.doc ?? note?.content ?? EMPTY_DOC);
   const [share, setShare] = useState(note?.shareWithHost ?? false);
   const [template, setTemplate] = useState<string | null>(restored?.template ?? null);
@@ -53,7 +56,7 @@ export default function NoteComposer({
 
   const noteId = note?.id ?? createdId;
   const empty = docText(doc) === "";
-  const draftKey = noteId ? editDraftKey(noteId) : newNoteDraftKey(itemId);
+  const draftKey = noteId ? editDraftKey(draftOwner, noteId) : newNoteDraftKey(draftOwner, itemId);
 
   // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was.
   useEffect(() => {
@@ -63,7 +66,7 @@ export default function NoteComposer({
 
   function dropDraft() {
     removeDraft(draftKey);
-    if (!editing) removeDraft(newNoteDraftKey(itemId));
+    if (!editing) removeDraft(newNoteDraftKey(draftOwner, itemId));
   }
 
   function change(next: NoteDoc) {
@@ -91,7 +94,7 @@ export default function NoteComposer({
         }
         setCreatedId(res.value.noteId);
         // From here the draft is this note's: kept under its id (on the next render), no longer the visit's.
-        removeDraft(newNoteDraftKey(itemId));
+        removeDraft(newNoteDraftKey(draftOwner, itemId));
         onCreated(res.value.noteId);
         return res.value.noteId;
       } catch {
@@ -113,7 +116,7 @@ export default function NoteComposer({
       const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : {}), content: doc, shareWithHost: share, template });
       if (!res.ok) return setError(res.error);
       dropDraft();
-      if (id) removeDraft(editDraftKey(id));
+      if (id) removeDraft(editDraftKey(draftOwner, id));
       onSaved();
     } catch {
       setError(COPY.offline);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { createHash } from "node:crypto";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Viewer } from "@/lib/auth/viewer";
 import type { VisitNote } from "@/lib/notes/types";
 import { johJohTrip } from "@/test/trip-fixture";
@@ -116,6 +117,23 @@ describe("the trip page's notes", () => {
     // Who they are is read once, for their name and for the notes.
     expect(access).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /Thomas/ })).toBeInTheDocument();
+  });
+
+  it("keeps a client's unsent note under an opaque id of theirs, not their email", async () => {
+    localStorage.clear();
+    viewer.mockResolvedValue(client);
+    access.mockResolvedValue({ tripIds: ["t1"], companyIds: ["c-joh"], name: "Thomas Johansson" });
+    await open();
+    fireEvent.click(within(sections()[1]).getByRole("button", { name: "Add a note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    event.clipboardData = { getData: (t: string) => (t === "text/plain" ? "Halfway" : ""), types: ["text/plain"], files: [] };
+    act(() => {
+      box.dispatchEvent(event);
+    });
+    const owner = createHash("sha256").update("client:thomas@johjoh.com").digest("hex").slice(0, 16);
+    expect(Object.keys({ ...localStorage })).toEqual([`trips:note-draft:${owner}:new:${exporter.id}`]);
+    localStorage.clear();
   });
 
   it("lets staff read and write notes", async () => {

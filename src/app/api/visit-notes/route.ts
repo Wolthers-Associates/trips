@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canWriteOnTrip, readerFor } from "@/lib/notes/access";
+import { draftOwnerOf } from "@/lib/notes/draft-owner";
 import { notesForItems } from "@/lib/notes/load";
 
-// The notes on one visit that the viewer may read, and whether they may add one.
+// The notes on one visit that the viewer may read, whether they may add one, and whose drafts the composer keeps
+// on this device (an opaque id: the calendar's popover gets it here).
 // VisitNotes reloads from here after every change, on the calendar and on the trip page.
 export async function GET(request: NextRequest) {
   try {
@@ -27,7 +29,7 @@ export async function GET(request: NextRequest) {
 
     const notes = (await notesForItems([itemId], reader))[itemId] ?? [];
     const canWrite = item.kind === "visit" && !!item.company_id && canWriteOnTrip(reader, item.trip_id);
-    return NextResponse.json({ notes, canWrite });
+    return NextResponse.json({ notes, canWrite, draftOwner: draftOwnerOf(reader) });
   } catch (e) {
     console.error("Visit notes failed", e);
     return NextResponse.json({ error: "Could not load notes" }, { status: 500 });

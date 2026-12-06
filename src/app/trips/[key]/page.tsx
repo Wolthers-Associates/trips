@@ -5,6 +5,7 @@ import CommentsSection from "@/components/itinerary/CommentsSection";
 import ItineraryPage from "@/components/itinerary/ItineraryPage";
 import { getViewer } from "@/lib/auth/viewer";
 import { canWriteOnTrip, readerFor, type NoteReader } from "@/lib/notes/access";
+import { draftOwnerOf } from "@/lib/notes/draft-owner";
 import { notesForItems } from "@/lib/notes/load";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import { listComments } from "@/lib/trips/comments";
@@ -24,7 +25,7 @@ async function visitNotes(reader: NoteReader | null, trip: TripView, tripId: str
   if (!reader || !canWriteOnTrip(reader, tripId)) return null;
   try {
     const visits = trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.id);
-    return { notes: await notesForItems(visits, reader), noteWriter: true };
+    return { notes: await notesForItems(visits, reader), noteWriter: true, draftOwner: draftOwnerOf(reader) };
   } catch (error) {
     console.error("Trip page: notes did not load", error);
     return null;
@@ -63,6 +64,7 @@ export default async function TripItineraryPage({ params }: Props) {
       weather={weather}
       notes={notes?.notes}
       noteWriter={notes?.noteWriter}
+      draftOwner={notes?.draftOwner}
     >
       <CommentsSection tripKey={trip.key} comments={comments} staffName={viewer.kind === "staff" ? viewer.name : null} />
     </ItineraryPage>

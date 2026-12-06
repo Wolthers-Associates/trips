@@ -69,8 +69,10 @@ function paste(target: Element, text: string) {
   });
 }
 
+/** Whose drafts, as the server gives it (draftOwnerOf). */
+const OWNER = "a1b2c3d4e5f60718";
 function show(props: Partial<Parameters<typeof VisitNotes>[0]> = {}) {
-  return render(<VisitNotes itemId="i1" tripKey="RIC-DEC26" initial={[]} canWrite surface="calendar" {...props} />);
+  return render(<VisitNotes itemId="i1" tripKey="RIC-DEC26" initial={[]} canWrite surface="calendar" draftOwner={OWNER} {...props} />);
 }
 
 const cards = () => screen.getAllByRole("article");
@@ -462,7 +464,7 @@ describe("VisitNotes: photos on a new note", () => {
 });
 
 describe("VisitNotes: drafts kept through a reload", () => {
-  const NEW_KEY = "trips:note-draft:new:i1";
+  const NEW_KEY = `trips:note-draft:${OWNER}:new:i1`;
   const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
   const fileInput = () => document.querySelector("input[type='file']") as HTMLInputElement;
 
@@ -530,7 +532,7 @@ describe("VisitNotes: drafts kept through a reload", () => {
     const first = show({ initial: [MINE] });
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
     paste(await screen.findByRole("textbox", { name: "Note" }), " and more");
-    expect(localStorage.getItem("trips:note-draft:edit:mine")).toContain("and more");
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
     // A new note's draft is a different thing.
     expect(localStorage.getItem(NEW_KEY)).toBeNull();
     first.unmount();
@@ -545,10 +547,10 @@ describe("VisitNotes: drafts kept through a reload", () => {
     expect(box).toHaveTextContent("Text of mine");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(confirm).toHaveBeenLastCalledWith("Discard your changes?");
-    expect(localStorage.getItem("trips:note-draft:edit:mine")).toContain("and more");
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(localStorage.getItem("trips:note-draft:edit:mine")).toBeNull();
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toBeNull();
   });
 
   it("moves the draft to the note once its first photo has saved it, and clears it on Save", async () => {
@@ -558,11 +560,36 @@ describe("VisitNotes: drafts kept through a reload", () => {
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
     paste(composerBox(), " and more");
     expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    expect(localStorage.getItem("trips:note-draft:edit:n-new")).toContain("Whiteboard and more");
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:n-new`)).toContain("Whiteboard and more");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(localStorage.getItem("trips:note-draft:edit:n-new")).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:n-new`)).toBeNull());
+  });
+
+  it("never gives one person's draft to the next one signed in on the same phone", async () => {
+    const ann = show({ draftOwner: "aaaaaaaaaaaaaaaa", initial: [MINE] });
+    paste(await openComposer(), "Ann's unsent note");
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    // The edit opens in place in the list, above the new note's composer.
+    paste((await screen.findAllByRole("textbox", { name: "Note" }))[0], "Ann's edit");
+    expect(Object.keys({ ...localStorage }).sort()).toEqual(["trips:note-draft:aaaaaaaaaaaaaaaa:edit:mine", "trips:note-draft:aaaaaaaaaaaaaaaa:new:i1"]);
+    ann.unmount();
+    show({ draftOwner: "bbbbbbbbbbbbbbbb", initial: [MINE] });
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(await openComposer()).not.toHaveTextContent("Ann's unsent note");
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    const boxes = await screen.findAllByRole("textbox", { name: "Note" });
+    for (const box of boxes) expect(box).not.toHaveTextContent("Ann's edit");
+  });
+
+  it("keeps no draft without knowing whose it would be", async () => {
+    const first = show({ draftOwner: null });
+    paste(await openComposer(), "Nobody's");
+    expect(Object.keys({ ...localStorage })).toEqual([]);
+    first.unmount();
+    show({ draftOwner: null });
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
   });
 
   it("writes and saves notes as before when the phone won't keep a draft", async () => {

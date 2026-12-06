@@ -89,7 +89,7 @@ function Row({ item, isStaff, dim }: { item: PlanItem; isStaff: boolean; dim: bo
 }
 
 /** What the Notes sections need; absent (link-only visitors) means none show. */
-type NotesFor = { notes: Record<string, VisitNote[]>; writer: boolean; timeZone: string };
+type NotesFor = { notes: Record<string, VisitNote[]>; writer: boolean; timeZone: string; draftOwner: string | null };
 
 function DayCard({ trip, day, index, items, isStaff, today, first, last, weather, notes }: {
   weather?: DayWeather; trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
@@ -158,6 +158,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           timeZone={notes.timeZone}
                           crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
                           headingLevel={5}
+                          draftOwner={notes.draftOwner}
                         />
                       </div>
                     </div>
@@ -173,11 +174,13 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
   );
 }
 
-export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, notes, noteWriter = false, children }: {
+export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, notes, noteWriter = false, draftOwner = null, children }: {
   trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; weather?: Record<string, DayWeather>;
   /** Notes by visit, for staff and signed-in clients only; absent means no Notes section. */
   notes?: Record<string, VisitNote[]>;
   noteWriter?: boolean;
+  /** Whose drafts a composer keeps on this device (an opaque id from the server); none without it. */
+  draftOwner?: string | null;
   children?: React.ReactNode;
 }) {
   const days = [...new Set(trip.items.map((i) => i.day))].sort();
@@ -186,7 +189,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
   const timeZone = tripTimeZone(trip);
   const today = todayIn(timeZone);
-  const notesFor = notes ? { notes, writer: noteWriter, timeZone } : undefined;
+  const notesFor = notes ? { notes, writer: noteWriter, timeZone, draftOwner } : undefined;
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
   return (

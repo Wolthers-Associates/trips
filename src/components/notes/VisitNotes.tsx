@@ -39,6 +39,7 @@ export default function VisitNotes({
   timeZone = HOME_ZONE,
   crop,
   headingLevel = 3,
+  draftOwner = null,
 }: {
   itemId: string;
   tripKey: string;
@@ -51,6 +52,8 @@ export default function VisitNotes({
   crop?: { visitDay: string; companyName: string };
   /** One under the visit's own heading: 3 in the calendar's popover (under its h2), 5 on the trip page (under h4). */
   headingLevel?: 3 | 5;
+  /** Whose drafts (the server's draftOwnerOf, opaque); without it nothing typed is kept on the phone. */
+  draftOwner?: string | null;
 }) {
   const tone = TONES[surface];
   const Heading = headingLevel === 5 ? "h5" : "h3";
@@ -63,7 +66,7 @@ export default function VisitNotes({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // A new note typed here and not saved (the page reloaded, the popover closed): offered to continue.
-  const newDraft = useSyncExternalStore(subscribeDrafts, () => hasDraft(newNoteDraftKey(itemId)), () => false);
+  const newDraft = useSyncExternalStore(subscribeDrafts, () => hasDraft(newNoteDraftKey(draftOwner, itemId)), () => false);
   const latest = useRef(0);
   // A link expired: the next reload that lands takes the server's links as they are.
   const freshLinks = useRef(false);
@@ -152,6 +155,7 @@ export default function VisitNotes({
                   onCancel={() => setEditingId(null)}
                   onChanged={changed}
                   onLinksExpired={linksExpired}
+                  draftOwner={draftOwner}
                 />
               ) : (
                 <NoteCard
@@ -205,6 +209,7 @@ export default function VisitNotes({
             }}
             onChanged={changed}
             onLinksExpired={linksExpired}
+            draftOwner={draftOwner}
           />
         ) : (
           <button
