@@ -28,8 +28,6 @@ import { blocksOfGroup } from "@/lib/planner/membership";
 import { replanFor } from "@/lib/planner/replan-scope";
 import type { BlockAt } from "@/lib/trips/blocks";
 
-export type { ActionResult };
-
 export async function planTripAction(key: string, companyIds: string[], replace: boolean): Promise<ActionResult<PlanTripResult>> {
   return attempt(async () => {
     await requireStaff();
