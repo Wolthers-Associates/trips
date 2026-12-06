@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { saveVisitAddressAction } from "@/app/trips/[key]/actions";
@@ -20,7 +20,7 @@ export default function AddressDialog({ itemId, companyId, visitName, onClose }:
   const [form, setForm] = useState<AddressForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const street = useRef<HTMLInputElement>(null);
@@ -51,6 +51,13 @@ export default function AddressDialog({ itemId, companyId, visitName, onClose }:
     };
   }, [fetchAddress]);
 
+  // Escape closes from anywhere, even after focus has dropped to the page (a disabled Save, a click on the backdrop).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   // Focus the panel so Escape works at once; once the fields exist, Street takes focus.
   useEffect(() => {
     panel.current?.focus();
@@ -64,13 +71,16 @@ export default function AddressDialog({ itemId, companyId, visitName, onClose }:
 
   function set(key: keyof AddressForm, value: string) {
     setForm((f) => (f ? { ...f, [key]: value } : f));
+    setSaved(null);
+    setError(null);
   }
 
   function save() {
     if (!form || saving.current) return;
     saving.current = true;
+    setPending(true);
     setError(null);
-    start(async () => {
+    void (async () => {
       try {
         const result = await saveVisitAddressAction(itemId, form);
         if (!result.ok) return setError(result.error);
@@ -85,8 +95,9 @@ export default function AddressDialog({ itemId, companyId, visitName, onClose }:
         setError("Couldn't reach the server. Try again.");
       } finally {
         saving.current = false;
+        setPending(false);
       }
-    });
+    })();
   }
 
   function input(key: keyof AddressForm, label: string, grow: string, ref?: React.Ref<HTMLInputElement>) {
@@ -106,13 +117,7 @@ export default function AddressDialog({ itemId, companyId, visitName, onClose }:
         role="dialog"
         aria-modal="true"
         aria-label={`Address of ${visitName}`}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
-        className="w-full max-w-md rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl outline-none"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl outline-none"
       >
         <p className="font-semibold">Address of {visitName}</p>
         <p className="mt-0.5 text-xs text-cal-ink-3">From sys. Contracts print this address too.</p>

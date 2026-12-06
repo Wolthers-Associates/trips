@@ -377,15 +377,17 @@ export async function saveVisitAddressAction(itemId: string, form: AddressForm):
     const centre = exact ? null : await geocode(query(f.town, f.state, country));
 
     const orNull = (v: string) => v || null;
-    const { error: companyError } = await admin
+    const { data: updated, error: companyError } = await admin
       .from("companies")
       .update({
         street: orNull(f.street), street_number: orNull(f.number), neighbourhood: orNull(f.area), zip_code: orNull(f.zip),
         city: f.town, state: orNull(f.state), country: orNull(f.country),
         latitude: exact?.lat ?? null, longitude: exact?.lng ?? null,
       })
-      .eq("id", item.company_id);
+      .eq("id", item.company_id)
+      .select("id");
     if (companyError) throw new Error(`Could not save the address: ${companyError.message}`);
+    if (!updated?.length) throw new Error("COMPANY_NOT_FOUND");
 
     const point = exact ?? centre;
     if (point) {

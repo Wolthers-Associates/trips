@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const saveVisitAddressAction = vi.fn();
 const refresh = vi.fn();
@@ -118,6 +118,34 @@ describe("AddressDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes on Escape even when focus has dropped to the page", async () => {
+    const { onClose } = await setup();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be saved again after a town-centre save once the street is changed", async () => {
+    saveVisitAddressAction.mockResolvedValue({ ok: true, value: "town" });
+    await setup();
+    await act(async () => { fireEvent.click(save()); });
+    expect(save()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Street"), { target: { value: "Rod. BR 146 km 3" } });
+    await waitFor(() => expect(save().textContent).toBe("Save and move"));
+    expect(save()).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    await act(async () => { fireEvent.click(save()); });
+    expect(saveVisitAddressAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the panel inside a phone screen", async () => {
+    await setup();
+    expect(screen.getByRole("dialog").className).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(screen.getByRole("dialog").className).toContain("overflow-y-auto");
   });
 
   it("offers to try again when the address can't be loaded", async () => {

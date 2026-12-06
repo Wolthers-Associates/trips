@@ -420,6 +420,7 @@ describe("saveVisitAddressAction", () => {
     expect(writes(fake, "companies")[0].payload).toEqual({
       street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy", zip_code: null, city: "Guaxupe", state: "MG", country: null, latitude: -21.29, longitude: -46.7,
     });
+    expect(writes(fake, "companies")[0].filters).toEqual(["id=co1"]);
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -21.29, lng: -46.7, town: "Guaxupe", location_precision: "address", company_location_id: null });
     expect(h.replanDay).toHaveBeenCalled();
   });
@@ -478,8 +479,16 @@ describe("saveVisitAddressAction", () => {
   it("refuses an item with no company", async () => {
     const fake = seedAddress();
     const result = await saveVisitAddressAction("m1", form);
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({ ok: false, error: "That item is no longer in the plan. Reload the page." });
     expect(writes(fake, "companies")).toHaveLength(0);
+  });
+
+  it("says so, and doesn't move the visit, when the company is gone from sys", async () => {
+    const fake = seedAddress();
+    fake.tables.trip_plan_items[0].company_id = "gone";
+    google({ [ADDRESS_QUERY]: { lat: -21.29, lng: -46.7, location_type: "ROOFTOP" } });
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: false, error: "That company is no longer in sys." });
+    expect(writes(fake, "trip_plan_items")).toHaveLength(0);
   });
 
   it("doesn't move the visit when saving the company fails", async () => {
