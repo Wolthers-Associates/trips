@@ -45,6 +45,8 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   // Notes exist only on company visits. A failed load leaves the rest of the popover working.
   const companyVisit = item.kind === "visit" && !!item.companyId;
   const [loaded, setLoaded] = useState<LoadedNotes | null>(null);
+  // Try again after a failed load: each try fetches anew.
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!companyVisit) return;
     const itemId = item.id;
@@ -66,7 +68,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
     return () => {
       live = false;
     };
-  }, [item.id, companyVisit]);
+  }, [item.id, companyVisit, tries]);
   // What was loaded for another visit doesn't count: this one is still loading.
   const notes = loaded?.itemId === item.id ? loaded : null;
 
@@ -80,7 +82,8 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       )}
       <div className="flex items-start">
         <div>
-          <p className="font-semibold">{item.title}</p>
+          {/* The dialog's heading; the Notes section's heading sits under it. */}
+          <h2 className="font-semibold">{item.title}</h2>
           {item.place?.town && <p className="text-xs text-cal-ink-3">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
         </div>
         <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3">Close</button>
@@ -141,14 +144,27 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
         }
         className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save"}
+        {/* Not just "Save": a note's composer below has its own. */}
+        {pending ? "Saving…" : "Save status"}
       </button>
       {companyVisit && (
         <div className="mt-4 border-t border-cal-line pt-3">
           {notes === null ? (
             <p role="status" className="text-xs text-cal-faint">Loading notes…</p>
           ) : "failed" in notes ? (
-            <p role="status" className="text-xs text-cal-faint">Couldn&apos;t load notes.</p>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <p role="status" className="text-xs text-cal-faint">Couldn&apos;t load notes.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoaded(null);
+                  setTries((n) => n + 1);
+                }}
+                className="rounded-md border border-cal-field-line px-2 py-1 text-xs font-medium text-cal-ink-2 [@media(hover:none)]:min-h-11"
+              >
+                Try again
+              </button>
+            </div>
           ) : (
             <VisitNotes
               key={item.id}

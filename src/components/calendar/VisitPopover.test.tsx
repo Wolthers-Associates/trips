@@ -109,7 +109,7 @@ describe("VisitPopover notes", () => {
 
   it("has no Notes section, and asks for none, on a free-text visit", async () => {
     show(freeTextVisit);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save status" })).toBeInTheDocument());
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("Loading notes…")).toBeNull();
     expect(notesCalls()).toEqual([]);
@@ -124,8 +124,48 @@ describe("VisitPopover notes", () => {
     expect(await screen.findByText("Couldn't load notes.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Notes" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Confirmed" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save status" }));
     await waitFor(() => expect(h.setStatus).toHaveBeenCalledWith("v1", "confirmed", ""));
+  });
+
+  it("tries loading the notes again from Couldn't load notes.", async () => {
+    replies.v1 = new TypeError("Failed to fetch");
+    show();
+    expect(await screen.findByText("Couldn't load notes.")).toBeInTheDocument();
+    replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(retry.className).toContain("[@media(hover:none)]:min-h-11");
+    fireEvent.click(retry);
+    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    const section = await screen.findByRole("region", { name: "Notes" });
+    expect(within(section).getByText("Bought 300 bags")).toBeInTheDocument();
+    expect(notesCalls()).toEqual(["/api/visit-notes?itemId=v1", "/api/visit-notes?itemId=v1"]);
+    expect(screen.queryByText("Couldn't load notes.")).toBeNull();
+  });
+
+  it("says again when trying again fails too", async () => {
+    replies.v1 = 500;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(notesCalls()).toHaveLength(2));
+    expect(await screen.findByText("Couldn't load notes.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("calls its own Save button Save status, so it isn't taken for a note's Save", async () => {
+    show();
+    await screen.findByRole("region", { name: "Notes" });
+    expect(screen.getByRole("button", { name: "Save status" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    // The composer's Save is the only one called Save.
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
+  });
+
+  it("heads the popover with the visit, and the Notes under it", async () => {
+    show();
+    await screen.findByRole("region", { name: "Notes" });
+    expect(screen.getByRole("heading", { level: 2, name: "Cooxupé" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Notes" })).toBeInTheDocument();
   });
 
   it("shows note times on the trip's clock", async () => {
