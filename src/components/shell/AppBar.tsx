@@ -32,19 +32,25 @@ export default function AppBar({
   return (
     <nav aria-label="Main" className="sticky top-0 z-20 bg-bar text-on-bar">
       <div className="relative mx-auto flex h-[60px] max-w-[1240px] items-center gap-4 px-8 max-[600px]:h-14 max-[600px]:gap-3 max-[600px]:pl-4 max-[600px]:pr-1.5">
-        <Link href="/" className="flex flex-none items-center">
-          <Image
-            src="/images/logos/wolthers-logo-off-white.svg"
-            alt="Wolthers & Associates"
-            width={140}
-            height={30}
-            priority
-            unoptimized
-            className="h-[30px] w-auto max-[600px]:h-[26px]"
-          />
-        </Link>
-        <span aria-hidden className={separator} />
-        <span className="hidden text-[17px] font-semibold tracking-[-0.01em] max-[600px]:block">{currentLabel}</span>
+        {/* On a phone the logo and the section's name sit in the middle of the bar, ☰ at the right. */}
+        <div
+          data-bar-brand=""
+          className="flex flex-none items-center gap-4 max-[600px]:absolute max-[600px]:left-1/2 max-[600px]:top-1/2 max-[600px]:-translate-x-1/2 max-[600px]:-translate-y-1/2 max-[600px]:gap-3"
+        >
+          <Link href="/" className="flex flex-none items-center">
+            <Image
+              src="/images/logos/wolthers-logo-off-white.svg"
+              alt="Wolthers & Associates"
+              width={140}
+              height={30}
+              priority
+              unoptimized
+              className="h-[30px] w-auto max-[600px]:h-[26px]"
+            />
+          </Link>
+          <span aria-hidden className={separator} />
+          <span className="hidden whitespace-nowrap text-[17px] font-semibold tracking-[-0.01em] max-[600px]:block">{currentLabel}</span>
+        </div>
 
         <ul className="m-0 flex list-none gap-1 p-0 max-[600px]:hidden">
           {menuFor(audience).map((m) => {

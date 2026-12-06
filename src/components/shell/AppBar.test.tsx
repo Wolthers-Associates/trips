@@ -58,6 +58,14 @@ describe("AppBar", () => {
     }
   });
 
+  it("on a phone centres the logo and the section's name in the bar", () => {
+    const { container } = render(<AppBar current="trips" name="Daniel Wolthers" theme="auto" />);
+    const brand = container.querySelector<HTMLElement>("[data-bar-brand]")!;
+    expect(brand).toContainElement(screen.getByRole("img", { name: "Wolthers & Associates" }));
+    expect(brand).toHaveTextContent("Trips");
+    for (const c of ["max-[600px]:absolute", "max-[600px]:left-1/2", "max-[600px]:-translate-x-1/2"]) expect(brand.className).toContain(c);
+  });
+
   it("shows initials on the button", () => {
     renderBar();
     expect(screen.getByRole("button", { name: /Daniel/ })).toHaveTextContent("DW");
