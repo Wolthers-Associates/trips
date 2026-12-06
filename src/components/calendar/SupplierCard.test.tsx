@@ -61,11 +61,19 @@ describe("SupplierCard", () => {
     expect(screen.getByText("Patrocínio, MG")).toBeTruthy();
   });
 
-  it("leaves out the name and town when the panel around it already shows them", async () => {
-    render(<SupplierCard companyId="c1" tripKey="K" host={null} heading={false} />);
+  it("in the visit panel: no name or town (the panel's heading gives them) and no frame, so it spans the panel", async () => {
+    const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} inPanel />);
     await screen.findByText(`${year}, all clients`);
     expect(screen.queryByText("EXPOCACCER")).toBeNull();
     expect(screen.queryByText("Patrocínio, MG")).toBeNull();
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).not.toMatch(/\bborder\b|\bp-3\.5\b|\brounded-xl\b/);
+  });
+
+  it("on its own: framed, with the name and town", async () => {
+    const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} />);
+    await screen.findByText("EXPOCACCER");
+    expect((container.firstElementChild as HTMLElement).className).toMatch(/\bborder\b/);
   });
 
   it("shows an error line when the numbers can't be loaded", async () => {

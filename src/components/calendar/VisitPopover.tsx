@@ -52,7 +52,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
       {item.companyId && (
         // No hover on touch screens: the supplier card shows here instead, under the heading that names the visit.
         <div className="mt-3 hidden [@media(hover:none)]:block">
-          <SupplierCard companyId={item.companyId} tripKey={tripKey} heading={false} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
         </div>
       )}
       {addressOpen && item.companyId && (
