@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft, writeDraft } from "@/lib/notes/drafts";
+import { newNoteId } from "@/lib/notes/ids";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import LazyNoteEditor from "./LazyNoteEditor";
@@ -15,8 +16,8 @@ import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 // screen first opens, chosen here (a recording made with no signal needs a note to belong to), and kept in its
 // draft so "Continue your note" reuses it. The server has the note once its text is saved, or a photo or recording
 // went up first; from then on this composer edits that note. Whatever happens to a photo, the text stays.
-// What is typed is kept on the phone as a draft (by visit for a new note, by note once the server has it) until it
-// is saved or thrown away, so a reload or a closed popover doesn't lose it.
+// What is typed is kept on the phone as a draft (by visit for a new note, by note for an edit) until it is saved
+// or discarded: Close, a reload or a closed popover keeps it. Discarding is its own button, at the end.
 export default function NoteComposer({
   itemId,
   note,
@@ -55,7 +56,7 @@ export default function NoteComposer({
   // What this composer left last time, if anything.
   const [restored] = useState(() => readDraft(editing ? editDraftKey(draftOwner, note!.id) : newNoteDraftKey(draftOwner, itemId)));
   // A new note's id, until the server has the note: the one its draft kept, or a new one.
-  const [plannedId] = useState(() => restored?.noteId ?? note?.id ?? crypto.randomUUID());
+  const [plannedId] = useState(() => restored?.noteId ?? note?.id ?? newNoteId());
   const [doc, setDoc] = useState<NoteDoc>(restored?.doc ?? note?.content ?? EMPTY_DOC);
   const [share, setShare] = useState(note?.shareWithHost ?? false);
   const [template, setTemplate] = useState<string | null>(restored?.template ?? null);
@@ -67,26 +68,23 @@ export default function NoteComposer({
   const creating = useRef<Promise<string | null> | null>(null);
   const picker = useRef<{ open(): void }>(null);
   // The note as saved: a restored draft counts as a change.
-  const startedWith = useRef(note?.content ?? EMPTY_DOC);
+  const [startedWith] = useState(note?.content ?? EMPTY_DOC);
 
   /** The note's id on the server, once it is there. */
   const noteId = note?.id ?? createdId;
   const empty = docText(doc) === "";
-  const newKey = newNoteDraftKey(draftOwner, itemId);
-  const draftKey = noteId ? editDraftKey(draftOwner, noteId) : newKey;
+  const changed = doc !== startedWith;
+  const draftKey = editing ? editDraftKey(draftOwner, note!.id) : newNoteDraftKey(draftOwner, itemId);
 
   // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was. A new
-  // note's draft carries its planned id; once the server has the note, the draft is that note's.
+  // note's draft carries its id (the one the server has it under, once it does), so "Continue your note" opens
+  // that note again, still as a new note.
   useEffect(() => {
-    if (editing ? doc === startedWith.current : empty) removeDraft(draftKey);
-    else writeDraft(draftKey, { doc, template, noteId: noteId ? null : plannedId });
-    if (!editing && noteId) removeDraft(newKey);
-  }, [doc, template, draftKey, newKey, editing, empty, noteId, plannedId]);
+    if (editing ? !changed : empty) removeDraft(draftKey);
+    else writeDraft(draftKey, { doc, template, noteId: editing ? null : (noteId ?? plannedId) });
+  }, [doc, template, draftKey, editing, changed, empty, noteId, plannedId]);
 
-  function dropDraft() {
-    removeDraft(draftKey);
-    if (!editing) removeDraft(newKey);
-  }
+  const dropDraft = () => removeDraft(draftKey);
 
   function change(next: NoteDoc) {
     setDoc(next);
@@ -135,7 +133,6 @@ export default function NoteComposer({
       const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : { newId: plannedId }), content: doc, shareWithHost: share, template });
       if (!res.ok) return setError(res.error);
       dropDraft();
-      if (id) removeDraft(editDraftKey(draftOwner, id));
       onSaved();
     } catch {
       setError(COPY.offline);
@@ -144,12 +141,17 @@ export default function NoteComposer({
     }
   }
 
-  // Close: as Cancel was. An edit asks before dropping changes; a new note asks before dropping typed text, or,
-  // once the server has it, before deleting it with whatever went up.
-  async function close() {
+  // Close keeps what was typed, as its draft (the effect above has written it), and asks nothing.
+  function close() {
+    if (!uploading) onCancel();
+  }
+
+  // Discard: an edit asks before dropping its changes; a new note asks before dropping typed text, or, once the
+  // server has it, before deleting it with whatever went up.
+  async function discard() {
     if (uploading) return;
     if (editing) {
-      if (doc !== startedWith.current && !window.confirm("Discard your changes?")) return;
+      if (changed && !window.confirm("Discard your changes?")) return;
       dropDraft();
       return onCancel();
     }
@@ -176,7 +178,7 @@ export default function NoteComposer({
       title={visit.title}
       when={visit.when}
       surface={surface}
-      onClose={() => void close()}
+      onClose={close}
       closeDisabled={uploading}
       actions={
         <button
@@ -250,6 +252,19 @@ export default function NoteComposer({
         hideAdd
         pickerRef={picker}
       />
+      {/* Last in the body, after the photos (and recordings): a quiet way to throw the note, or the changes, away. */}
+      {(!editing || changed) && (
+        <div className="pt-2">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => void discard()}
+            className={`rounded-md py-1.5 text-xs font-medium underline-offset-2 hover:underline disabled:opacity-50 ${tone.error} ${TAP}`}
+          >
+            {editing ? "Discard changes" : "Discard this note"}
+          </button>
+        </div>
+      )}
     </NoteScreen>
   );
 }

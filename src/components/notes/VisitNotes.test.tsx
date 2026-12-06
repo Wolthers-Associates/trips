@@ -28,6 +28,8 @@ vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
 import VisitNotes from "./VisitNotes";
 
 const NO_SIGNAL = "No signal? The photo didn't upload. Your text is still here — try again.";
+/** A note's id as the server gives it back. */
+const SERVER_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 
 const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -349,25 +351,29 @@ describe("VisitNotes: writing a note", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("Close with typed text keeps the draft", async () => {
+  it("Close keeps the typed note as a draft and closes without asking", async () => {
     const NEW_KEY = `trips:note-draft:${OWNER}:new:i1`;
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.spyOn(window, "confirm");
     show();
     paste(await openComposer(), "Draft");
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).toHaveBeenLastCalledWith("Discard this note?");
-    // Refused: the screen and the draft stay.
-    expect(noteScreen()).toBeInTheDocument();
-    expect(composerBox()).toHaveTextContent("Draft");
-    expect(localStorage.getItem(NEW_KEY)).toContain("Draft");
-    // Escape is Close too.
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(noteScreen()).toBeInTheDocument();
-    confirm.mockReturnValue(true);
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+    expect(confirm).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+    const kept = JSON.parse(localStorage.getItem(NEW_KEY)!);
+    expect(JSON.stringify(kept.doc)).toContain("Draft");
+    expect(kept.noteId).toMatch(UUID_RE);
+    // It comes back through Continue your note; Escape is Close too.
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Draft");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    // With its planned id.
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    await screen.findByRole("textbox", { name: "Note" });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][1]).toMatchObject({ newId: kept.noteId, content: doc(p("Draft")) });
     expect(h.deleteNote).not.toHaveBeenCalled();
   });
 
@@ -499,18 +505,31 @@ describe("VisitNotes: the note screen", () => {
       expect(cards()).toHaveLength(1);
     });
 
-    it("Close asks before deleting it, with its photos and recordings", async () => {
+    it("Discard this note on a note already on the server asks with photos and recordings and deletes it", async () => {
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       show({ initial: [ON_SERVER, NEWER] });
       fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
       await screen.findByRole("textbox", { name: "Note" });
-      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
       expect(confirm).toHaveBeenLastCalledWith("Discard this note, its photos and recordings?");
       expect(h.deleteNote).not.toHaveBeenCalled();
+      expect(noteScreen()).toBeInTheDocument();
       confirm.mockReturnValue(true);
-      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
       await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith(PLANNED));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)).toBeNull();
+    });
+
+    it("Close keeps the typed text over it, for Continue your note", async () => {
+      show({ initial: [ON_SERVER, NEWER] });
+      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+      paste(await screen.findByRole("textbox", { name: "Note" }), "More ");
+      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+      expect(h.deleteNote).not.toHaveBeenCalled();
+      expect(JSON.parse(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)!)).toMatchObject({ noteId: PLANNED });
+      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+      expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("More Typed offline");
     });
   });
 
@@ -575,10 +594,12 @@ describe("VisitNotes: photos on a new note", () => {
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard this note" })).toBeDisabled();
     expect(screen.getByText("Uploading…")).toBeInTheDocument();
     await act(async () => finish());
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Discard this note" })).toBeEnabled();
     expect(screen.queryByText("Uploading…")).toBeNull();
   });
 
@@ -606,24 +627,52 @@ describe("VisitNotes: photos on a new note", () => {
     }
   });
 
-  it("discards a new note already saved for its photos on Close, after asking", async () => {
+  it("Discard this note on a new note saved for its photos asks, deletes it and reloads", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     show();
     paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Discard this note" })).toBeEnabled());
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard this note" }));
     expect(confirm).toHaveBeenLastCalledWith("Discard this note, its photos and recordings?");
     expect(h.deleteNote).not.toHaveBeenCalled();
     expect(composerBox()).toHaveTextContent("Whiteboard");
 
     confirm.mockReturnValue(true);
     const before = listCalls().length;
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard this note" }));
     await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("n-new"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(listCalls().length).toBeGreaterThan(before);
+  });
+
+  it("Close on a new note its photo saved keeps it, and Continue your note opens it again", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    h.save.mockResolvedValue({ ok: true, value: { noteId: SERVER_ID } });
+    const saved = note(SERVER_ID, { content: doc(p("Whiteboard")), text: "Whiteboard", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T12:00:00Z" });
+    listDefault = { notes: [NEWER, saved], canWrite: true };
+    show({ initial: [NEWER] });
+    paste(await openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+    paste(composerBox(), "More ");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    // (Where jsdom pastes depends on its caret; both pieces are there.)
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(box).toHaveTextContent("Whiteboard");
+    expect(box).toHaveTextContent("More");
+    expect(cards()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    expect(h.save.mock.calls[1]).toEqual(["i1", { noteId: SERVER_ID, content: expect.anything(), shareWithHost: false, template: null }]);
+    expect(JSON.stringify(h.save.mock.calls[1][1].content)).toContain("More");
   });
 
   it("keeps the typed text when the photo doesn't upload, and removes the photo's row", async () => {
@@ -671,14 +720,29 @@ describe("VisitNotes: drafts kept through a reload", () => {
     expect(localStorage.getItem(NEW_KEY)).toContain("Field notes");
   });
 
-  it("clears the draft when the note is discarded, and says Add a note again", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("Discard this note asks, then drops the draft", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     show();
-    paste(await openComposer(), "Not this one");
+    const box = await openComposer();
+    // At the end of the screen's body, a quiet danger action.
+    const discard = within(noteScreen()).getByRole("button", { name: "Discard this note" });
+    expect(noteScreen().querySelector("[data-note-footer]")).not.toContainElement(discard);
+    expect(box.compareDocumentPosition(discard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(discard.className).toContain("text-cal-error-ink");
+    expect(discard.className).toContain("[@media(hover:none)]:min-h-11");
+    paste(box, "Not this one");
     expect(localStorage.getItem(NEW_KEY)).toContain("Not this one");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(discard);
+    expect(confirm).toHaveBeenLastCalledWith("Discard this note?");
+    // Refused: the screen and the draft stay.
+    expect(noteScreen()).toBeInTheDocument();
+    expect(localStorage.getItem(NEW_KEY)).toContain("Not this one");
+    confirm.mockReturnValue(true);
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(localStorage.getItem(NEW_KEY)).toBeNull();
     expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(h.deleteNote).not.toHaveBeenCalled();
   });
 
   it("keeps no draft of a composer opened and left empty", async () => {
@@ -701,14 +765,18 @@ describe("VisitNotes: drafts kept through a reload", () => {
     expect(screen.getByRole("button", { name: "Continue your note" })).toBeInTheDocument();
   });
 
-  it("keeps changes to a saved note under that note, and asks before throwing them away", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("keeps changes to a saved note under that note, through Close or a reload", async () => {
+    const confirm = vi.spyOn(window, "confirm");
     const first = show({ initial: [MINE] });
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
     paste(await screen.findByRole("textbox", { name: "Note" }), " and more");
     expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
     // A new note's draft is a different thing.
     expect(localStorage.getItem(NEW_KEY)).toBeNull();
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
     first.unmount();
     show({ initial: [MINE] });
     expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
@@ -719,26 +787,26 @@ describe("VisitNotes: drafts kept through a reload", () => {
     const box = await screen.findByRole("textbox", { name: "Note" });
     expect(box).toHaveTextContent("and more");
     expect(box).toHaveTextContent("Text of mine");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(confirm).toHaveBeenLastCalledWith("Discard your changes?");
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
-    confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toBeNull();
+    // A restored change counts as a change.
+    expect(within(noteScreen()).getByRole("button", { name: "Discard changes" })).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("moves the draft to the note once its first photo has saved it, and clears it on Save", async () => {
+  it("keeps a new note's draft, with the id the server has it under, once its first photo has saved it, and clears it on Save", async () => {
+    h.save.mockResolvedValue({ ok: true, value: { noteId: SERVER_ID } });
     show();
     paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
     paste(composerBox(), " and more");
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:n-new`)).toContain("Whiteboard and more");
+    // Still a new note, for Continue your note: under the visit, with the note's id.
+    expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toMatchObject({ noteId: SERVER_ID });
+    expect(localStorage.getItem(NEW_KEY)).toContain("Whiteboard and more");
+    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:${SERVER_ID}`)).toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:n-new`)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(NEW_KEY)).toBeNull());
   });
 
   it("never gives one person's draft to the next one signed in on the same phone", async () => {
@@ -795,6 +863,30 @@ describe("VisitNotes: editing and deleting", () => {
     expect(h.save.mock.calls[0][1]).toMatchObject({ noteId: "mine", shareWithHost: false });
     expect(h.save.mock.calls[0][1]).not.toHaveProperty("newId");
     expect(JSON.stringify(h.save.mock.calls[0][1].content)).toContain("Text of mine");
+  });
+
+  it("Discard changes appears only after a change and asks", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const EDIT_KEY = `trips:note-draft:${OWNER}:edit:mine`;
+    show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(within(noteScreen()).queryByRole("button", { name: "Discard changes" })).toBeNull();
+    expect(within(noteScreen()).queryByRole("button", { name: "Discard this note" })).toBeNull();
+    paste(box, "Changed: ");
+    const discard = within(noteScreen()).getByRole("button", { name: "Discard changes" });
+    expect(discard.className).toContain("text-cal-error-ink");
+    fireEvent.click(discard);
+    expect(confirm).toHaveBeenLastCalledWith("Discard your changes?");
+    expect(noteScreen()).toBeInTheDocument();
+    expect(localStorage.getItem(EDIT_KEY)).toContain("Changed");
+    confirm.mockReturnValue(true);
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem(EDIT_KEY)).toBeNull();
+    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.deleteNote).not.toHaveBeenCalled();
   });
 
   it("goes back to the note, unchanged, on Close", () => {
