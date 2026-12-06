@@ -55,6 +55,13 @@ export function formatClock(min: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** "Mon, 14 Dec · 09:00–11:00"; the start alone without an end, the day alone without a time. */
+export function formatWhen(day: string, startMin: number | null, endMin: number | null): string {
+  if (startMin == null) return formatDayDate(day);
+  const hours = endMin == null ? formatClock(startMin) : `${formatClock(startMin)}–${formatClock(endMin)}`;
+  return `${formatDayDate(day)} · ${hours}`;
+}
+
 export function tripDays(startDate: string, endDate: string): string[] {
   const days: string[] = [];
   const end = utcDate(endDate).getTime();

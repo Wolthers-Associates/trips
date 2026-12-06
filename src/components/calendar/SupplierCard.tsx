@@ -78,22 +78,26 @@ export default function SupplierCard({
   tripKey,
   host,
   hostPicker,
+  heading = true,
 }: {
   companyId: string;
   tripKey: string;
   host: { name: string; role: string | null } | null;
   hostPicker?: React.ReactNode;
+  /** False inside the visit panel, whose own heading names the visit and its town. */
+  heading?: boolean;
 }) {
   const stats = useSupplierStats(companyId, tripKey);
   const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
   const data = typeof stats === "object" && stats !== null ? stats : null;
-  const sub = data ? [data.legalName !== data.name ? data.legalName : null, companyPlace(data.town, data.state)].filter(Boolean).join(" · ") : "";
+  // The trade name only, never the legal name.
+  const place = data ? companyPlace(data.town, data.state) : null;
 
   return (
     <div className="w-full rounded-xl border border-cal-border bg-cal-card p-3.5 text-cal-ink">
-      {data && <div className="text-sm font-semibold">{data.name}</div>}
-      {sub && <div className="text-[11px] text-cal-ink-3">{sub}</div>}
-      <div className="mt-2 flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5">
+      {heading && data && <div className="text-sm font-semibold">{data.name}</div>}
+      {heading && place && <div className="text-[11px] text-cal-ink-3">{place}</div>}
+      <div className={`${heading ? "mt-2 " : ""}flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5`}>
         {hostPicker ? (
           <div className="min-w-0 flex-1">
             <div className="text-[11px] text-cal-ink-3">Hosted by</div>

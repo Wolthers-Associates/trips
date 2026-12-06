@@ -40,8 +40,11 @@ describe("CompanyGroupList", () => {
     const onPick = vi.fn();
     const one: CompanyGroup = { key: "id:x", label: "Sol", offices: [hit({ id: "x", name: "Sol Ltda", fantasyName: "Sol", city: "Franca", state: "SP" })] };
     render(<CompanyGroupList groups={[one]} onPick={onPick} />);
-    expect(screen.getByText(/Franca, SP/)).toBeInTheDocument();
+    expect(screen.getByText("Franca, SP")).toBeInTheDocument();
     expect(screen.queryByText(/location/)).toBeNull();
+    // The trade name only, never the legal name, not even in the tooltip.
+    expect(screen.queryByText(/Ltda/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Sol/ }).getAttribute("title")).not.toMatch(/Ltda/);
     fireEvent.click(screen.getByRole("button", { name: /Sol/ }));
     expect(onPick).toHaveBeenCalledWith(one.offices[0]);
   });

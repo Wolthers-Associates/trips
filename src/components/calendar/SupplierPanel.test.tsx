@@ -71,15 +71,16 @@ describe("SupplierPanel", () => {
       expect(fetchMock.mock.calls[0][0]).toContain("grouped=1");
       expect(fetchMock.mock.calls[0][0]).not.toContain("role=host");
     });
-    it("shows the legal name under a different display name", async () => {
+    it("shows the trade name only, never the legal name", async () => {
       await search([hit({ id: "x", name: "Exportadora X Ltda", fantasyName: "XPORT" })], "xp");
       expect(screen.getByText("XPORT")).toBeInTheDocument();
-      expect(screen.getByText(/Exportadora X Ltda/)).toBeInTheDocument();
+      expect(screen.queryByText(/Exportadora X Ltda/)).toBeNull();
+      expect(screen.getByText("XPORT").closest("button")!.title).not.toContain("Exportadora");
     });
     it("tells branches apart: town and state first, address and country on hover", async () => {
       await search([hit({ id: "s", name: "COOP. REG. DOS CAFEIC. EM GUAXUPE LTDA", fantasyName: "COOXUPE", city: "Santos", state: "SP", country: "Brazil", address: "Rua XV de Novembro, 95" })], "guaxupe");
       const row = screen.getByText("COOXUPE").closest("button")!;
-      expect(screen.getByText(/^Santos, SP · COOP\. REG/)).toBeInTheDocument();
+      expect(screen.getByText("Santos, SP")).toBeInTheDocument();
       expect(row.title).toContain("Rua XV de Novembro, 95");
       expect(row.title).toContain("Santos, SP, Brazil");
       expect(row.title.split("\n")[0]).toBe("COOXUPE");

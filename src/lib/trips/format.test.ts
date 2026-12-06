@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, formatWhen, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -46,6 +46,16 @@ describe("format", () => {
     expect(formatShortDate("2027-07-06")).toBe("Tue 6 Jul");
     process.env.TZ = "Asia/Tokyo";
     expect(tripDays("2027-07-06", "2027-07-07")).toEqual(["2027-07-06", "2027-07-07"]);
+  });
+});
+
+describe("formatWhen", () => {
+  it("gives the day and the hours", () => {
+    expect(formatWhen("2026-12-14", 540, 660)).toBe("Mon, 14 Dec · 09:00–11:00");
+  });
+  it("gives the start alone when there is no end, and the day alone when there is no time", () => {
+    expect(formatWhen("2026-12-14", 545, null)).toBe("Mon, 14 Dec · 09:05");
+    expect(formatWhen("2026-12-14", null, null)).toBe("Mon, 14 Dec");
   });
 });
 
