@@ -77,10 +77,12 @@ export default function SupplierCard({
   companyId,
   tripKey,
   host,
+  hostPicker,
 }: {
   companyId: string;
   tripKey: string;
   host: { name: string; role: string | null } | null;
+  hostPicker?: React.ReactNode;
 }) {
   const stats = useSupplierStats(companyId, tripKey);
   const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
@@ -92,7 +94,12 @@ export default function SupplierCard({
       {data && <div className="text-sm font-semibold">{data.name}</div>}
       {sub && <div className="text-[11px] text-cal-ink-3">{sub}</div>}
       <div className="mt-2 flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5">
-        {host ? (
+        {hostPicker ? (
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] text-cal-ink-3">Hosted by</div>
+            {hostPicker}
+          </div>
+        ) : host ? (
           <>
             <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-full bg-brand text-[10px] font-semibold text-white">{initials(host.name)}</span>
             <div className="min-w-0">

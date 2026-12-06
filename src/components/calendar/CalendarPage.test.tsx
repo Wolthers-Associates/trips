@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
@@ -251,10 +251,18 @@ describe("CalendarPage", () => {
         fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
         fireEvent.click(screen.getByRole("menuitem", { name: "Start here (pick up)…" }));
       };
-      afterEach(() => vi.restoreAllMocks());
+      // jsdom has no matchMedia: a placeholder lets spyOn stub it, and it goes again after each
+      // test, so later tests don't find a matchMedia that answers null.
+      const hadMatchMedia = typeof window.matchMedia === "function";
+      beforeEach(() => {
+        if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+        if (!hadMatchMedia) delete (window as { matchMedia?: unknown }).matchMedia;
+      });
 
       it("scrolls the drawer into view when the menu opens a view in it", () => {
-        if (!window.matchMedia) window.matchMedia = (() => null) as never;
         stubWidth(false);
         const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
         render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
@@ -264,7 +272,6 @@ describe("CalendarPage", () => {
       });
 
       it("doesn't scroll from 1024px, where the drawer is beside the grid", () => {
-        if (!window.matchMedia) window.matchMedia = (() => null) as never;
         stubWidth(true);
         const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
         render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);

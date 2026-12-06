@@ -64,14 +64,19 @@ export default function CompanyGroupList({
               <ul className="border-t border-cal-line pl-3">
                 {g.offices.map((h) => {
                   const display = companyDisplayName(h.name, h.fantasyName);
+                  const address = h.address?.trim();
                   const place = companyPlace(h.city, h.state);
+                  // An office sys has no address or town for would otherwise be an empty row.
+                  const unplaced = !address && !place;
+                  const where = place ?? h.country?.trim();
                   return (
                     <li key={h.id}>
                       <button type="button" title={tip(h)} disabled={disabled} onClick={() => onPick(h)} className={btn}>
                         <span className="min-w-0 flex-1">
                           {display !== g.label && <span className="block truncate text-xs font-semibold">{display}</span>}
-                          {h.address?.trim() && <span className="block truncate text-xs">{h.address.trim()}</span>}
-                          {place && <span className="block truncate text-[11px] text-cal-ink-3">{place}</span>}
+                          {address && <span className="block truncate text-xs">{address}</span>}
+                          {where && <span className="block truncate text-[11px] text-cal-ink-3">{where}</span>}
+                          {unplaced && <span className="block truncate text-[11px] italic text-cal-ink-3">No address or town in sys</span>}
                         </span>
                         {listed(h.id) && mark}
                       </button>

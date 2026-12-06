@@ -46,6 +46,30 @@ describe("CompanyGroupList", () => {
     expect(onPick).toHaveBeenCalledWith(one.offices[0]);
   });
 
+  it("an office with no other name, address or town still shows a readable row", () => {
+    const bare: CompanyGroup = {
+      key: "minasul",
+      label: "Minasul",
+      offices: [hit({ id: "m1", name: "Minasul", city: "Varginha", state: "MG" }), hit({ id: "m2", name: "Minasul", country: null })],
+    };
+    const onPick = vi.fn();
+    render(<CompanyGroupList groups={[bare]} onPick={onPick} />);
+    fireEvent.click(screen.getByRole("button", { name: /Minasul/ }));
+    const rows = screen.getAllByRole("button").slice(1);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.textContent?.trim()).not.toBe("");
+    expect(rows[1]).toHaveTextContent("No address or town in sys");
+    fireEvent.click(rows[1]);
+    expect(onPick).toHaveBeenCalledWith(bare.offices[1]);
+  });
+
+  it("shows the country when an office has no address or town", () => {
+    const abroad: CompanyGroup = { key: "x", label: "Sol", offices: [hit({ id: "s1", name: "Sol", city: "Franca", state: "SP" }), hit({ id: "s2", name: "Sol", country: "Colombia" })] };
+    render(<CompanyGroupList groups={[abroad]} onPick={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Sol/ }));
+    expect(screen.getByText("Colombia")).toBeInTheDocument();
+  });
+
   it("marks listed offices", () => {
     render(<CompanyGroupList groups={[group]} onPick={vi.fn()} listedIds={["c"]} />);
     fireEvent.click(screen.getByRole("button", { name: /Cooxupé/ }));
