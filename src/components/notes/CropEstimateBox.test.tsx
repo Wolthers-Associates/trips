@@ -122,13 +122,36 @@ describe("CropEstimateBox", () => {
     expect(onAdded).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a figure it can't read as such, for the server to refuse", async () => {
+  it.each([
+    [".5", 0.5],
+    ["4.", 4],
+    [",5", 0.5],
+    ["4,", 4],
+    [" 4,25 ", 4.25],
+  ])("reads %j as %s million bags", async (typed, bags) => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "26/27" }));
-    fireEvent.change(arabica(), { target: { value: "4.2.1" } });
+    fireEvent.change(arabica(), { target: { value: typed } });
+    expect(screen.getByText(`Total ${bags}`)).toBeInTheDocument();
     fireEvent.click(addButton());
-    await waitFor(() => expect(h.add).toHaveBeenCalled());
-    expect(h.add.mock.calls[0][1]).toEqual({ crop: "26/27", arabica: Number.NaN, conilon: null });
+    await waitFor(() => expect(h.add).toHaveBeenCalledWith("n1", { crop: "26/27", arabica: bags, conilon: null }));
+  });
+
+  it.each([
+    ["a figure it can't read", { arabica: "4.2.1" }, "Type arabica as a number, like 4.2."],
+    ["a conilon it can't read", { arabica: "4", conilon: "1,5,0" }, "Type conilon as a number, like 1.5."],
+    ["150", { arabica: "150" }, "Figures are million bags, between 0 and 150."],
+    ["0", { conilon: "0" }, "Figures are million bags, between 0 and 150."],
+    ["a figure that rounds to 0", { arabica: "0.0004" }, "Figures are million bags, between 0 and 150."],
+    ["no figure", {}, "Give arabica, conilon or both."],
+  ])("says what's wrong with %s itself, without asking the server", async (_, typed: { arabica?: string; conilon?: string }, message) => {
+    show();
+    if (typed.arabica) fireEvent.change(arabica(), { target: { value: typed.arabica } });
+    if (typed.conilon) fireEvent.change(conilon(), { target: { value: typed.conilon } });
+    fireEvent.click(addButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(h.add).not.toHaveBeenCalled();
+    // The figures stay, to be corrected.
+    if (typed.arabica) expect(arabica()).toHaveValue(typed.arabica);
   });
 
   it("shows a note that already sent its estimate as added, with what was sent", () => {

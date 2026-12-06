@@ -13,11 +13,21 @@ type Sent = NonNullable<VisitNote["cropEstimate"]>;
 const BAGS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 const bagsText = (v: number | null) => (v === null || Number.isNaN(v) ? "—" : BAGS.format(v));
 
-/** What was typed, in million bags: null when blank, NaN when it isn't a number (the server refuses it). "4,2" is 4.2. */
+/** What was typed, in million bags: null when blank, NaN when it isn't a number. "4,2" is 4.2; ".5" and "4." count. */
 function parseBags(text: string): number | null {
   const t = text.trim();
   if (t === "") return null;
-  return /^\d+([.,]\d+)?$/.test(t) ? Number(t.replace(",", ".")) : Number.NaN;
+  return /^(\d+([.,]\d*)?|[.,]\d+)$/.test(t) ? Number(t.replace(",", ".")) : Number.NaN;
+}
+
+/** As the server checks them (sys keeps three decimals): what's wrong with the figures, or null. */
+function figuresProblem(arabica: number | null, conilon: number | null): string | null {
+  if (Number.isNaN(arabica)) return "Type arabica as a number, like 4.2.";
+  if (Number.isNaN(conilon)) return "Type conilon as a number, like 1.5.";
+  if (arabica === null && conilon === null) return "Give arabica, conilon or both.";
+  const inRange = (v: number | null) => v === null || (Math.round(v * 1000) / 1000 > 0 && Math.round(v * 1000) / 1000 < 150);
+  if (!inRange(arabica) || !inRange(conilon)) return "Figures are million bags, between 0 and 150.";
+  return null;
 }
 
 function totalOf(arabica: number | null, conilon: number | null): number | null {
@@ -92,6 +102,9 @@ export default function CropEstimateBox({
   const crops = [visitCrop, nextCrop(visitCrop)];
 
   async function add() {
+    // Said here, before the server is asked.
+    const problem = figuresProblem(a, c);
+    if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     try {
