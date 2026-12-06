@@ -17,6 +17,7 @@ import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
+import VisitHostPicker from "./VisitHostPicker";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
@@ -272,7 +273,13 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
                 />
               );
               return item.kind === "visit" && item.companyId ? (
-                <SupplierHover companyId={item.companyId} tripKey={trip.key} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null}>
+                <SupplierHover
+                  companyId={item.companyId}
+                  tripKey={trip.key}
+                  host={item.hostName ? { name: item.hostName, role: item.hostRole } : null}
+                  pinned={open?.id === item.id}
+                  hostSlot={<VisitHostPicker key={item.id} item={item} />}
+                >
                   {block}
                 </SupplierHover>
               ) : (

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useDndContext } from "@dnd-kit/core";
 import SupplierCard from "./SupplierCard";
+import { useCanHover } from "./useCanHover";
 
 const CARD_W = 260;
 const GAP = 8;
@@ -18,12 +19,16 @@ export default function SupplierHover({
   tripKey,
   host,
   touchButton = false,
+  pinned = false,
+  hostSlot,
   children,
 }: {
   companyId: string;
   tripKey: string;
   host: { name: string; role: string | null } | null;
   touchButton?: boolean;
+  pinned?: boolean;
+  hostSlot?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -32,15 +37,24 @@ export default function SupplierHover({
   const [pos, setPos] = useState<Pos | null>(null);
   const { active } = useDndContext();
   const dragging = active != null;
+  const canHover = useCanHover();
+  // Pinned (the visit is open): stays put and takes clicks, on screens that can hover.
+  const stuck = pinned && canHover;
 
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   }, []);
+  const stuckRef = useRef(stuck);
+  stuckRef.current = stuck;
   const close = useCallback(() => {
     clear();
     setPos(null);
   }, [clear]);
+  // Every close path except un-pinning and dragging goes through here.
+  const dismiss = useCallback(() => {
+    if (!stuckRef.current) close();
+  }, [close]);
   const place = useCallback(() => {
     const el = wrap.current;
     const anchor = el?.firstElementChild ?? el;
@@ -80,14 +94,27 @@ export default function SupplierHover({
 
   useEffect(() => clear, [clear]);
   useEffect(() => {
-    if (dragging) close();
-  }, [dragging, close]);
+    if (dragging) dismiss();
+  }, [dragging, dismiss]);
+
+  // Pinned: show at once, follow the anchor on scroll and resize, close when un-pinned.
+  useEffect(() => {
+    if (!stuck) return;
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      close();
+    };
+  }, [stuck, place, close]);
 
   useEffect(() => {
     if (!pos) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismiss();
     const onDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && !wrap.current?.contains(e.target)) close();
+      if (e.target instanceof Node && !wrap.current?.contains(e.target)) dismiss();
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
@@ -95,14 +122,14 @@ export default function SupplierHover({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
     };
-  }, [pos, close]);
+  }, [pos, dismiss]);
 
   return (
     <div
       ref={wrap}
       className={touchButton ? "relative" : "contents"}
       onPointerEnter={(e) => e.pointerType !== "touch" && !dragging && openSoon()}
-      onPointerLeave={(e) => e.pointerType !== "touch" && close()}
+      onPointerLeave={(e) => e.pointerType !== "touch" && dismiss()}
       onFocus={(e) => {
         // Keyboard focus only: a tap focuses too, and must not open the card.
         let keyboard = false;
@@ -111,7 +138,7 @@ export default function SupplierHover({
       }}
       onBlur={(e) => {
         if (e.relatedTarget instanceof Node && wrap.current?.contains(e.relatedTarget)) return;
-        close();
+        dismiss();
       }}
     >
       {children}
@@ -120,7 +147,7 @@ export default function SupplierHover({
           type="button"
           data-supplier-info=""
           aria-label="Supplier details"
-          onClick={() => (pos ? close() : place())}
+          onClick={() => (pos ? dismiss() : place())}
           className="absolute right-1 top-1 hidden h-6 w-6 place-items-center rounded-full text-xs text-accent [@media(hover:none)]:grid"
         >
           ⓘ
@@ -128,9 +155,9 @@ export default function SupplierHover({
       )}
       {pos && !dragging &&
         createPortal(
-          <div ref={cardRef} className="pointer-events-none fixed z-50" style={{ top: pos.top, left: pos.left, width: CARD_W }}>
-            <div className="shadow-xl rounded-xl">
-              <SupplierCard companyId={companyId} tripKey={tripKey} host={host} />
+          <div ref={cardRef} className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
+            <div className={`shadow-xl rounded-xl ${stuck ? "max-h-[calc(100dvh-16px)] overflow-y-auto" : ""}`}>
+              <SupplierCard companyId={companyId} tripKey={tripKey} host={host} hostPicker={stuck ? hostSlot : undefined} />
             </div>
           </div>,
           document.body,

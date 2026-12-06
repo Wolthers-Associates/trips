@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setVisitHostAction, setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
 import SupplierCard from "./SupplierCard";
-import HostPicker from "./HostPicker";
+import VisitHostPicker from "./VisitHostPicker";
+import { useCanHover } from "./useCanHover";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
 
 const OPTIONS: { value: VisitStatus; label: string }[] = [
@@ -15,10 +16,10 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
 
 export default function VisitPopover({ item, tripKey, onClose }: { item: PlanItem; tripKey: string; onClose: () => void }) {
   const router = useRouter();
+  const canHover = useCanHover();
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
-  const [host, setHost] = useState(item.hostContactId ?? "");
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +35,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
       {item.companyId && (
         // No hover on touch screens: the supplier card shows here instead.
         <div className="mb-3 hidden [@media(hover:none)]:block">
-          <SupplierCard companyId={item.companyId} tripKey={tripKey} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} />
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
         </div>
       )}
       <div className="flex items-start">
@@ -57,7 +58,6 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
           </button>
         ))}
       </div>
-      {item.companyId && <HostPicker itemId={item.id} companyId={item.companyId} value={host} onChange={setHost} />}
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -90,10 +90,6 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
           start(async () => {
             const result = await setVisitStatusAction(item.id, status, note);
             if (!result.ok) return setError(result.error);
-            if (host !== (item.hostContactId ?? "")) {
-              const hosted = await setVisitHostAction(item.id, host || null);
-              if (!hosted.ok) return setError(hosted.error);
-            }
             router.refresh();
             onClose();
           })
