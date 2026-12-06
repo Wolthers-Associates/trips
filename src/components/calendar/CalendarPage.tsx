@@ -5,7 +5,7 @@ import { makeDefaultIntro } from "@/lib/email/overview";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { TripView } from "@/lib/trips/types";
 import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
-import CalendarHeader from "./CalendarHeader";
+import CalendarHeader, { PHONE_BUTTON } from "./CalendarHeader";
 import DndCalendar from "./DndCalendar";
 import EmailOverviewDialog from "./EmailOverviewDialog";
 import { useHourScale } from "./useHourScale";
@@ -24,7 +24,7 @@ const LEGEND: { label: string; swatch: string }[] = [
 function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
   const [bodyRef, pxPerHour] = useHourScale();
   return (
-    <div className="p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
+    <div className="py-3 sm:p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
       <WeekGrid trip={trip} pxPerHour={pxPerHour} bodyRef={bodyRef} weather={weather} />
     </div>
   );
@@ -59,14 +59,15 @@ export default function CalendarPage({
       {/* Alone in a fragment: an element the server page made, rendered among these
           siblings, makes React warn for a missing key in development. */}
       <>{bar}</>
-      <main className="flex flex-1 flex-col p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
-        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-cal-border bg-cal-card lg:min-h-0 lg:rounded-b-none lg:border-b-0">
+      <main className="flex flex-1 flex-col sm:p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
+        {/* On a phone no frame and no margin: the calendar runs edge to edge under the bar. */}
+        <div className="flex flex-1 flex-col overflow-hidden bg-cal-card sm:rounded-xl sm:border sm:border-cal-border lg:min-h-0 lg:rounded-b-none lg:border-b-0">
           <CalendarHeader
             trip={trip}
             isStaff={isStaff}
             actions={
               isStaff && (
-                <button onClick={() => setEmailOpen(true)} className="rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white">
+                <button onClick={() => setEmailOpen(true)} className={`rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white ${PHONE_BUTTON}`}>
                   Email overview
                 </button>
               )

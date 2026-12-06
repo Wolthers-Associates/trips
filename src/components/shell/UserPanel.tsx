@@ -4,17 +4,30 @@ import Link from "next/link";
 import { forwardRef } from "react";
 import { initials } from "@/lib/trips/dashboard-model";
 import type { ThemePref } from "@/lib/prefs";
-import { menuFor, PROFILE_URL, type Audience, type MenuId } from "./menu";
+import { MENU_ROW, menuFor, PROFILE_URL, type Audience, type MenuId } from "./menu";
 import SignOutForm from "./SignOutForm";
 import ThemeSwitch from "./ThemeSwitch";
 
 const ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
-const linkRow = "flex w-full items-center gap-2.5 px-2.5 py-[9px] text-[13.5px] text-ink-2 hover:text-ink [&>svg]:text-ink-3";
 
-type Props = { current: MenuId; name: string; theme: ThemePref; onTheme: (theme: ThemePref) => void; audience?: Audience; email?: string; position?: string };
+type Props = {
+  current: MenuId;
+  name: string;
+  theme: ThemePref;
+  onTheme: (theme: ThemePref) => void;
+  audience?: Audience;
+  email?: string;
+  position?: string;
+  /** The page's own actions, under the menu on phones, where the page has no room for them (a trip's Rename key and Delete trip). */
+  pageActions?: React.ReactNode;
+  pageLabel?: string;
+};
 
 // The account panel under the bar. On phones it also carries the menu, since the bar has room only for the current section.
-const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current, name, theme, onTheme, audience = "staff", email, position = "right-6 top-[58px]" }, ref) {
+const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel(
+  { current, name, theme, onTheme, audience = "staff", email, position = "right-6 top-[58px]", pageActions, pageLabel },
+  ref,
+) {
   return (
     <div
       ref={ref}
@@ -44,6 +57,13 @@ const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current
         )}
       </div>
 
+      {pageActions && (
+        <div role="group" aria-label={pageLabel} className="mb-1 hidden border-b border-line pb-1.5 max-[600px]:grid">
+          {pageLabel && <div className="px-2.5 pb-0.5 pt-1.5 text-xs font-medium text-ink-3">{pageLabel}</div>}
+          {pageActions}
+        </div>
+      )}
+
       <div className="flex items-center gap-[11px] p-2.5">
         <span className="grid h-9 w-9 place-items-center rounded-full bg-brand text-xs font-semibold text-white">{initials(name)}</span>
         <div>
@@ -59,7 +79,7 @@ const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current
 
       <div className="grid border-t border-line pt-1.5">
         {audience === "staff" && (
-          <a href={PROFILE_URL} className={linkRow}>
+          <a href={PROFILE_URL} className={MENU_ROW}>
             <svg {...ICON} aria-hidden>
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21a8 8 0 0 1 16 0" />
@@ -68,7 +88,7 @@ const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel({ current
           </a>
         )}
         <SignOutForm>
-          <button type="submit" className={linkRow}>
+          <button type="submit" className={MENU_ROW}>
             <svg {...ICON} aria-hidden>
               <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
             </svg>

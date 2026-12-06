@@ -17,6 +17,8 @@ export default function AccountMenu({
   audience = "staff",
   email,
   panelPosition,
+  pageActions,
+  pageLabel,
 }: {
   current: MenuId;
   name: string;
@@ -25,6 +27,9 @@ export default function AccountMenu({
   email?: string;
   /** Where the panel sits in the bar (Tailwind right/top classes); the default suits AppBar. */
   panelPosition?: string;
+  /** The page's own actions, in the panel on phones (see UserPanel), under this label. */
+  pageActions?: React.ReactNode;
+  pageLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
@@ -36,6 +41,9 @@ export default function AccountMenu({
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
+      // A dialog one of the page's actions opened (Delete trip's, portaled to <body>) is the panel's own:
+      // closing the panel would close it too.
+      if (target instanceof Element && target.closest('[aria-modal="true"]')) return;
       if (!panel.current?.contains(target) && !openers.current?.contains(target)) setOpen(false);
     };
     document.addEventListener("keydown", onKey);
@@ -80,7 +88,7 @@ export default function AccountMenu({
         </button>
       </div>
 
-      {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} audience={audience} email={email} position={panelPosition} />}
+      {open && <UserPanel ref={panel} current={current} name={name} theme={theme} onTheme={setTheme} audience={audience} email={email} position={panelPosition} pageActions={pageActions} pageLabel={pageLabel} />}
     </>
   );
 }

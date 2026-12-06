@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import CalendarPage from "@/components/calendar/CalendarPage";
+import { TripMenuActions } from "@/components/calendar/TripControls";
 import AppBar from "@/components/shell/AppBar";
 import VisitorBar from "@/components/shell/VisitorBar";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
@@ -29,5 +30,15 @@ export default async function DevCalendarPage({ searchParams }: Props) {
   if (audience === "visitor") {
     return <CalendarPage trip={trip} isStaff={false} suggestions={[]} weather={sampleWeather(trip)} bar={<VisitorBar theme={theme} />} />;
   }
-  return <CalendarPage trip={trip} isStaff suggestions={SUGGESTIONS} weather={sampleWeather(trip)} bar={<AppBar current="trips" name="Daniel Wolthers" theme={theme} />} />;
+  return (
+    <CalendarPage
+      trip={trip}
+      isStaff
+      suggestions={SUGGESTIONS}
+      weather={sampleWeather(trip)}
+      bar={
+        <AppBar current="trips" name="Daniel Wolthers" theme={theme} pageLabel="This trip" pageActions={<TripMenuActions tripKey={trip.key} title={trip.title} />} />
+      }
+    />
+  );
 }

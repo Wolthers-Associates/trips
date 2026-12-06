@@ -72,12 +72,12 @@ export default function PlacesPanel({ tripKey, target, town, adults, onClose }: 
   }
 
   return (
-    <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 ${pending ? "opacity-60" : ""}`}>
-      <div className="flex items-start">
-        <h3 className="text-xs font-semibold">
+    <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 max-sm:rounded-none max-sm:border-0 max-sm:p-0 ${pending ? "opacity-60" : ""}`}>
+      <div className="flex items-start max-sm:items-center">
+        <h3 className="text-xs font-semibold max-sm:text-sm">
           {target.kind === "hotel" ? "Hotels" : "Lunch"} · {formatShortDate(target.day)}
         </h3>
-        <button onClick={onClose} className="ml-auto text-[11px] text-cal-ink-3">Close</button>
+        <button onClick={onClose} className="ml-auto text-[11px] text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
       {target.kind === "hotel" && <p className="text-[11px] text-cal-ink-3">Click, or drag onto the night</p>}
       {places === null && <p className="mt-2 text-[11px] text-cal-ink-3">Looking nearby…</p>}
