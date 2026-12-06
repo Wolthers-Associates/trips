@@ -87,7 +87,7 @@ describe("VisitPopover", () => {
       url.startsWith("/api/suppliers/") ? { ok: true, status: 200, json: async () => ({ stats }) } : base(url),
     ));
     render(<VisitPopover item={item} tripKey="K" onClose={() => {}} />);
-    await screen.findByText("1 bag · 1 contract");
+    await screen.findByText("3 years");
     expect(screen.getAllByText("Cooxupé")).toHaveLength(1);
     expect(screen.queryByText("Guaxupé, MG")).toBeNull();
   });

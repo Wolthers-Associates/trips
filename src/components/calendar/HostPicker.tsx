@@ -102,7 +102,7 @@ export default function HostPicker({ itemId, companyId, value, onChange, disable
         value={value}
         disabled={disabled}
         onChange={(e) => (e.target.value === ADD ? (setAdding(true), setMessage(null)) : onChange(e.target.value))}
-        className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs [@media(hover:none)]:min-h-11"
+        className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
       >
         <option value="">No host yet</option>
         {groups.map((g) =>

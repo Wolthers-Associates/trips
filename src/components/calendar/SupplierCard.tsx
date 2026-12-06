@@ -52,6 +52,9 @@ export function useSupplierStats(companyId: string, tripKey: string): SupplierSt
 }
 
 const num = (n: number) => n.toLocaleString("en-US");
+// A third of a phone's width holds six figures; from a million up, 1.2M.
+const shortNum = (n: number) =>
+  n >= 1_000_000 ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n) : num(n);
 const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 
 function lastVisitLabel(date: string | null): string {
@@ -69,6 +72,19 @@ function Figure({ label, value }: { label: string; value: string }) {
     <div>
       <div className="text-[11px] text-cal-ink-3">{label}</div>
       <div className="text-[13px] font-semibold">{value}</div>
+    </div>
+  );
+}
+
+// One of the three figures in a row, in the visit panel: when and whose over the number of bags.
+function Tally({ when, who, bags }: { when: string; who: string; bags: number }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-xs leading-tight text-cal-ink-3 sm:text-[11px]">
+        <span className="block">{when}</span>
+        <span className="block">{who}</span>
+      </div>
+      <div title={`${num(bags)} bags`} className="mt-1 text-xl font-semibold tabular-nums sm:text-base">{shortNum(bags)}</div>
     </div>
   );
 }
@@ -97,10 +113,10 @@ export default function SupplierCard({
     <div className={`w-full text-cal-ink ${inPanel ? "" : "rounded-xl border border-cal-border bg-cal-card p-3.5"}`}>
       {!inPanel && data && <div className="text-sm font-semibold">{data.name}</div>}
       {!inPanel && place && <div className="text-[11px] text-cal-ink-3">{place}</div>}
-      <div className={`${inPanel ? "" : "mt-2 "}flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5`}>
+      <div className={`${inPanel ? "px-3 py-1.5 sm:px-2" : "mt-2 px-2 py-1.5"} flex items-center gap-2 rounded-lg bg-cal-hl`}>
         {hostPicker ? (
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] text-cal-ink-3">Hosted by</div>
+            <div className={inPanel ? "text-xs text-cal-ink-3 sm:text-[11px]" : "text-[11px] text-cal-ink-3"}>Hosted by</div>
             {hostPicker}
           </div>
         ) : host ? (
@@ -115,7 +131,19 @@ export default function SupplierCard({
           <div className="text-[12.5px] text-cal-ink-2">No host chosen yet</div>
         )}
       </div>
-      {data ? (
+      {data && inPanel ? (
+        // In the panel, the bags only, in one row: everyone this year, this trip's client this year, and over three years.
+        <>
+          <div data-figures="" className="mt-3 grid grid-cols-3 gap-3">
+            <Tally when={year} who="all clients" bags={data.bagsYearAll} />
+            <Tally when={year} who="this client" bags={data.bagsYearClients} />
+            <Tally when="3 years" who="this client" bags={data.bags3yClients} />
+          </div>
+          <div className="mt-3 border-t border-cal-line pt-2 text-xs text-cal-ink-3 sm:text-[11px]">
+            In bags · Last visit: <span className="font-semibold text-cal-ink-2">{lastVisitLabel(data.lastVisit)}</span> · Staff only
+          </div>
+        </>
+      ) : data ? (
         <div className="mt-2.5 grid gap-2">
           <Figure label={`${year}, all clients`} value={`${plural(data.bagsYearAll, "bag")} · ${plural(data.contractsYearAll, "contract")}`} />
           <Figure label={`${year}, this client`} value={`${plural(data.bagsYearClients, "bag")} · ${plural(data.contractsYearClients, "contract")}`} />
@@ -123,9 +151,9 @@ export default function SupplierCard({
           <Figure label="Last visit" value={lastVisitLabel(data.lastVisit)} />
         </div>
       ) : (
-        <p className="mt-2.5 text-[11px] text-cal-ink-3">{stats === "loading" ? "Loading…" : "Couldn't load the numbers."}</p>
+        <p className={`mt-2.5 text-cal-ink-3 ${inPanel ? "text-sm sm:text-[11px]" : "text-[11px]"}`}>{stats === "loading" ? "Loading…" : "Couldn't load the numbers."}</p>
       )}
-      <div className="mt-2.5 border-t border-cal-line pt-2 text-[11px] text-cal-ink-3">Staff only · from sys contracts</div>
+      {!(data && inPanel) && <div className="mt-2.5 border-t border-cal-line pt-2 text-[11px] text-cal-ink-3">Staff only · from sys contracts</div>}
     </div>
   );
 }

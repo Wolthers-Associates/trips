@@ -63,11 +63,28 @@ describe("SupplierCard", () => {
 
   it("in the visit panel: no name or town (the panel's heading gives them) and no frame, so it spans the panel", async () => {
     const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} inPanel />);
-    await screen.findByText(`${year}, all clients`);
+    await screen.findByText("12,400");
     expect(screen.queryByText("EXPOCACCER")).toBeNull();
     expect(screen.queryByText("Patrocínio, MG")).toBeNull();
     const root = container.firstElementChild as HTMLElement;
     expect(root.className).not.toMatch(/\bborder\b|\bp-3\.5\b|\brounded-xl\b/);
+  });
+
+  it("in the visit panel: the bags only, in one row of three, then the last visit", async () => {
+    const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} inPanel />);
+    await screen.findByText("12,400");
+    const cells = [...container.querySelectorAll("[data-figures] > div")].map((c) => c.textContent);
+    expect(cells).toEqual([`${year}all clients12,400`, `${year}this client3,200`, "3 yearsthis client8,800"]);
+    // No contract counts and no long list of figures.
+    expect(document.body.textContent).not.toMatch(/contract/);
+    expect(screen.queryByText(`${year}, all clients`)).toBeNull();
+    expect(document.body.textContent).toMatch(/Last visit: Mar 2025 · Staff only/);
+  });
+
+  it("in the visit panel: a million bags or more shortens to 1.2M", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ stats: { ...stats, bagsYearAll: 1_234_567 } }), { status: 200 }));
+    render(<SupplierCard companyId="c3" tripKey="K" host={null} inPanel />);
+    expect((await screen.findByText("1.2M")).title).toBe("1,234,567 bags");
   });
 
   it("on its own: framed, with the name and town", async () => {

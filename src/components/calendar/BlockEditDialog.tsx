@@ -14,7 +14,9 @@ function toMin(value: string): number | undefined {
 }
 
 // The label is grey; the value inside it is ink, so it never reads as a placeholder.
-const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-xs text-cal-ink [@media(hover:none)]:min-h-11";
+const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-base text-cal-ink sm:text-xs [@media(hover:none)]:min-h-11";
+// Bigger on a phone, where the panel is a drawer you hold in one hand.
+const label = "block text-sm text-cal-ink-3 sm:text-[11px]";
 
 export default function BlockEditDialog({ item, days, onChangePlace, onClose }: { item: PlanItem; days: string[]; onChangePlace: () => void; onClose: () => void }) {
   const router = useRouter();
@@ -54,28 +56,28 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
   }
 
   return (
-    <SelectionPanel label={`Edit ${item.title}`}>
+    <SelectionPanel label={`Edit ${item.title}`} onClose={onClose}>
       <div className="flex items-start">
-        <p className="font-semibold">Edit {item.title}</p>
-        <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
+        <p className="text-lg font-semibold leading-snug sm:text-sm">Edit {item.title}</p>
+        <button onClick={onClose} className="ml-auto flex-none text-sm text-cal-ink-3 sm:text-xs [@media(hover:none)]:min-h-11">Close</button>
       </div>
-      <label className="mt-3 block text-[11px] text-cal-ink-3">Title
+      <label className={`mt-3 ${label}`}>Title
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
       </label>
       <div className="mt-2 flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-xs">{item.place?.label ?? "No place"}</p>
-        <button onClick={onChangePlace} className="flex-none text-xs text-accent hover:underline [@media(hover:none)]:min-h-11">Change place…</button>
+        <p className="min-w-0 flex-1 truncate text-sm sm:text-xs">{item.place?.label ?? "No place"}</p>
+        <button onClick={onChangePlace} className="flex-none text-sm text-accent hover:underline sm:text-xs [@media(hover:none)]:min-h-11">Change place…</button>
       </div>
-      <label className="mt-2 block text-[11px] text-cal-ink-3">Day
+      <label className={`mt-2 ${label}`}>Day
         <select value={day} onChange={(e) => setDay(e.target.value)} className={field}>
           {days.map((d) => <option key={d} value={d}>{formatShortDate(d)}</option>)}
         </select>
       </label>
       <div className="mt-2 flex gap-2">
-        <label className="block flex-1 text-[11px] text-cal-ink-3">Starts
+        <label className={`flex-1 ${label}`}>Starts
           <input type="time" value={starts} onChange={(e) => changeStarts(e.target.value)} className={field} />
         </label>
-        <label className="block flex-1 text-[11px] text-cal-ink-3">Ends
+        <label className={`flex-1 ${label}`}>Ends
           <input
             type="time"
             value={ends}
@@ -87,11 +89,11 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
           />
         </label>
       </div>
-      <label className="mt-2 block text-[11px] text-cal-ink-3">Notes
+      <label className={`mt-2 ${label}`}>Notes
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Staff only" rows={3} className={field} />
       </label>
-      {error && <p className="mt-2 text-xs text-cal-error-ink">{error}</p>}
-      <button disabled={pending} onClick={save} className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-60 [@media(hover:none)]:min-h-11">
+      {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
+      <button disabled={pending} onClick={save} className="mt-3 w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11">
         Save
       </button>
     </SelectionPanel>

@@ -35,19 +35,19 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
   }, [item.companyId]);
 
   return (
-    <SelectionPanel label={`Visit ${item.title}`}>
+    <SelectionPanel label={`Visit ${item.title}`} onClose={onClose}>
       <div className="flex items-start gap-3">
         <div className="min-w-0">
-          <p className="font-semibold">{item.title}</p>
-          {item.day && <p className="text-xs font-medium text-cal-ink-2">{formatWhen(item.day, item.startMin, item.endMin)}</p>}
-          {item.place?.town && <p className="text-xs text-cal-ink-3">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
+          <p className="text-lg font-semibold leading-snug sm:text-sm">{item.title}</p>
+          {item.day && <p className="text-sm font-medium text-cal-ink-2 sm:text-xs">{formatWhen(item.day, item.startMin, item.endMin)}</p>}
+          {item.place?.town && <p className="text-sm text-cal-ink-3 sm:text-xs">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
           {item.kind === "visit" && item.companyId && (
-            <button type="button" onClick={() => setAddressOpen(true)} className="text-xs text-accent hover:underline [@media(hover:none)]:min-h-11">
+            <button type="button" onClick={() => setAddressOpen(true)} className="text-sm text-accent hover:underline sm:text-xs [@media(hover:none)]:-my-2 [@media(hover:none)]:py-2">
               {item.locationPrecision === "address" ? "Edit address" : "Add address"}
             </button>
           )}
         </div>
-        <button onClick={onClose} className="ml-auto flex-none text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
+        <button onClick={onClose} className="ml-auto flex-none text-sm text-cal-ink-3 sm:text-xs [@media(hover:none)]:min-h-11">Close</button>
       </div>
       {item.companyId && (
         // No hover on touch screens: the supplier card shows here instead, under the heading that names the visit.
@@ -65,7 +65,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
             role="radio"
             aria-checked={status === o.value}
             onClick={() => setStatus(o.value)}
-            className={`flex-1 rounded-md border px-2 py-1 text-xs ${status === o.value ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
+            className={`flex-1 rounded-md border px-2 py-1 text-sm sm:text-xs [@media(hover:none)]:min-h-11 ${status === o.value ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
           >
             {o.label}
           </button>
@@ -75,11 +75,11 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="Note, e.g. confirmed by João on WhatsApp"
-        className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs"
+        className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
       />
       {sites.length > 1 && (
         <select
-          className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs"
+          className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
           defaultValue=""
           onChange={(e) =>
             e.target.value &&
@@ -96,7 +96,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
           ))}
         </select>
       )}
-      {error && <p className="mt-2 text-xs text-cal-error-ink">{error}</p>}
+      {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
       <button
         disabled={pending}
         onClick={() =>
@@ -107,7 +107,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
             onClose();
           })
         }
-        className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+        className="mt-3 w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
       >
         {pending ? "Saving…" : "Save"}
       </button>
