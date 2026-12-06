@@ -92,4 +92,48 @@ describe("ContextMenu", () => {
     expect(menu.style.left).toBe("592px");
     expect(menu.style.top).toBe("492px");
   });
+
+  describe("on a phone", () => {
+    const phone = (yes: boolean) =>
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (q: string) => ({ matches: yes && q.includes("max-width: 639px"), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+      );
+
+    it("opens in the middle of the screen over a dimmed page, headed with what it's for", () => {
+      if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      phone(true);
+      setup(380, 700);
+      const menu = screen.getByRole("menu", { name: "Slot menu" });
+      expect(menu).toHaveAttribute("data-centred");
+      // jsdom lays out nothing: a 0×0 menu centred in the window.
+      expect(menu.style.left).toBe(`${window.innerWidth / 2}px`);
+      expect(menu.style.top).toBe(`${window.innerHeight / 2}px`);
+      expect(menu.firstElementChild?.textContent).toBe("Slot menu");
+      expect(document.querySelector("[data-menu-backdrop]")).not.toBeNull();
+    });
+
+    it("closes on a tap on the dimmed page, on its click, so the tap doesn't land on the calendar", () => {
+      if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      phone(true);
+      const { onClose, a } = setup();
+      const backdrop = document.querySelector<HTMLElement>("[data-menu-backdrop]")!;
+      fireEvent.pointerDown(backdrop);
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(backdrop);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(a).not.toHaveBeenCalled();
+    });
+
+    it("from 640px opens at the pointer, with no dimmed page or heading", () => {
+      if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      phone(false);
+      setup(40, 60);
+      const menu = screen.getByRole("menu", { name: "Slot menu" });
+      expect(menu).not.toHaveAttribute("data-centred");
+      expect(menu.style.left).toBe("40px");
+      expect(menu.style.top).toBe("60px");
+      expect(document.querySelector("[data-menu-backdrop]")).toBeNull();
+      expect(screen.queryByText("Slot menu")).toBeNull();
+    });
+  });
 });

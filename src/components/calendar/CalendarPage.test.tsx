@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { moveItemAction } from "@/app/trips/[key]/actions";
 import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
@@ -25,6 +26,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
 }));
 
 import CalendarPage from "./CalendarPage";
+import { HOLD_MS } from "./DndCalendar";
 
 const bar = <nav aria-label="Main">The bar</nav>;
 const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).closest<HTMLElement>("[data-trip-header]")!;
@@ -335,34 +337,115 @@ describe("CalendarPage", () => {
       open.mockRestore();
     });
 
-    it("a long press on a visit opens the menu, and lifting doesn't open the popover", () => {
-      const Original = window.PointerEvent;
-      class TouchPointerEvent extends MouseEvent {
-        pointerType: string;
-        pointerId: number;
-        constructor(type: string, init: PointerEventInit = {}) {
-          super(type, init);
-          this.pointerType = init.pointerType ?? "";
-          this.pointerId = init.pointerId ?? 1;
+    describe("on a touch screen", () => {
+      const touch = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
+
+      it("holding a visit still and letting go opens its menu, not the popover", async () => {
+        vi.useFakeTimers();
+        try {
+          render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+          const el = block("Cooxupé");
+          fireEvent.touchStart(el, touch(10, 10));
+          act(() => {
+            vi.advanceTimersByTime(HOLD_MS);
+          });
+          fireEvent.touchEnd(el, touch(12, 11));
+          await act(async () => {});
+          fireEvent.click(el);
+          expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
+          expect(screen.queryByRole("dialog", { name: "Visit Cooxupé" })).toBeNull();
+          expect(moveItemAction).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
         }
-      }
-      window.PointerEvent = TouchPointerEvent as unknown as typeof PointerEvent;
-      vi.useFakeTimers();
-      try {
+      });
+
+      it("a held block follows the finger and shows the time it will land on", async () => {
+        vi.useFakeTimers();
+        try {
+          render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+          const el = block("Cooxupé");
+          fireEvent.touchStart(el, touch(10, 10));
+          act(() => {
+            vi.advanceTimersByTime(HOLD_MS);
+          });
+          fireEvent.touchMove(el, touch(10, 130));
+          await act(async () => {});
+          expect(el.style.transform).toBe("translate(0px, 120px)");
+          expect(el.querySelector("[data-drag-time]")?.textContent).toMatch(/^\d\d:\d\d–\d\d:\d\d$/);
+          fireEvent.touchEnd(el, touch(10, 130));
+          await act(async () => {});
+          // Moved, so no menu.
+          expect(screen.queryByRole("menu")).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("a quick swipe over a block scrolls: it doesn't lift, and no menu opens", async () => {
+        vi.useFakeTimers();
+        try {
+          render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+          const el = block("Cooxupé");
+          fireEvent.touchStart(el, touch(10, 10));
+          act(() => {
+            vi.advanceTimersByTime(100);
+          });
+          fireEvent.touchMove(el, touch(10, 60));
+          act(() => {
+            vi.advanceTimersByTime(HOLD_MS);
+          });
+          fireEvent.touchMove(el, touch(10, 120));
+          await act(async () => {});
+          expect(el.style.transform).toBe("");
+          expect(el.querySelector("[data-drag-time]")).toBeNull();
+          fireEvent.touchEnd(el, touch(10, 120));
+          await act(async () => {});
+          expect(screen.queryByRole("menu")).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("Android's own long-press menu event is ignored while a finger is on a visit", () => {
         render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
         const el = block("Cooxupé");
-        fireEvent.pointerDown(el, { pointerType: "touch", clientX: 10, clientY: 10 });
-        act(() => {
-          vi.advanceTimersByTime(500);
-        });
-        fireEvent.pointerUp(el, { pointerType: "touch", clientX: 10, clientY: 10 });
-        fireEvent.click(el);
-        expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
-        expect(screen.queryByRole("dialog", { name: "Visit Cooxupé" })).toBeNull();
-      } finally {
-        vi.useRealTimers();
-        window.PointerEvent = Original;
-      }
+        fireEvent.touchStart(el, touch(10, 10));
+        fireEvent.contextMenu(el);
+        expect(screen.queryByRole("menu")).toBeNull();
+        fireEvent.touchEnd(el, touch(10, 10));
+        // A mouse's right-click still opens it.
+        fireEvent.contextMenu(el);
+        expect(screen.getByRole("menu")).toBeInTheDocument();
+      });
+
+      it("a drive can't move: a long press opens its menu", () => {
+        const Original = window.PointerEvent;
+        class TouchPointerEvent extends MouseEvent {
+          pointerType: string;
+          pointerId: number;
+          constructor(type: string, init: PointerEventInit = {}) {
+            super(type, init);
+            this.pointerType = init.pointerType ?? "";
+            this.pointerId = init.pointerId ?? 1;
+          }
+        }
+        window.PointerEvent = TouchPointerEvent as unknown as typeof PointerEvent;
+        vi.useFakeTimers();
+        try {
+          render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+          const el = block("(Imigrantes, Bandeirantes, Anhanguera)");
+          fireEvent.pointerDown(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+          act(() => {
+            vi.advanceTimersByTime(500);
+          });
+          fireEvent.pointerUp(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+          expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toContain("Open in Google Maps");
+        } finally {
+          vi.useRealTimers();
+          window.PointerEvent = Original;
+        }
+      });
     });
   });
 

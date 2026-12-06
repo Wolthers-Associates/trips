@@ -16,7 +16,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
 }));
 
 import type { PlanItem } from "@/lib/trips/types";
-import { currentItem, dropMinutes } from "./DndCalendar";
+import { currentItem, dragPreview, dropMinutes } from "./DndCalendar";
 
 describe("dropMinutes", () => {
   it("moves a visit by the dragged distance at the measured scale", () => {
@@ -38,5 +38,19 @@ describe("currentItem", () => {
   });
   it("keeps the open visit when the plan no longer has it", () => {
     expect(currentItem([{ id: "x" } as PlanItem], old)).toBe(old);
+  });
+});
+
+describe("dragPreview", () => {
+  it("gives the time a dragged block lands on, snapped to 15 minutes, keeping its length", () => {
+    // 40px an hour: 26px down is 39 minutes, so 10:00 lands at 10:45.
+    expect(dragPreview({ startMin: 600, endMin: 690 }, 26, 40)).toBe("10:45–12:15");
+    expect(dragPreview({ startMin: 600, endMin: 690 }, -40, 40)).toBe("09:00–10:30");
+  });
+
+  it("keeps to the day, and gives a start alone when the block has no end", () => {
+    expect(dragPreview({ startMin: 60, endMin: 120 }, -400, 40)).toBe("00:00–01:00");
+    expect(dragPreview({ startMin: 600, endMin: null }, 0, 40)).toBe("10:00");
+    expect(dragPreview({ startMin: null, endMin: null }, 0, 40)).toBeNull();
   });
 });

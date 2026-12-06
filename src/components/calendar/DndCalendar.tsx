@@ -2,14 +2,14 @@
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import { formatShortDate } from "@/lib/trips/format";
+import { formatClock, formatShortDate } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
@@ -43,7 +43,29 @@ export function dropMinutes(
   return minutesAt(args.offsetTop ?? 0, { pxPerHour });
 }
 
+// The time a dragged block will land on, shown on it while it's carried: snapped to 15 minutes, as the server does.
+export function dragPreview(item: { startMin: number | null; endMin: number | null }, deltaY: number, pxPerHour: number): string | null {
+  if (item.startMin == null) return null;
+  const start = Math.min(1425, Math.max(0, Math.round(dropMinutes("item", { startMin: item.startMin, deltaY }, pxPerHour) / 15) * 15));
+  if (item.endMin == null) return formatClock(start);
+  return `${formatClock(start)}–${formatClock(Math.min(1439, start + item.endMin - item.startMin))}`;
+}
+
+/** On a touch screen, how long a finger rests on a block before it lifts to be dragged; moving sooner scrolls. */
+export const HOLD_MS = 300;
+// The page scrolls on its own only when a dragged block nears the top or bottom tenth of the screen: on a phone
+// dnd-kit's default fifth is a big band, and a block carried down a little set the page running.
+const AUTO_SCROLL = { threshold: { x: 0.2, y: 0.1 } };
+// A lifted block let go within this many pixels of where it was picked up wasn't moved: it opens the menu.
+const STILL_PX = 6;
+
 type At = { x: number; y: number };
+
+// Where a touch began, from the event that started a drag.
+function touchPoint(e: Event | null): At | null {
+  const t = e && "touches" in e ? (e as TouchEvent).touches[0] ?? (e as TouchEvent).changedTouches?.[0] : undefined;
+  return t ? { x: t.clientX, y: t.clientY } : null;
+}
 
 // Shift+F10 or the ContextMenu key.
 const isMenuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
@@ -79,15 +101,23 @@ function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; over
   );
 }
 
-function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem; box: React.CSSProperties; warning?: string; onOpen: () => void; onMenu: (at: At) => void }) {
+// A block on the grid. With a mouse: drag it, click to open it, right-click for its menu. On a touch screen a
+// movable block is held still for HOLD_MS to lift it, then dragged to another time or day (a quick swipe
+// still scrolls the page); held and let go without moving, it opens its menu (DndCalendar's onDragEnd). A
+// drive can't move, so a long press opens its menu.
+function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { item: PlanItem; box: React.CSSProperties; warning?: string; pxPerHour: number; onOpen: () => void; onMenu: (at: At) => void }) {
   const movable = item.kind === "visit" || item.kind === "meal" || isPlaceKind(item.kind);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `item:${item.id}`, disabled: !movable });
   const lp = useLongPress(onMenu);
+  const press = movable ? {} : lp.handlers;
+  // A finger is on the block: Android's own long-press menu event is ignored, the drag handles it.
+  const touching = useRef(false);
   const style: React.CSSProperties = {
     ...box,
     ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 30 } : {}),
     cursor: movable ? "grab" : "default",
   };
+  const landing = isDragging && transform ? dragPreview(item, transform.y, pxPerHour) : null;
   return (
     <div
       ref={setNodeRef}
@@ -96,16 +126,17 @@ function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem
       {...attributes}
       data-block
       tabIndex={0}
-      onPointerDown={(e) => {
-        listeners?.onPointerDown?.(e);
-        lp.handlers.onPointerDown?.(e);
+      onTouchStart={(e) => {
+        touching.current = true;
+        listeners?.onTouchStart?.(e);
       }}
-      onPointerMove={lp.handlers.onPointerMove}
-      onPointerUp={lp.handlers.onPointerUp}
-      onPointerCancel={lp.handlers.onPointerCancel}
+      onTouchEnd={() => (touching.current = false)}
+      onTouchCancel={() => (touching.current = false)}
+      {...press}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (movable && touching.current) return;
         onMenu({ x: e.clientX, y: e.clientY });
       }}
       onKeyDown={(e) => {
@@ -119,7 +150,12 @@ function DraggableBlock({ item, box, warning, onOpen, onMenu }: { item: PlanItem
         if (movable) onOpen();
       }}
     >
-      <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-80 shadow-lg" : ""} />
+      <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-90 shadow-lg ring-2 ring-accent" : ""} />
+      {landing && (
+        <span data-drag-time className="pointer-events-none absolute -top-6 left-0 whitespace-nowrap rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white shadow">
+          {landing}
+        </span>
+      )}
     </div>
   );
 }
@@ -178,7 +214,11 @@ function DroppableColumn({
 // in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
 export default function DndCalendar({ trip, suggestions, side, weather }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode; weather?: Record<string, DayWeather> }) {
   const router = useRouter();
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // A mouse drags after 6px. A finger has to rest on a block first (HOLD_MS), so a swipe over one still scrolls.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: 8 } }),
+  );
   const [open, setOpen] = useState<PlanItem | null>(null);
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(trip.items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
@@ -220,14 +260,23 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
   const hosts: Record<string, { name: string; role: string | null }> = {};
   for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) hosts[i.companyId] = { name: i.hostName, role: i.hostRole };
 
-  function onDragStart({ active }: DragStartEvent) {
+  function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = String(active.id);
+    // A short buzz where the phone can, so the finger knows the block has lifted.
+    if (touchPoint(activatorEvent)) navigator.vibrate?.(10);
     if (id.startsWith("supplier:")) setPanelDrag(String(active.data.current?.name ?? ""));
     else if (id.startsWith("hotel:")) setPanelDrag((active.data.current?.place as RankedPlace | undefined)?.name ?? "");
   }
 
-  function onDragEnd({ active, over, delta }: DragEndEvent) {
+  function onDragEnd({ active, over, delta, activatorEvent }: DragEndEvent) {
     setPanelDrag(null);
+    // Held and let go in place on a touch screen: the block's menu, as a long press gave before.
+    const touch = touchPoint(activatorEvent);
+    if (touch && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) < STILL_PX) {
+      const item = trip.items.find((i) => i.id === String(active.id).slice(5));
+      if (item) menus.openBlock(item, touch);
+      return;
+    }
     if (!over || typeof over.id !== "string") return;
     if (over.id.startsWith("night:") && String(active.id).startsWith("hotel:")) {
       const place = active.data.current?.place as RankedPlace | undefined;
@@ -259,7 +308,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
   }
 
   return (
-    <DndContext id="trip-calendar" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
+    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
       <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div aria-busy={pending} className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
@@ -276,6 +325,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
                   item={item}
                   box={box}
                   warning={warnings.get(item.id)}
+                  pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() =>
                     item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) ? menus.edit(item) : setOpen(item)
