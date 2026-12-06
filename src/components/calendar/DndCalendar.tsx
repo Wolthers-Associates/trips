@@ -25,6 +25,12 @@ import { usePlanMenus } from "./usePlanMenus";
 import type { DayWeather } from "@/lib/weather/format";
 import WeekGrid from "./WeekGrid";
 
+// The open visit as the plan has it now, so the panel shows a saved address
+// after router.refresh() instead of the snapshot taken at click time.
+export function currentItem(items: PlanItem[], open: PlanItem): PlanItem {
+  return items.find((i) => i.id === open.id) ?? open;
+}
+
 // Where a drop lands, in minutes since midnight, at the measured scale.
 // Snapping to 15 minutes happens on the server.
 export function dropMinutes(
@@ -331,7 +337,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
           </div>
         </SideDrawer>
       </div>
-      {open && <VisitPopover key={open.id} item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} onClose={() => setOpen(null)} />}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

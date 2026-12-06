@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import AddressDialog from "./AddressDialog";
 import SupplierCard from "./SupplierCard";
 import VisitHostPicker from "./VisitHostPicker";
 import { useCanHover } from "./useCanHover";
@@ -22,6 +23,7 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
 
   useEffect(() => {
     if (!item.companyId) return;
@@ -42,9 +44,17 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
         <div>
           <p className="font-semibold">{item.title}</p>
           {item.place?.town && <p className="text-xs text-cal-ink-3">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
+          {item.kind === "visit" && item.companyId && (
+            <button type="button" onClick={() => setAddressOpen(true)} className="text-xs text-accent hover:underline [@media(hover:none)]:min-h-11">
+              {item.locationPrecision === "address" ? "Edit address" : "Add address"}
+            </button>
+          )}
         </div>
         <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3">Close</button>
       </div>
+      {addressOpen && item.companyId && (
+        <AddressDialog itemId={item.id} companyId={item.companyId} visitName={item.title} onClose={() => setAddressOpen(false)} />
+      )}
       <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Supplier status">
         {OPTIONS.map((o) => (
           <button
