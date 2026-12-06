@@ -8,6 +8,8 @@ import { useCanHover } from "./useCanHover";
 
 const CARD_W = 260;
 const GAP = 8;
+// VisitPopover is `fixed right-4 w-80`: a pinned card stays left of it.
+const PANEL_RESERVE = 320 + 16;
 
 type Pos = { top: number; left: number };
 
@@ -63,9 +65,11 @@ export default function SupplierHover({
     const anchor = el?.firstElementChild ?? el;
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
+    const limit = window.innerWidth - GAP - (stuckRef.current ? PANEL_RESERVE : 0);
     let left = r.right + GAP;
-    if (left + CARD_W > window.innerWidth - GAP) left = Math.max(GAP, r.left - GAP - CARD_W);
-    const top = Math.max(GAP, Math.min(r.top, window.innerHeight - 300));
+    if (left + CARD_W > limit) left = Math.max(GAP, r.left - GAP - CARD_W);
+    // The card's measured height keeps a re-place from undoing the fit (292 until it has been measured).
+    const top = Math.max(GAP, Math.min(r.top, window.innerHeight - (cardRef.current?.offsetHeight || 292) - GAP));
     const was = placed.current;
     if (was && was.top === top && was.left === left) return;
     placed.current = { top, left };
@@ -166,7 +170,7 @@ export default function SupplierHover({
       )}
       {pos && !dragging &&
         createPortal(
-          <div ref={cardRef} className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
+          <div ref={cardRef} data-supplier-info="" className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
             <div className={`shadow-xl rounded-xl ${stuck ? "max-h-[calc(100dvh-16px)] overflow-y-auto" : ""}`}>
               <SupplierCard companyId={companyId} tripKey={tripKey} host={host} hostPicker={stuck ? hostSlot : undefined} />
             </div>

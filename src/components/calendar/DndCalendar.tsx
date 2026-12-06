@@ -331,7 +331,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
           </div>
         </SideDrawer>
       </div>
-      {open && <VisitPopover item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover key={open.id} item={open} tripKey={trip.key} onClose={() => setOpen(null)} />}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

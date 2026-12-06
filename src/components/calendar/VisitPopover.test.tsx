@@ -63,4 +63,19 @@ describe("VisitPopover", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
     expect(screen.getAllByRole("combobox", { name: "Hosted by" })).toHaveLength(1);
   });
+
+  it("a keyed popover shows the next visit's own host, not the previous pick", async () => {
+    hover(false);
+    h.host.mockResolvedValue({ ok: true });
+    const other = { ...item, id: "i2" } as PlanItem;
+    const ui = (it: PlanItem) => <VisitPopover key={it.id} item={it} tripKey="K" onClose={() => {}} />;
+    const { rerender } = render(ui(item));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
+    const sel = () => screen.getByRole("combobox", { name: "Hosted by" }) as HTMLSelectElement;
+    fireEvent.change(sel(), { target: { value: "" } });
+    await waitFor(() => expect(h.refresh).toHaveBeenCalled());
+    rerender(ui(other));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
+    expect(sel().value).toBe("p1");
+  });
 });
