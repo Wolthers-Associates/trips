@@ -43,7 +43,7 @@ export default function SideDrawer({
   children: React.ReactNode;
 }) {
   return (
-    <aside ref={ref} className={`flex w-full flex-col lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
+    <aside ref={ref} className={`flex w-full flex-col px-3 sm:px-0 lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
       <button
         onClick={() => onFold(!folded)}
         aria-expanded={!folded}

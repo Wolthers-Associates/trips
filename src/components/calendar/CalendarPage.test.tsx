@@ -48,6 +48,27 @@ describe("CalendarPage", () => {
     expect(screen.queryByText("Rename trip key")).toBeNull();
   });
 
+  it("on a phone keeps the two views as even buttons and leaves Rename key and Delete trip to the ☰ menu", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    const line = headerLine();
+    for (const name of ["Rename key", "Delete trip"]) {
+      expect(within(line).getByRole("button", { name }).closest(".max-\\[600px\\]\\:hidden")).not.toBeNull();
+    }
+    for (const view of [within(line).getByRole("link", { name: "Itinerary view" }), within(line).getByRole("button", { name: "Email overview" })]) {
+      expect(view.className).toContain("max-[600px]:flex-1");
+      expect(view.className).toContain("max-[600px]:min-h-11");
+      expect(view.closest(".max-\\[600px\\]\\:hidden")).toBeNull();
+    }
+  });
+
+  it("on a phone runs the calendar edge to edge, without its frame", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    const card = headerLine().parentElement!;
+    expect(card.className).not.toMatch(/(^| )(border|rounded-xl)( |$)/);
+    expect(card.className).toContain("sm:border");
+    expect(card.parentElement!.className).not.toMatch(/(^| )p-3( |$)/);
+  });
+
   it("shows others the stage as a label, without staff controls", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
     const line = headerLine();
@@ -253,6 +274,24 @@ describe("CalendarPage", () => {
         openStart();
         expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
         expect(scroll.mock.contexts[0]).toBe(document.querySelector("aside"));
+      });
+
+      it("on a phone opens the view in a sheet over the calendar, without scrolling to the drawer", () => {
+        if (!window.matchMedia) window.matchMedia = (() => null) as never;
+        vi.spyOn(window, "matchMedia").mockImplementation(
+          (q: string) =>
+            ({ matches: q.includes("max-width: 639px"), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+        );
+        const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+        render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+        openStart();
+        expect(scroll).not.toHaveBeenCalled();
+        const sheet = screen.getByRole("heading", { name: /^Start here \(pick up\)/ }).closest("[data-phone-sheet]")!;
+        expect(sheet).not.toBeNull();
+        // Full width from just under the top of the screen; from 640px only a wrapper, the panel in the drawer.
+        expect(sheet.className).toContain("inset-x-0");
+        expect(sheet.className).toContain("top-3");
+        expect(sheet.className).toContain("sm:contents");
       });
 
       it("doesn't scroll from 1024px, where the drawer is beside the grid", () => {

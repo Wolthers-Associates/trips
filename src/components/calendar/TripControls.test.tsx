@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 const refresh = vi.fn();
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
-vi.mock("@/app/trips/[key]/actions", () => ({ renameTripAction: vi.fn(), deleteTripAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/actions", () => ({ renameTripAction: vi.fn(), deleteTripAction: vi.fn(), renameTripKeyAction: vi.fn(), setStageAction: vi.fn() }));
 
 import { deleteTripAction, renameTripAction } from "@/app/trips/[key]/actions";
-import { DeleteTrip, RenameTrip } from "./TripControls";
+import { DeleteTrip, RenameTrip, TripMenuActions } from "./TripControls";
 
 describe("RenameTrip", () => {
   beforeEach(() => {
@@ -129,5 +129,24 @@ describe("DeleteTrip", () => {
   it("the Delete trip button has a phone-sized tap target", () => {
     render(<DeleteTrip tripKey="RIC-DEC26" title="Goodme Brazil" />);
     expect(screen.getByRole("button", { name: "Delete trip" }).className).toContain("[@media(hover:none)]:min-h-11");
+  });
+});
+
+describe("TripMenuActions", () => {
+  it("offers Rename key and Delete trip as tap-sized menu rows", () => {
+    render(<TripMenuActions tripKey="RIC-DEC26" title="Goodme Brazil" />);
+    for (const name of ["Rename key", "Delete trip"]) {
+      const row = screen.getByRole("button", { name });
+      expect(row.className).toContain("w-full");
+      expect(row.className).toContain("[@media(hover:none)]:min-h-11");
+    }
+  });
+
+  it("Rename key opens its form under the row, Delete trip its dialog", () => {
+    render(<TripMenuActions tripKey="RIC-DEC26" title="Goodme Brazil" />);
+    fireEvent.click(screen.getByRole("button", { name: "Rename key" }));
+    expect(screen.getByRole("textbox", { name: "New trip key" })).toHaveValue("RIC-DEC26");
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" }));
+    expect(screen.getByRole("alertdialog", { name: "Delete Goodme Brazil" })).toHaveAttribute("aria-modal", "true");
   });
 });

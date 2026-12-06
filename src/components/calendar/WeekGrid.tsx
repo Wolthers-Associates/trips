@@ -92,10 +92,11 @@ export default function WeekGrid({
   const groupIndex = new Map(trip.groups.map((g, i) => [g.id, i]));
   const lanes = trip.groups.length;
   const height = (GRID.toHour - GRID.fromHour) * pxPerHour;
-  const template = { gridTemplateColumns: `44px repeat(${days.length}, minmax(150px, 1fr))` };
+  // The hours' column: 44px, and 28px on a phone, where every pixel goes to the days.
+  const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(150px, 1fr))` };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto">
+    <div className="flex h-full min-h-0 flex-col overflow-x-auto [--hours-w:28px] sm:[--hours-w:44px]">
       <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min">
         <div className={`grid ${FIXED_PART}`} style={template}>
           <div />
@@ -111,7 +112,7 @@ export default function WeekGrid({
           <div className="grid" style={template}>
             <div className="relative" style={{ height }}>
               {HOURS.map((h) => (
-                <div key={h} className="-translate-y-1.5 pr-1.5 text-right text-[10px] text-cal-faint lg:first:translate-y-0" style={{ height: pxPerHour }}>
+                <div key={h} className="-translate-y-1.5 pr-1 text-right text-[10px] text-cal-faint sm:pr-1.5 lg:first:translate-y-0" style={{ height: pxPerHour }}>
                   {String(h).padStart(2, "0")}
                 </div>
               ))}

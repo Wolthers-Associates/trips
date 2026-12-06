@@ -15,12 +15,17 @@ export default function AppBar({
   theme,
   audience = "staff",
   email,
+  pageActions,
+  pageLabel,
 }: {
   current: MenuId;
   name: string;
   theme: ThemePref;
   audience?: Audience;
   email?: string;
+  /** The page's own actions, in the ☰ menu on phones, under `pageLabel`; the page shows them itself on wider screens. */
+  pageActions?: React.ReactNode;
+  pageLabel?: string;
 }) {
   const currentLabel = MENU.find((m) => m.id === current)?.label ?? "";
 
@@ -65,7 +70,7 @@ export default function AppBar({
           })}
         </ul>
 
-        <AccountMenu current={current} name={name} theme={theme} audience={audience} email={email} />
+        <AccountMenu current={current} name={name} theme={theme} audience={audience} email={email} pageActions={pageActions} pageLabel={pageLabel} />
       </div>
     </nav>
   );

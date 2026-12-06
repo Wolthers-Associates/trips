@@ -132,9 +132,9 @@ export default function FindPlacePanel({
   const rowClass = "mt-1.5 flex items-stretch rounded-md border border-cal-line bg-cal-card hover:border-accent [@media(hover:none)]:min-h-11";
 
   return (
-    <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 ${pending ? "opacity-60" : ""}`}>
-      <div className="flex items-start">
-        <h3 className="text-xs font-semibold">{heading(purpose)}</h3>
+    <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 max-sm:rounded-none max-sm:border-0 max-sm:p-0 ${pending ? "opacity-60" : ""}`}>
+      <div className="flex items-start max-sm:items-center">
+        <h3 className="text-xs font-semibold max-sm:text-sm">{heading(purpose)}</h3>
         <button onClick={() => onDone(null)} className="ml-auto text-[11px] text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
       {tabs.length > 1 && (

@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { deleteTripAction, renameTripAction } from "@/app/trips/[key]/actions";
-import { ErrorText } from "./StageControl";
+import { MENU_ROW } from "@/components/shell/menu";
+import { ErrorText, RenameKey } from "./StageControl";
 
 // Staff controls for the trip itself, in the calendar's header line.
 
@@ -71,8 +72,8 @@ export function RenameTrip({ tripKey, title }: { tripKey: string; title: string 
   );
 }
 
-// "Delete trip": a link-style button that opens a dialog asking for the trip's key.
-export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string }) {
+// "Delete trip": a link-style button (a menu row in the ☰ menu) that opens a dialog asking for the trip's key.
+export function DeleteTrip({ tripKey, title, inMenu = false }: { tripKey: string; title: string; inMenu?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
@@ -93,7 +94,7 @@ export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string 
           setError(null);
           setOpen(true);
         }}
-        className="text-[13px] text-accent hover:underline [@media(hover:none)]:min-h-11"
+        className={inMenu ? MENU_ROW : "text-[13px] text-accent hover:underline [@media(hover:none)]:min-h-11"}
       >
         Delete trip
       </button>
@@ -156,6 +157,17 @@ export function DeleteTrip({ tripKey, title }: { tripKey: string; title: string 
           </div>,
           document.body,
         )}
+    </>
+  );
+}
+
+// On a phone the calendar's header line keeps only the two views, Itinerary view and Email overview:
+// renaming the key and deleting the trip move to the ☰ menu (AppBar's pageActions).
+export function TripMenuActions({ tripKey, title }: { tripKey: string; title: string }) {
+  return (
+    <>
+      <RenameKey tripKey={tripKey} inMenu />
+      <DeleteTrip tripKey={tripKey} title={title} inMenu />
     </>
   );
 }

@@ -13,6 +13,7 @@ import { formatShortDate } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
+import { PhoneSheet } from "./SelectionPanel";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
@@ -183,12 +184,14 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
   const [folded, setFolded] = useDrawerFolded();
   const drawerRef = useRef<HTMLElement>(null);
-  // Opens a view in the drawer, unfolding it. Below 1024px the drawer sits under
+  // Opens a view in the drawer, unfolding it. From 640px to 1024px the drawer sits under
   // the full-height grid, so it's brought into view or the menu seems to do nothing.
+  // On a phone the view opens in a sheet over the calendar (PhoneSheet) instead.
   function show(next: DrawerView) {
     setView(next);
     setFolded(false);
     if (typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1024px)").matches) return;
+    if (window.matchMedia("(max-width: 639px)").matches) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     drawerRef.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   }
@@ -257,9 +260,10 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
 
   return (
     <DndContext id="trip-calendar" sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
-      <div className="flex flex-col gap-3 p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+      {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
+      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div aria-busy={pending} className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
-          {error && <p className="mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink">{error}</p>}
+          {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
           <WeekGrid
             trip={trip}
             weather={weather}
@@ -309,22 +313,26 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
         </div>
         <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
           {view.kind === "lunch" && placeTarget && (
-            <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
+            <PhoneSheet>
+              <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
+            </PhoneSheet>
           )}
           {view.kind === "find" && (
-            <FindPlacePanel
-              key={JSON.stringify(view.purpose)}
-              tripKey={trip.key}
-              purpose={view.purpose}
-              adults={adults}
-              onDone={(added) =>
-                added && added.kind !== "finish"
-                  ? show({ kind: "find", purpose: { kind: "next", afterItemId: added.id, afterTitle: added.title, day: view.purpose.day } })
-                  : toSuppliers()
-              }
-            >
-              {placeTarget?.kind === "hotel" && <PlacesPanel tripKey={trip.key} target={placeTarget} town={placeTown} adults={adults} onClose={toSuppliers} />}
-            </FindPlacePanel>
+            <PhoneSheet>
+              <FindPlacePanel
+                key={JSON.stringify(view.purpose)}
+                tripKey={trip.key}
+                purpose={view.purpose}
+                adults={adults}
+                onDone={(added) =>
+                  added && added.kind !== "finish"
+                    ? show({ kind: "find", purpose: { kind: "next", afterItemId: added.id, afterTitle: added.title, day: view.purpose.day } })
+                    : toSuppliers()
+                }
+              >
+                {placeTarget?.kind === "hotel" && <PlacesPanel tripKey={trip.key} target={placeTarget} town={placeTown} adults={adults} onClose={toSuppliers} />}
+              </FindPlacePanel>
+            </PhoneSheet>
           )}
           <div hidden={view.kind !== "suppliers"} className={view.kind === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
             <SupplierPanel

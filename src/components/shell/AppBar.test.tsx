@@ -14,6 +14,39 @@ beforeEach(() => {
 });
 
 describe("AppBar", () => {
+  it("on a phone the menu carries the page's own actions, under their label", () => {
+    render(<AppBar current="trips" name="Daniel Wolthers" theme="auto" pageLabel="This trip" pageActions={<button type="button">Delete trip</button>} />);
+    openPanel();
+    const group = screen.getByRole("group", { name: "This trip" });
+    expect(group).toHaveTextContent("This trip");
+    expect(group).toContainElement(screen.getByRole("button", { name: "Delete trip" }));
+    // Only where the bar shows ☰: wider, the page shows them itself.
+    expect(group.className).toContain("hidden");
+    expect(group.className).toContain("max-[600px]:grid");
+  });
+
+  it("has no page group without page actions", () => {
+    renderBar();
+    openPanel();
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("stays open for a click in a dialog one of its actions opened, and closes for one outside", () => {
+    render(
+      <>
+        <AppBar current="trips" name="Daniel Wolthers" theme="auto" pageLabel="This trip" pageActions={<button type="button">Delete trip</button>} />
+        <div role="alertdialog" aria-modal="true" aria-label="Delete trip?">
+          <input aria-label="Type the key" />
+        </div>
+      </>,
+    );
+    openPanel();
+    fireEvent.mouseDown(screen.getByRole("textbox", { name: "Type the key" }));
+    expect(screen.getByRole("dialog", { name: "Account" })).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("dialog", { name: "Account" })).toBeNull();
+  });
+
   it("marks the current section and links Companies to sys", () => {
     renderBar();
     expect(screen.getByRole("link", { name: "Trips" })).toHaveAttribute("aria-current", "page");
