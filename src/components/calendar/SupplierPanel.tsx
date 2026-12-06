@@ -138,7 +138,7 @@ export default function SupplierPanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="+ Add a supplier"
-        className="mt-2 w-full rounded-md border border-dashed border-accent bg-cal-card px-2 py-1.5 text-xs placeholder:text-accent"
+        className="mt-2 w-full rounded-md border border-dashed border-accent bg-cal-card px-2 py-1.5 text-base placeholder:text-accent sm:text-xs"
       />
       {hits && (
         <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">

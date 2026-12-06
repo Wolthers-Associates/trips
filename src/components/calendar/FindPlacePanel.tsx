@@ -130,12 +130,14 @@ export default function FindPlacePanel({
 
   const rows = tab === "company" ? companies : places;
   const rowClass = "mt-1.5 flex items-stretch rounded-md border border-cal-line bg-cal-card hover:border-accent [@media(hover:none)]:min-h-11";
+  // Bigger on a phone, where the panel is a drawer you hold in one hand.
+  const note = "mt-2 text-sm text-cal-ink-3 sm:text-[11px]";
 
   return (
     <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 max-sm:rounded-none max-sm:border-0 max-sm:p-0 ${pending ? "opacity-60" : ""}`}>
       <div className="flex items-start max-sm:items-center">
-        <h3 className="text-xs font-semibold max-sm:text-sm">{heading(purpose)}</h3>
-        <button onClick={() => onDone(null)} className="ml-auto text-[11px] text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
+        <h3 className="text-lg font-semibold leading-snug sm:text-xs">{heading(purpose)}</h3>
+        <button onClick={() => onDone(null)} className="ml-auto flex-none pl-3 text-sm text-cal-ink-3 sm:text-[11px] [@media(hover:none)]:min-h-11">Close</button>
       </div>
       {tabs.length > 1 && (
         <div role="tablist" className="mt-2 flex gap-1">
@@ -145,7 +147,7 @@ export default function FindPlacePanel({
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`flex-1 rounded-md border px-2 py-1 text-xs [@media(hover:none)]:min-h-11 ${tab === t ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
+              className={`min-w-0 flex-1 rounded-md border px-2 py-1 text-sm sm:text-xs [@media(hover:none)]:min-h-11 ${tab === t ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
             >
               {TAB_LABEL[t]}
             </button>
@@ -158,17 +160,17 @@ export default function FindPlacePanel({
         onChange={(e) => setQuery(e.target.value)}
         aria-label={TAB_LABEL[tab]}
         placeholder={tab === "company" ? "Company name" : tab === "hotel" ? "Hotel name" : "Town or address"}
-        className="mt-2 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-xs [@media(hover:none)]:min-h-11"
+        className="mt-2 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
       />
-      {error && <p className="mt-2 text-[11px] text-cal-error-ink">{error}</p>}
-      {q.length < 3 && (children ?? <p className="mt-2 text-[11px] text-cal-ink-3">Type at least 3 letters.</p>)}
-      {q.length >= 3 && rows === null && <p className="mt-2 text-[11px] text-cal-ink-3">Searching…</p>}
-      {q.length >= 3 && !error && rows?.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">Nothing found. Try another name.</p>}
+      {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-[11px]">{error}</p>}
+      {q.length < 3 && (children ?? <p className={note}>Type at least 3 letters.</p>)}
+      {q.length >= 3 && rows === null && <p className={note}>Searching…</p>}
+      {q.length >= 3 && !error && rows?.length === 0 && <p className={note}>Nothing found. Try another name.</p>}
       {q.length >= 3 && tab !== "company" && places?.map((h) => (
         <div key={h.placeId} className={rowClass}>
           <button disabled={pending} onClick={() => pickPlace(h)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
-            <p className="truncate text-xs font-semibold">{h.name}</p>
-            <p className="truncate text-[11px] text-cal-ink-3">
+            <p className="truncate text-base font-semibold sm:text-xs">{h.name}</p>
+            <p className="truncate text-sm text-cal-ink-3 sm:text-[11px]">
               {[h.address, h.town, h.rating ? `${h.rating.toFixed(1)} rating` : null].filter(Boolean).join(" · ")}
             </p>
           </button>
@@ -177,7 +179,7 @@ export default function FindPlacePanel({
               href={hotelsComUrl({ name: h.name, town: h.town, checkIn: purpose.day, adults })}
               target="_blank"
               rel="noreferrer"
-              className="flex flex-none items-center px-2 text-[11px] text-accent hover:underline [@media(hover:none)]:py-2"
+              className="flex flex-none items-center px-2 text-sm text-accent hover:underline sm:text-[11px] [@media(hover:none)]:py-2"
             >
               Hotels.com ↗
             </a>

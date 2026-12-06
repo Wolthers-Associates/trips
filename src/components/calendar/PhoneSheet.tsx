@@ -76,10 +76,11 @@ export function SheetHandle(props: React.HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-// The drawer's search and lunch panels (Add a stop, Add a company visit, Lunch, Hotel for this night, Change
-// place) on a phone: a drawer over the bottom half of the screen, above the keyboard when it's up, with a
-// handle to pull it down and away; a tap on the dimmed calendar above closes it too. From `sm` up the wrapper
-// is display: contents, and the panel stays in the side drawer. The panel drops its own frame on a phone.
+// The drawer's search and lunch panels (Start here, Add a stop, Add a company visit, Lunch, Hotel for this night,
+// Change place) on a phone: the same drawer as a tapped visit (SelectionPanel), up from the bottom, as tall as
+// it needs up to 70% of the screen, above the keyboard when it's up, with a handle to pull it down and away; a
+// tap on the dimmed calendar above closes it too. From `sm` up the wrapper is display: contents, and the panel
+// stays in the side drawer. The panel drops its own frame on a phone.
 export default function PhoneSheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const keyboard = useKeyboardInset();
   const pull = usePullToClose(onClose);
@@ -89,11 +90,11 @@ export default function PhoneSheet({ onClose, children }: { onClose: () => void;
       <div aria-hidden onClick={onClose} className="fixed inset-0 z-40 bg-black/40 sm:hidden" />
       <div
         data-phone-sheet=""
-        style={{ bottom: keyboard || undefined, ...pull.drawer }}
-        className="fixed inset-x-0 bottom-0 z-40 flex h-[50dvh] flex-col rounded-t-2xl border border-b-0 border-cal-border bg-cal-panel shadow-xl sm:contents"
+        style={{ "--kb": `${keyboard}px`, bottom: keyboard || undefined, ...pull.drawer } as React.CSSProperties}
+        className="fixed inset-x-0 bottom-0 z-40 flex max-h-[min(70dvh,calc(100dvh_-_var(--kb)_-_0.75rem))] flex-col rounded-t-2xl border border-b-0 border-cal-border bg-cal-card text-base shadow-xl sm:contents"
       >
         <SheetHandle {...pull.handle} />
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-16 sm:contents">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:contents">{children}</div>
       </div>
     </>
   );

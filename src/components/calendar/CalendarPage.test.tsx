@@ -328,10 +328,13 @@ describe("CalendarPage", () => {
         expect(scroll).not.toHaveBeenCalled();
         const sheet = screen.getByRole("heading", { name: /^Start here \(pick up\)/ }).closest("[data-phone-sheet]")!;
         expect(sheet).not.toBeNull();
-        // The bottom half, full width; from 640px only a wrapper, the panel in the drawer.
+        // Up from the bottom, full width, as tall as it needs up to 70% (like a tapped visit); from 640px only
+        // a wrapper, the panel in the drawer.
         expect(sheet.className).toContain("inset-x-0");
         expect(sheet.className).toContain("bottom-0");
-        expect(sheet.className).toContain("h-[50dvh]");
+        expect(sheet.className).toContain("max-h-[min(70dvh,");
+        // 16px search field, so iOS doesn't zoom in when it takes focus.
+        expect(screen.getByRole("textbox", { name: "Hotel" }).className).toMatch(/(^| )text-base( |$)/);
         expect(sheet.className).toContain("sm:contents");
       });
 
