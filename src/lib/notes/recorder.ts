@@ -46,6 +46,8 @@ export async function startTake(opts: { onPart: (p: RecordedPart) => void; onSto
   const startedAt = Date.now();
   let partNo = 0;
   let current: { recorder: MediaRecorder; done: Promise<void> } | null = null;
+  // Every part's onPart still to come, so a stop right after a rollover waits for the part before it too.
+  const pending = new Set<Promise<void>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let finished: Promise<void> | null = null;
   let wakeLock: WakeLockLike | null = null;
@@ -70,15 +72,22 @@ export async function startTake(opts: { onPart: (p: RecordedPart) => void; onSto
     });
     recorder.start();
     current = { recorder, done };
+    pending.add(done);
+    void done.then(() => pending.delete(done));
   };
 
   const rollOver = () => {
     const last = current;
     if (!last) return;
-    // Start the next part first, so no sound falls in the gap, then close the last.
-    begin();
-    timer = setTimeout(rollOver, partMs);
+    // Close the last part first (it stays under its limit whatever happens next), then start the next at once.
     if (last.recorder.state !== "inactive") last.recorder.stop();
+    try {
+      begin();
+      timer = setTimeout(rollOver, partMs);
+    } catch {
+      // The next part can't start: end the take, the part just closed is still delivered.
+      void finish("error");
+    }
   };
 
   const onVisibility = () => {
@@ -93,7 +102,7 @@ export async function startTake(opts: { onPart: (p: RecordedPart) => void; onSto
       document.removeEventListener("visibilitychange", onVisibility);
       const last = current;
       if (last && last.recorder.state !== "inactive") last.recorder.stop();
-      await last?.done;
+      await Promise.all([...pending]);
       stream.getTracks().forEach((t) => t.stop());
       try {
         await wakeLock?.release();

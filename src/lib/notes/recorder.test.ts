@@ -3,6 +3,8 @@ import { RecorderError, startTake as start, type RecordedPart, type Take } from 
 
 class FakeRecorder {
   static made: FakeRecorder[] = [];
+  static failStartAt = 0; // the nth recorder's start() throws
+  static held: (() => void)[] | null = null; // when set, stops finish only when these are run
   static supported = new Set<string>(["audio/mp4", "audio/webm"]);
   static isTypeSupported = (t: string) => FakeRecorder.supported.has(t);
   state: "inactive" | "recording" = "inactive";
@@ -13,13 +15,18 @@ class FakeRecorder {
     this.mimeType = opts.mimeType;
     FakeRecorder.made.push(this);
   }
-  start() { this.state = "recording"; }
+  start() {
+    if (FakeRecorder.failStartAt && FakeRecorder.made.length === FakeRecorder.failStartAt) throw new Error("InvalidStateError");
+    this.state = "recording";
+  }
   stop() {
     this.state = "inactive";
-    queueMicrotask(() => {
+    const finish = () => {
       this.ondataavailable?.({ data: new Blob(["audio"], { type: this.mimeType }) });
       this.onstop?.();
-    });
+    };
+    if (FakeRecorder.held) FakeRecorder.held.push(finish);
+    else queueMicrotask(finish);
   }
 }
 
@@ -41,6 +48,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-06T10:00:00.000Z"));
   FakeRecorder.made = [];
+  FakeRecorder.failStartAt = 0;
+  FakeRecorder.held = null;
   FakeRecorder.supported = new Set(["audio/mp4", "audio/webm"]);
   tracks.forEach((t) => { t.stop.mockClear(); t.addEventListener.mockClear(); });
   parts = [];
@@ -126,5 +135,30 @@ describe("recorder", () => {
     expect(request).toHaveBeenCalledWith("screen");
     await take.stop();
     expect(release).toHaveBeenCalled();
+  });
+
+  it("a next part that can't start ends the take with \"error\" and keeps the part before it", async () => {
+    FakeRecorder.failStartAt = 2;
+    await startTake(opts({ partMs: 1000 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(parts.map((p) => p.part)).toEqual([1]);
+    expect(parts[0].durationMs).toBe(1000);
+    expect(stopped).toEqual(["error"]);
+    tracks.forEach((t) => expect(t.stop).toHaveBeenCalled());
+  });
+
+  it("a stop right after a rollover waits for the part before it", async () => {
+    const take = await startTake(opts({ partMs: 1000 }));
+    FakeRecorder.held = [];
+    await vi.advanceTimersByTimeAsync(1000); // part 1 is closing, its onstop held back; part 2 is recording
+    let resolved = false;
+    const stopping = take.stop().then(() => (resolved = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resolved).toBe(false);
+    expect(stopped).toEqual([]);
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    await stopping;
+    expect(parts.map((p) => p.part)).toEqual([1, 2]);
+    expect(stopped).toEqual(["stopped"]);
   });
 });
