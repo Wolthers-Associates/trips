@@ -91,7 +91,17 @@ export async function recordingUploadAction(
 
     // Every check is behind us: only now does a note get made.
     if (!note) {
-      await insertNoteRow({ ...item, company_id: item.company_id }, reader, { id: noteId, content: EMPTY_DOC, text: "", template: null, share: false });
+      try {
+        await insertNoteRow({ ...item, company_id: item.company_id }, reader, { id: noteId, content: EMPTY_DOC, text: "", template: null, share: false });
+      } catch (e) {
+        // Another upload (a second tab) may have made the note a moment ago: use it if it is this visit's and ours.
+        const { data: made } = await admin
+          .from("company_visit_notes")
+          .select("id, trip_id, plan_item_id, author_profile_id, author_email")
+          .eq("id", noteId)
+          .maybeSingle();
+        if (!made || made.plan_item_id !== itemId || !canEditNote(reader, made)) throw e;
+      }
     }
     const path = `${noteId}/${meta.id}.${audioExtension(base)}`;
     if (!known) {
@@ -107,7 +117,11 @@ export async function recordingUploadAction(
         recorded_at: recordedAt,
         transcript_status: "pending",
       });
-      if (insertError) throw new Error(`Recording insert failed: ${insertError.message}`);
+      if (insertError) {
+        // The same part inserted a moment ago by another upload: reuse that row.
+        const { data: made } = await admin.from("company_visit_note_recordings").select("id, note_id").eq("id", meta.id).maybeSingle();
+        if (!made || made.note_id !== noteId) throw new Error(`Recording insert failed: ${insertError.message}`);
+      }
     }
 
     const { data: signed, error: signError } = await admin.storage.from(AUDIO_BUCKET).createSignedUploadUrl(path, { upsert: true });

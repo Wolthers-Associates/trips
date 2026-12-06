@@ -133,6 +133,53 @@ describe("recordingUploadAction", () => {
   });
 });
 
+describe("recordingUploadAction: uploads racing", () => {
+  const mine = { id: NOTE, company_id: "c1", trip_id: "t1", plan_item_id: "i1", content: doc, body_text: "", author_profile_id: "u1", author_email: null, author_name: "Daniel" };
+  const failing = (failures: Record<string, string>, tables: Record<string, Record<string, unknown>[]>) => {
+    const fake = fakeAdmin(
+      { trip_plan_items: [{ id: "i1", trip_id: "t1", kind: "visit", company_id: "c1", day: "2027-07-07", title: "Finca Sol" }], company_visit_notes: [], company_visit_note_recordings: [], ...tables },
+      {},
+      failures,
+    );
+    h.admin = fake.client;
+    return fake;
+  };
+
+  it("recordingUploadAction: a note created meanwhile by another upload is used", async () => {
+    // The first read finds no note; by the time the insert fails, the other tab's note is there.
+    const fake = failing({ "company_visit_notes:insert": "duplicate key" }, {});
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      const b = from(table);
+      if (table === "company_visit_notes") {
+        const insert = b.insert;
+        b.insert = (p: unknown) => (fake.tables.company_visit_notes.push({ ...mine }), insert(p));
+      }
+      return b;
+    };
+    const r = await recordingUploadAction("i1", NOTE, meta());
+    expect(r.ok).toBe(true);
+    expect(fake.tables.company_visit_note_recordings).toHaveLength(1);
+  });
+
+  it("recordingUploadAction: a part row inserted meanwhile is reused", async () => {
+    const fake = failing({ "company_visit_note_recordings:insert": "duplicate key" }, { company_visit_notes: [{ ...mine }] });
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      const b = from(table);
+      if (table === "company_visit_note_recordings") {
+        const insert = b.insert;
+        b.insert = (p: unknown) => (fake.tables.company_visit_note_recordings.push({ id: PART, note_id: NOTE, take_id: TAKE, part: 1 }), insert(p));
+      }
+      return b;
+    };
+    const r = await recordingUploadAction("i1", NOTE, meta());
+    expect(r).toEqual({ ok: true, value: { path: `${NOTE}/${PART}.m4a`, token: `tok-${NOTE}/${PART}.m4a` } });
+    expect(fake.tables.company_visit_note_recordings).toHaveLength(1);
+    expect(fake.storageCalls.some((c) => c.op === "remove")).toBe(false);
+  });
+});
+
 describe("deleteRecordingTakeAction", () => {
   const withTake = () =>
     seed({
