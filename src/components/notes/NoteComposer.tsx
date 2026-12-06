@@ -1,22 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft, writeDraft } from "@/lib/notes/drafts";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import LazyNoteEditor from "./LazyNoteEditor";
-import NotePhotos, { COPY } from "./NotePhotos";
+import NotePhotos, { CameraIcon, COPY } from "./NotePhotos";
+import NoteScreen from "./NoteScreen";
 import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
-// Writes a new note, or edits one in place. A new note is saved as soon as a photo is added (the photo needs a
-// note to belong to); from then on this composer edits that note. Whatever happens to a photo, the text stays.
-// What is typed is kept on the phone as a draft (by visit for a new note, by note once saved) until it is saved
-// or thrown away, so a reload or a closed popover doesn't lose it.
+// Writes a new note, or edits one, on the full-screen note screen. A new note has its id from the moment its
+// screen first opens, chosen here (a recording made with no signal needs a note to belong to), and kept in its
+// draft so "Continue your note" reuses it. The server has the note once its text is saved, or a photo or recording
+// went up first; from then on this composer edits that note. Whatever happens to a photo, the text stays.
+// What is typed is kept on the phone as a draft (by visit for a new note, by note once the server has it) until it
+// is saved or thrown away, so a reload or a closed popover doesn't lose it.
 export default function NoteComposer({
   itemId,
   note,
+  isNew,
+  visit,
   surface,
   onCreated,
   onSaved,
@@ -24,10 +29,15 @@ export default function NoteComposer({
   onChanged,
   onLinksExpired,
   draftOwner,
+  footerExtra,
 }: {
   itemId: string;
-  /** The note being edited; for a new note, the note its first photo created (once the list has it). */
+  /** The note being edited; for a new note, the note the server has under its id (once the list has it). */
   note: VisitNote | null;
+  /** A note being written (Add a note, Continue your note), not an edit of a saved one. */
+  isNew: boolean;
+  /** The visit the note is on: its company, as the visit shows it, and its day and time. */
+  visit: { title: string; when: string };
   surface: NotesSurface;
   onCreated: (noteId: string) => void;
   onSaved: () => void;
@@ -37,36 +47,45 @@ export default function NoteComposer({
   onLinksExpired?: () => void;
   /** Whose drafts (the server's draftOwnerOf); without it nothing is kept on the phone. */
   draftOwner?: string | null;
+  /** More in the bottom bar, for this note's id (a new note's planned id until the server has it). */
+  footerExtra?: (noteId: string) => ReactNode;
 }) {
   const tone = TONES[surface];
-  const [editing] = useState(note !== null);
+  const [editing] = useState(!isNew && note !== null);
   // What this composer left last time, if anything.
-  const [restored] = useState(() => readDraft(note ? editDraftKey(draftOwner, note.id) : newNoteDraftKey(draftOwner, itemId)));
+  const [restored] = useState(() => readDraft(editing ? editDraftKey(draftOwner, note!.id) : newNoteDraftKey(draftOwner, itemId)));
+  // A new note's id, until the server has the note: the one its draft kept, or a new one.
+  const [plannedId] = useState(() => restored?.noteId ?? note?.id ?? crypto.randomUUID());
   const [doc, setDoc] = useState<NoteDoc>(restored?.doc ?? note?.content ?? EMPTY_DOC);
   const [share, setShare] = useState(note?.shareWithHost ?? false);
   const [template, setTemplate] = useState<string | null>(restored?.template ?? null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // Photos going up: Save and Cancel wait, so the composer can't close under them (NotePhotos shows "Uploading…").
+  // Photos going up: Save and Close wait, so the screen can't close under them.
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
+  const picker = useRef<{ open(): void }>(null);
   // The note as saved: a restored draft counts as a change.
   const startedWith = useRef(note?.content ?? EMPTY_DOC);
 
+  /** The note's id on the server, once it is there. */
   const noteId = note?.id ?? createdId;
   const empty = docText(doc) === "";
-  const draftKey = noteId ? editDraftKey(draftOwner, noteId) : newNoteDraftKey(draftOwner, itemId);
+  const newKey = newNoteDraftKey(draftOwner, itemId);
+  const draftKey = noteId ? editDraftKey(draftOwner, noteId) : newKey;
 
-  // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was.
+  // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was. A new
+  // note's draft carries its planned id; once the server has the note, the draft is that note's.
   useEffect(() => {
     if (editing ? doc === startedWith.current : empty) removeDraft(draftKey);
-    else writeDraft(draftKey, { doc, template });
-  }, [doc, template, draftKey, editing, empty]);
+    else writeDraft(draftKey, { doc, template, noteId: noteId ? null : plannedId });
+    if (!editing && noteId) removeDraft(newKey);
+  }, [doc, template, draftKey, newKey, editing, empty, noteId, plannedId]);
 
   function dropDraft() {
     removeDraft(draftKey);
-    if (!editing) removeDraft(newNoteDraftKey(draftOwner, itemId));
+    if (!editing) removeDraft(newKey);
   }
 
   function change(next: NoteDoc) {
@@ -81,20 +100,20 @@ export default function NoteComposer({
     setTemplate(t.id);
   }
 
-  // Adding a photo to a note not saved yet: save it first, once, even if photos are added twice quickly.
+  // Adding a photo to a note the server doesn't have yet: save it first, under its planned id, once, even if
+  // photos are added twice quickly.
   function ensureNoteId(): Promise<string | null> {
     if (noteId) return Promise.resolve(noteId);
     creating.current ??= (async () => {
       setError(null);
       try {
-        const res = await saveVisitNoteAction(itemId, { content: doc, shareWithHost: share, template, expectPhotos: true });
+        const res = await saveVisitNoteAction(itemId, { newId: plannedId, content: doc, shareWithHost: share, template, expectPhotos: true });
         if (!res.ok || !res.value) {
           setError(res.ok ? COPY.generic : res.error);
           return null;
         }
-        setCreatedId(res.value.noteId);
         // From here the draft is this note's: kept under its id (on the next render), no longer the visit's.
-        removeDraft(newNoteDraftKey(draftOwner, itemId));
+        setCreatedId(res.value.noteId);
         onCreated(res.value.noteId);
         return res.value.noteId;
       } catch {
@@ -113,7 +132,7 @@ export default function NoteComposer({
     try {
       // A note being created for its first photo: wait for it, then save onto it.
       const id = noteId ?? (creating.current ? await creating.current : null);
-      const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : {}), content: doc, shareWithHost: share, template });
+      const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : { newId: plannedId }), content: doc, shareWithHost: share, template });
       if (!res.ok) return setError(res.error);
       dropDraft();
       if (id) removeDraft(editDraftKey(draftOwner, id));
@@ -125,7 +144,10 @@ export default function NoteComposer({
     }
   }
 
-  async function cancel() {
+  // Close: as Cancel was. An edit asks before dropping changes; a new note asks before dropping typed text, or,
+  // once the server has it, before deleting it with whatever went up.
+  async function close() {
+    if (uploading) return;
     if (editing) {
       if (doc !== startedWith.current && !window.confirm("Discard your changes?")) return;
       dropDraft();
@@ -136,8 +158,7 @@ export default function NoteComposer({
       dropDraft();
       return onCancel();
     }
-    // A new note already saved for its photos: discarding it deletes it, photos and all.
-    if (!window.confirm("Discard this note and its photos?")) return;
+    if (!window.confirm("Discard this note, its photos and recordings?")) return;
     setError(null);
     try {
       const res = await deleteVisitNoteAction(noteId);
@@ -150,7 +171,54 @@ export default function NoteComposer({
   }
 
   return (
-    <div className={`space-y-2 rounded-lg border p-2.5 ${tone.line}`}>
+    <NoteScreen
+      label={`Note on ${visit.title}`}
+      title={visit.title}
+      when={visit.when}
+      surface={surface}
+      onClose={() => void close()}
+      closeDisabled={uploading}
+      actions={
+        <button
+          type="button"
+          disabled={saving || uploading || (noteId === null && empty)}
+          onClick={() => void save()}
+          className={`rounded-md px-4 py-1.5 text-sm font-semibold disabled:opacity-50 ${tone.primary} ${TAP}`}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      }
+      footer={
+        <>
+          {error && (
+            <p role="alert" className={`mb-1.5 text-xs ${tone.error}`}>
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => picker.current?.open()}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
+            >
+              <CameraIcon />
+              Photo
+            </button>
+            {footerExtra?.(noteId ?? plannedId)}
+            <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
+              <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
+              Share with host
+            </label>
+            {uploading && (
+              <span className={`text-xs ${tone.dim}`} aria-live="polite">
+                Uploading…
+              </span>
+            )}
+          </div>
+        </>
+      }
+    >
       {empty && (
         <select
           aria-label="Start from a template"
@@ -179,34 +247,9 @@ export default function NoteComposer({
         onChanged={onChanged}
         onBusyChange={setUploading}
         onLinksExpired={onLinksExpired}
+        hideAdd
+        pickerRef={picker}
       />
-      <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
-        <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
-        Share with host
-      </label>
-      {error && (
-        <p role="alert" className={`text-xs ${tone.error}`}>
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          disabled={uploading}
-          onClick={() => void cancel()}
-          className={`rounded-md px-3 py-1.5 text-xs disabled:opacity-50 ${tone.secondary} ${TAP}`}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={saving || uploading || (noteId === null && empty)}
-          onClick={() => void save()}
-          className={`rounded-md px-4 py-1.5 text-xs font-semibold disabled:opacity-50 ${tone.primary} ${TAP}`}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
+    </NoteScreen>
   );
 }

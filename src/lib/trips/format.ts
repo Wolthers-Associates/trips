@@ -55,11 +55,20 @@ export function formatClock(min: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+function formatHours(startMin: number, endMin: number | null): string {
+  return endMin == null ? formatClock(startMin) : `${formatClock(startMin)}–${formatClock(endMin)}`;
+}
+
 /** "Mon, 14 Dec · 09:00–11:00"; the start alone without an end, the day alone without a time. */
 export function formatWhen(day: string, startMin: number | null, endMin: number | null): string {
   if (startMin == null) return formatDayDate(day);
-  const hours = endMin == null ? formatClock(startMin) : `${formatClock(startMin)}–${formatClock(endMin)}`;
-  return `${formatDayDate(day)} · ${hours}`;
+  return `${formatDayDate(day)} · ${formatHours(startMin, endMin)}`;
+}
+
+/** "Tue 6 Jul · 14:00–16:30", as the note screen shows a visit; the start alone without an end, the day alone without a time. */
+export function formatShortWhen(day: string, startMin: number | null, endMin: number | null): string {
+  if (startMin == null) return formatShortDate(day);
+  return `${formatShortDate(day)} · ${formatHours(startMin, endMin)}`;
 }
 
 export function tripDays(startDate: string, endDate: string): string[] {

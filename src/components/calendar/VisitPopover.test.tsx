@@ -178,6 +178,20 @@ describe("VisitPopover notes", () => {
     localStorage.clear();
   });
 
+  it("opens a note on the note screen, named for the visit, with its day and time", async () => {
+    show(item({ id: "v1", kind: "visit", title: "Cooxupé", companyId: "c1", status: "proposed", startMin: 840, endMin: 990 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a note" }));
+    const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });
+    expect(within(dialog).getByText("Tue 6 Jul · 14:00–16:30")).toBeInTheDocument();
+    expect(dialog.className).toContain("bg-cal-card");
+  });
+
+  it("gives the note screen the visit's day alone when the visit has no time", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a note" }));
+    expect(within(screen.getByRole("dialog", { name: "Note on Cooxupé" })).getByText("Tue 6 Jul")).toBeInTheDocument();
+  });
+
   it("heads the popover with the visit, and the Notes under it", async () => {
     show();
     await screen.findByRole("region", { name: "Notes" });

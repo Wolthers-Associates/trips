@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
-import { formatClock, formatDayDate, formatShortDate, tripDays } from "@/lib/trips/format";
+import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays } from "@/lib/trips/format";
 import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
@@ -159,6 +159,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
                           headingLevel={5}
                           draftOwner={notes.draftOwner}
+                          visit={{ title: i.title, when: formatShortWhen(i.day, i.startMin, i.endMin) }}
                         />
                       </div>
                     </div>

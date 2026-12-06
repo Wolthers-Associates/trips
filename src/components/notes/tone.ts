@@ -18,7 +18,7 @@ export interface Tone {
   pressed: string;
   focus: string;
   placeholder: string;
-  /** The editor's toolbar stays in view while a long note scrolls under it. */
+  /** The editor's toolbar stays at the top of the note screen's body while a long note scrolls under it. */
   stick: string;
 }
 
@@ -39,7 +39,6 @@ export const TONES: Record<NotesSurface, Tone> = {
     pressed: "aria-pressed:bg-cal-chip aria-pressed:text-cal-ink",
     focus: "focus-within:border-cal-ink-3",
     placeholder: "[&_p.is-editor-empty:first-child]:before:text-cal-faint",
-    // The visit popover scrolls on its own.
     stick: "top-0 bg-cal-card",
   },
   trip: {
@@ -58,8 +57,7 @@ export const TONES: Record<NotesSurface, Tone> = {
     pressed: "aria-pressed:bg-it-chip aria-pressed:text-it-chip-ink",
     focus: "focus-within:border-it-dim",
     placeholder: "[&_p.is-editor-empty:first-child]:before:text-it-faint",
-    // Under the trip page's 44px bar and the 44px day header, both sticky.
-    stick: "top-[5.5rem] bg-it-field",
+    stick: "top-0 bg-it-field",
   },
 };
 

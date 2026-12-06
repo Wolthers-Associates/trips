@@ -278,6 +278,15 @@ describe("ItineraryPage", () => {
       expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
     });
 
+    it("opens a note on the note screen, named for its visit, with the visit's day and time", async () => {
+      const trip = companyTrip();
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);
+      fireEvent.click(within(sections()[0]).getByRole("button", { name: "Add a note" }));
+      const dialog = await screen.findByRole("dialog", { name: "Note on Cooxupé" });
+      expect(within(dialog).getByText("Tue 6 Jul · 14:00–16:30")).toBeInTheDocument();
+      expect(dialog.className).toContain("bg-it-card");
+    });
+
     it("heads each Notes section one level under its visit's title", () => {
       const trip = companyTrip();
       render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);

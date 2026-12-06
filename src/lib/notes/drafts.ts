@@ -5,6 +5,7 @@
 // Storage can throw (private mode, quota, blocked): every call is guarded, and then there is simply no draft.
 import { cleanDoc } from "./doc";
 import { DRAFTS_CHANGED, draftsChanged, draftStorage } from "./draft-keys";
+import { UUID_RE } from "./ids";
 import { templateById } from "./templates";
 import type { NoteDoc } from "./types";
 
@@ -13,6 +14,8 @@ export { clearAllDrafts, editDraftKey, newNoteDraftKey } from "./draft-keys";
 export interface NoteDraft {
   doc: NoteDoc;
   template: string | null;
+  /** A new note's id, chosen on the phone when its screen first opened: "Continue your note" keeps it. */
+  noteId: string | null;
 }
 
 /** Whose drafts: the server's draftOwnerOf. A key is null without one, and a null key keeps nothing. */
@@ -25,11 +28,16 @@ export function readDraft(key: Key): NoteDraft | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return null;
-    const { doc, template } = parsed as { doc?: unknown; template?: unknown };
-    // Only what the editor could have written comes back.
+    const { doc, template, noteId } = parsed as { doc?: unknown; template?: unknown; noteId?: unknown };
+    // Only what the editor could have written comes back, and an id the phone could have made (a draft from
+    // before planned ids has none).
     const clean = cleanDoc(doc);
     if (!clean) return null;
-    return { doc: clean, template: typeof template === "string" && templateById(template) ? template : null };
+    return {
+      doc: clean,
+      template: typeof template === "string" && templateById(template) ? template : null,
+      noteId: typeof noteId === "string" && UUID_RE.test(noteId) ? noteId : null,
+    };
   } catch {
     return null;
   }

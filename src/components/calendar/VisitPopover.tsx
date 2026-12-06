@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
-import { formatWhen } from "@/lib/trips/format";
+import { formatShortWhen, formatWhen } from "@/lib/trips/format";
 import AddressDialog from "./AddressDialog";
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
@@ -158,7 +158,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
         }
         className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-60"
       >
-        {/* Not just "Save": a note's composer below has its own. */}
+        {/* Not just "Save": a note's screen has its own. */}
         {pending ? "Saving…" : "Save status"}
       </button>
       {companyVisit && (
@@ -191,6 +191,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
               draftOwner={notes.draftOwner}
               // The calendar is staff-only (DndCalendar), so the crop estimate box is offered.
               crop={{ visitDay: item.day, companyName: item.title }}
+              visit={{ title: item.title, when: item.day ? formatShortWhen(item.day, item.startMin, item.endMin) : "" }}
             />
           )}
         </div>

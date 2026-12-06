@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRef } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NotePhoto } from "@/lib/notes/types";
 
@@ -166,6 +167,8 @@ describe("NotePhotos: viewing and removing", () => {
     setup({ photos: [photo("p1")] });
     fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
     expect(screen.getByRole("dialog", { name: "Photo 1" }).parentElement).toBe(document.body);
+    // Above the note screen (z-[70]) it is opened from.
+    expect(screen.getByRole("dialog", { name: "Photo 1" }).className).toContain("z-[80]");
   });
 
   it("gives focus to Close on opening, and back to the thumbnail on closing", () => {
@@ -223,6 +226,24 @@ describe("NotePhotos: adding photos", () => {
     const add = screen.getByRole("button", { name: "Add photos" });
     expect(add).toBeEnabled();
     expect(add.className).toContain("[@media(hover:none)]:min-h-11");
+  });
+
+  it("opens the picker from outside, with no Add photos button, when the note screen's bar has Photo", () => {
+    const picker = createRef<{ open(): void }>();
+    setup({ canEdit: true, hideAdd: true, pickerRef: picker });
+    expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
+    const pick = vi.spyOn(fileInput(), "click").mockImplementation(() => {});
+    act(() => picker.current!.open());
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't open the picker from outside at 10 photos, and says why", () => {
+    const picker = createRef<{ open(): void }>();
+    setup({ canEdit: true, hideAdd: true, pickerRef: picker, photos: Array.from({ length: 10 }, (_, i) => photo(`p${i}`)) });
+    const pick = vi.spyOn(fileInput(), "click").mockImplementation(() => {});
+    act(() => picker.current!.open());
+    expect(pick).not.toHaveBeenCalled();
+    expect(screen.getByText(LIMIT)).toBeInTheDocument();
   });
 
   it("disables Add photos at 10 photos and says why", () => {

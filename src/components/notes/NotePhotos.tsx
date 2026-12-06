@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { deletePhotoAction, photoUploadsAction, setTranscriptAction } from "@/app/trips/[key]/note-actions";
 import { resizeToJpeg } from "@/lib/notes/resize";
@@ -40,6 +40,7 @@ const blobUrl = (blob: Blob) => (typeof URL.createObjectURL === "function" ? URL
 
 // A note's photos: thumbnails that open larger, Claude's typed text under each, and (for the author, in the
 // composer) Add photos, Remove and editable text. Each photo is resized, uploaded straight to Storage, then read.
+// The note screen opens the picker from its own bottom bar (pickerRef), and hides Add photos (hideAdd).
 export default function NotePhotos({
   noteId,
   photos,
@@ -50,6 +51,8 @@ export default function NotePhotos({
   onChanged,
   onBusyChange,
   onLinksExpired,
+  hideAdd = false,
+  pickerRef,
 }: {
   noteId: string | null;
   photos: NotePhoto[];
@@ -66,6 +69,10 @@ export default function NotePhotos({
   onBusyChange?: (busy: boolean) => void;
   /** A photo's link no longer loads (they expire after an hour): reload the notes with fresh links. */
   onLinksExpired?: () => void;
+  /** No Add photos button (nor its Uploading…): the picker opens from outside, through pickerRef. */
+  hideAdd?: boolean;
+  /** Opens the camera or library, as Add photos does; nothing while photos are going up or the note is full. */
+  pickerRef?: Ref<{ open(): void }>;
 }) {
   const tone = TONES[surface];
   const [added, setAdded] = useState<NotePhoto[]>([]);
@@ -109,6 +116,15 @@ export default function NotePhotos({
     });
   const full = shown.length >= MAX_PHOTOS;
   const canAdd = canEdit && (noteId !== null || !!ensureNoteId);
+  useImperativeHandle(
+    pickerRef,
+    () => ({
+      open: () => {
+        if (canAdd && !full && !busy) input.current?.click();
+      },
+    }),
+    [canAdd, full, busy],
+  );
 
   const usable = (link: string | null) => (link && !broken.includes(link) ? link : null);
   // A card shows the thumbnail, or the photo itself if there is none or it failed.
@@ -273,20 +289,19 @@ export default function NotePhotos({
       )}
 
       {canAdd && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button
-            type="button"
-            disabled={full || busy}
-            onClick={() => input.current?.click()}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-              <circle cx="12" cy="13" r="3.5" />
-            </svg>
-            {COPY.add}
-          </button>
-          {busy && <span className={`text-xs ${tone.dim}`} aria-live="polite">Uploading…</span>}
+        <div className={hideAdd ? "contents" : "mt-2 flex flex-wrap items-center gap-x-3 gap-y-1"}>
+          {!hideAdd && (
+            <button
+              type="button"
+              disabled={full || busy}
+              onClick={() => input.current?.click()}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
+            >
+              <CameraIcon />
+              {COPY.add}
+            </button>
+          )}
+          {busy && !hideAdd && <span className={`text-xs ${tone.dim}`} aria-live="polite">Uploading…</span>}
           {/* image/* lets a phone offer the camera as well as the library. */}
           <input
             ref={input}
@@ -320,6 +335,15 @@ export default function NotePhotos({
         />
       )}
     </div>
+  );
+}
+
+export function CameraIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </svg>
   );
 }
 
@@ -400,8 +424,8 @@ function TranscriptField({ photoId, n, text, tone, onSaved }: { photoId: string;
   );
 }
 
-// On the page body, so a popover or card that clips or transforms can't trap it. Focus moves in once, when it
-// opens (not on every reload of the list), and goes back to the thumbnail that opened it.
+// On the page body, so a popover or card that clips or transforms can't trap it, and above the note screen (z-70).
+// Focus moves in once, when it opens (not on every reload of the list), and goes back to the thumbnail that opened it.
 function PhotoViewer({ link, n, onClose, returnTo, onLoad, onError }: {
   /** The photo itself; null while it can't be shown. */
   link: string | null;
@@ -423,7 +447,7 @@ function PhotoViewer({ link, n, onClose, returnTo, onLoad, onError }: {
   }, [onClose, returnTo]);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`Photo ${n}`} className="fixed inset-0 z-50 flex flex-col bg-black/90 p-2" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={`Photo ${n}`} className="fixed inset-0 z-[80] flex flex-col bg-black/90 p-2" onClick={onClose}>
       <div className="flex justify-end">
         <button ref={close} type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm font-medium text-white [@media(hover:none)]:min-h-11">
           Close

@@ -33,7 +33,7 @@ function PlainNote({ value, editable, placeholder = "", surface = "calendar", fa
           Loading the editor…
         </p>
       )}
-      <p className={`min-h-24 whitespace-pre-wrap break-words px-3 py-2 text-sm leading-relaxed ${text ? tone.ink : tone.faint} ${NO_ZOOM}`}>
+      <p className={`min-h-[50dvh] whitespace-pre-wrap break-words px-3 py-2 text-sm leading-relaxed ${text ? tone.ink : tone.faint} ${NO_ZOOM}`}>
         {text || placeholder}
       </p>
     </div>

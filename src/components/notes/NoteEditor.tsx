@@ -123,7 +123,8 @@ export default function NoteEditor({
   const editorProps = useMemo(
     (): { attributes: Record<string, string> } => ({
       attributes: editable
-        ? { "aria-label": label, "aria-multiline": "true", class: `${BODY} ${tone.ink} ${tone.placeholder} ${NO_ZOOM} min-h-24 px-3 py-2` }
+        ? // Writing happens on the note screen: half of it to write in, and a tap anywhere there lands in the text.
+          { "aria-label": label, "aria-multiline": "true", class: `${BODY} ${tone.ink} ${tone.placeholder} ${NO_ZOOM} min-h-[50dvh] px-3 py-2` }
         : // Read-only: a note, not a text field.
           { role: "none", class: `${BODY} ${tone.ink2}` },
     }),
