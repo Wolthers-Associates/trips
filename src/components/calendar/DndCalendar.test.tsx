@@ -23,7 +23,8 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   setTranscriptAction: vi.fn(),
 }));
 
-import { dropMinutes } from "./DndCalendar";
+import type { PlanItem } from "@/lib/trips/types";
+import { currentItem, dropMinutes } from "./DndCalendar";
 
 describe("dropMinutes", () => {
   it("moves a visit by the dragged distance at the measured scale", () => {
@@ -34,5 +35,16 @@ describe("dropMinutes", () => {
   });
   it("starts the day at 05:00, so an early pickup can be placed", () => {
     expect(dropMinutes("supplier", { offsetTop: 0 }, 48)).toBe(300);
+  });
+});
+
+describe("currentItem", () => {
+  const old = { id: "v1", kind: "visit", locationPrecision: "city", place: { town: "Guaxupé" } } as unknown as PlanItem;
+  it("gives the open visit as the plan now has it", () => {
+    const fresh = { ...old, locationPrecision: "address", place: { town: "Muzambinho" } } as unknown as PlanItem;
+    expect(currentItem([{ id: "x" } as PlanItem, fresh], old)).toBe(fresh);
+  });
+  it("keeps the open visit when the plan no longer has it", () => {
+    expect(currentItem([{ id: "x" } as PlanItem], old)).toBe(old);
   });
 });

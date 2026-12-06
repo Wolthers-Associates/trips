@@ -85,6 +85,16 @@ describe("planTrip", () => {
     expect(fake.calls.some((c) => c.table === "trips" && c.op === "update")).toBe(true);
   });
 
+  it("locates companies by sys's street fields", async () => {
+    h.admin = fakeAdmin({
+      trips: [{ id: "t1", start_date: "2027-07-06", end_date: "2027-07-08", start_place: { label: "Santos", lat: -23.96, lng: -46.33 }, end_place: null }],
+      companies: [{ ...companyRow("a", "Cooxupé", "Guaxupé"), street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy" }],
+      trip_plan_items: [],
+    }).client;
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });
+    expect(h.locateCompany).toHaveBeenCalledWith(expect.objectContaining({ id: "a", address: "Rod. BR 146, 100, Japy" }));
+  });
+
   it("asks before replacing an existing plan", async () => {
     const fake = seed([{ id: "old", trip_id: "t1", group_id: "g1", kind: "visit" }]);
     const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });

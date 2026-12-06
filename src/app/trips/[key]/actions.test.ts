@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
 const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn() }));
@@ -15,7 +15,8 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction } from "./actions";
+import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction, saveVisitAddressAction } from "./actions";
+import type { AddressForm } from "@/lib/companies/address";
 
 function seed(failures: Record<string, string> = {}) {
   const fake = fakeAdmin({
@@ -377,5 +378,136 @@ describe("calendar actions", () => {
       h.staff = false;
       expect((await addVisitHostAction("i1", ana)).ok).toBe(false);
     });
+  });
+});
+
+describe("saveVisitAddressAction", () => {
+  const form: AddressForm = { street: "Rod. BR 146", number: "100", area: "Japy", zip: "", town: "Guaxupe", state: "MG", country: "" };
+  const ADDRESS_QUERY = "Rod. BR 146, 100, Japy, Guaxupe, MG, Brasil";
+  const TOWN_QUERY = "Guaxupe, MG, Brasil";
+
+  type Reply = { lat: number; lng: number; location_type: string; partial?: boolean } | null;
+  const fetchMock = vi.fn();
+
+  function google(replies: Record<string, Reply>) {
+    fetchMock.mockImplementation(async (url: string) => {
+      const hit = Object.entries(replies).find(([q]) => url.includes(`address=${encodeURIComponent(q)}&`));
+      const r = hit?.[1];
+      const body = r
+        ? { status: "OK", results: [{ geometry: { location: { lat: r.lat, lng: r.lng }, location_type: r.location_type }, ...(r.partial ? { partial_match: true } : {}) }] }
+        : { status: "ZERO_RESULTS", results: [] };
+      return { ok: true, json: async () => body };
+    });
+  }
+
+  function seedAddress(failures: Record<string, string> = {}) {
+    const fake = fakeAdmin({
+      trips: [{ id: "t1", access_code: "JOH-JUL27", start_date: "2027-07-06", end_date: "2027-07-09" }],
+      trip_key_aliases: [],
+      trip_plan_items: [
+        { id: "v1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "visit", company_id: "co1", company_location_id: "loc1", lat: -1, lng: -1, town: "Old", location_precision: "city" },
+        { id: "m1", trip_id: "t1", group_id: "g1", day: "2027-07-07", kind: "meal", company_id: null },
+      ],
+      companies: [{ id: "co1", name: "Coop", latitude: -1, longitude: -1 }],
+    }, {}, failures);
+    h.admin = fake.client;
+    return fake;
+  }
+
+  const writes = (fake: ReturnType<typeof seedAddress>, table: string) => fake.calls.filter((c) => c.table === table && c.op === "update");
+
+  beforeEach(() => {
+    h.staff = true;
+    h.replanDay.mockReset();
+    revalidatePath.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("saves the address to sys, and moves the visit to the exact spot Google finds", async () => {
+    const fake = seedAddress();
+    google({ [ADDRESS_QUERY]: { lat: -21.29, lng: -46.7, location_type: "ROOFTOP" } });
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: true, value: "address" });
+    expect(fetchMock.mock.calls[0][0]).toContain(encodeURIComponent(ADDRESS_QUERY));
+    expect(writes(fake, "companies")[0].payload).toEqual({
+      street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy", zip_code: null, city: "Guaxupe", state: "MG", country: null, latitude: -21.29, longitude: -46.7,
+    });
+    expect(writes(fake, "companies")[0].filters).toEqual(["id=co1"]);
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -21.29, lng: -46.7, town: "Guaxupe", location_precision: "address", company_location_id: null });
+    expect(h.replanDay).toHaveBeenCalled();
+  });
+
+  it("puts the visit at the town centre, and clears the company's stored point, when Google can't find the exact spot", async () => {
+    const fake = seedAddress();
+    google({
+      [ADDRESS_QUERY]: { lat: -21.5, lng: -46.9, location_type: "GEOMETRIC_CENTER", partial: true },
+      [TOWN_QUERY]: { lat: -21.3, lng: -46.71, location_type: "APPROXIMATE" },
+    });
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: true, value: "town" });
+    expect(writes(fake, "companies")[0].payload).toMatchObject({ latitude: null, longitude: null });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -21.3, lng: -46.71, town: "Guaxupe", location_precision: "city", company_location_id: null });
+    expect(h.replanDay).toHaveBeenCalled();
+  });
+
+  it("still saves the address when Google finds neither, and leaves the visit where it was", async () => {
+    const fake = seedAddress();
+    google({});
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: true, value: "unchanged" });
+    expect(writes(fake, "companies")).toHaveLength(1);
+    expect(writes(fake, "trip_plan_items")).toHaveLength(0);
+    expect(h.replanDay).not.toHaveBeenCalled();
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -1, company_location_id: "loc1" });
+  });
+
+  it("looks up only the town when there is no street", async () => {
+    seedAddress();
+    google({ [TOWN_QUERY]: { lat: -21.3, lng: -46.71, location_type: "APPROXIMATE" } });
+    expect(await saveVisitAddressAction("v1", { ...form, street: "" })).toEqual({ ok: true, value: "town" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toContain(encodeURIComponent(TOWN_QUERY));
+  });
+
+  it.each(["", "   "])("refuses a town of %j and writes nothing", async (town) => {
+    const fake = seedAddress();
+    expect(await saveVisitAddressAction("v1", { ...form, town })).toEqual({ ok: false, error: "Give at least the town." });
+    expect(fake.calls.filter((c) => c.op !== "select")).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a line over its limit and writes nothing", async () => {
+    const fake = seedAddress();
+    expect(await saveVisitAddressAction("v1", { ...form, number: "1".repeat(21) })).toEqual({
+      ok: false, error: "One of the lines is too long. Shorten it and save again.",
+    });
+    expect(fake.calls.filter((c) => c.op !== "select")).toHaveLength(0);
+  });
+
+  it("is staff only", async () => {
+    seedAddress();
+    h.staff = false;
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+  });
+
+  it("refuses an item with no company", async () => {
+    const fake = seedAddress();
+    const result = await saveVisitAddressAction("m1", form);
+    expect(result).toEqual({ ok: false, error: "That item is no longer in the plan. Reload the page." });
+    expect(writes(fake, "companies")).toHaveLength(0);
+  });
+
+  it("says so, and doesn't move the visit, when the company is gone from sys", async () => {
+    const fake = seedAddress();
+    fake.tables.trip_plan_items[0].company_id = "gone";
+    google({ [ADDRESS_QUERY]: { lat: -21.29, lng: -46.7, location_type: "ROOFTOP" } });
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: false, error: "That company is no longer in sys." });
+    expect(writes(fake, "trip_plan_items")).toHaveLength(0);
+  });
+
+  it("doesn't move the visit when saving the company fails", async () => {
+    const fake = seedAddress({ "companies:update": "boom" });
+    google({ [ADDRESS_QUERY]: { lat: -21.29, lng: -46.7, location_type: "ROOFTOP" } });
+    expect((await saveVisitAddressAction("v1", form)).ok).toBe(false);
+    expect(writes(fake, "trip_plan_items")).toHaveLength(0);
   });
 });

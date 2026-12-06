@@ -7,7 +7,6 @@ import SupplierHover from "./SupplierHover";
 
 const stats = {
   name: "EXPOCACCER",
-  legalName: "Cooperativa dos Cafeicultores Ltda",
   town: "Patrocínio",
   state: "MG",
   bagsYearAll: 12400,
@@ -37,7 +36,9 @@ describe("SupplierCard", () => {
     expect(screen.getByText("Loading…")).toBeTruthy();
     expect(screen.getByText("João Silva (Quality)")).toBeTruthy();
     await screen.findByText("EXPOCACCER");
-    expect(screen.getByText("Cooperativa dos Cafeicultores Ltda · Patrocínio, MG")).toBeTruthy();
+    // The trade name only, never the legal name (Daniel, 6 Dec: "show only fantasy name, always").
+    expect(screen.getByText("Patrocínio, MG")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Cooperativa/);
     expect(screen.getByText("Hosted by")).toBeTruthy();
     expect(screen.getByText(`${year}, all clients`).nextSibling?.textContent).toBe("12,400 bags · 9 contracts");
     expect(screen.getByText(`${year}, this client`).nextSibling?.textContent).toBe("3,200 bags · 2 contracts");
@@ -52,12 +53,27 @@ describe("SupplierCard", () => {
   });
 
   it("says so when no host is chosen and the supplier was never visited", async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ stats: { ...stats, lastVisit: null, legalName: "EXPOCACCER" } }), { status: 200 }));
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ stats: { ...stats, lastVisit: null } }), { status: 200 }));
     render(<SupplierCard companyId="c2" tripKey="K" host={null} />);
     await screen.findByText("EXPOCACCER");
     expect(screen.getByText("No host chosen yet")).toBeTruthy();
     expect(screen.getByText("Last visit").nextSibling?.textContent).toBe("Never");
     expect(screen.getByText("Patrocínio, MG")).toBeTruthy();
+  });
+
+  it("in the visit panel: no name or town (the panel's heading gives them) and no frame, so it spans the panel", async () => {
+    const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} inPanel />);
+    await screen.findByText(`${year}, all clients`);
+    expect(screen.queryByText("EXPOCACCER")).toBeNull();
+    expect(screen.queryByText("Patrocínio, MG")).toBeNull();
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.className).not.toMatch(/\bborder\b|\bp-3\.5\b|\brounded-xl\b/);
+  });
+
+  it("on its own: framed, with the name and town", async () => {
+    const { container } = render(<SupplierCard companyId="c1" tripKey="K" host={null} />);
+    await screen.findByText("EXPOCACCER");
+    expect((container.firstElementChild as HTMLElement).className).toMatch(/\bborder\b/);
   });
 
   it("shows an error line when the numbers can't be loaded", async () => {

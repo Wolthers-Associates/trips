@@ -75,6 +75,34 @@ describe("VisitPopover", () => {
     expect(screen.getAllByRole("combobox", { name: "Hosted by" })).toHaveLength(1);
   });
 
+  it("heads the panel with the visit's name, its day and hours, and Close, above the supplier card", async () => {
+    hover(false);
+    const onClose = vi.fn();
+    const timed = { ...item, day: "2026-12-14", startMin: 540, endMin: 660, place: { town: "Guaxupé" }, locationPrecision: "city" } as unknown as PlanItem;
+    render(<VisitPopover item={timed} tripKey="K" onClose={onClose} />);
+    expect(screen.getByText("Mon, 14 Dec · 09:00–11:00")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
+    const text = screen.getByRole("dialog").textContent ?? "";
+    const order = ["Cooxupé", "Mon, 14 Dec · 09:00–11:00", "Guaxupé (town centre", "Close", "Hosted by", "Proposed"].map((t) => text.indexOf(t));
+    expect(order.every((n) => n >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("on a touch screen the card in the panel doesn't repeat the name the heading gives", async () => {
+    hover(false);
+    const stats = { name: "Cooxupé", town: "Guaxupé", state: "MG", bagsYearAll: 1, contractsYearAll: 1, bagsYearClients: 0, contractsYearClients: 0, bags3yClients: 0, lastVisit: null };
+    const base = fetch as unknown as (url: string) => Promise<unknown>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("/api/suppliers/") ? { ok: true, status: 200, json: async () => ({ stats }) } : base(url),
+    ));
+    render(<VisitPopover item={item} tripKey="K" onClose={() => {}} />);
+    await screen.findByText("1 bag · 1 contract");
+    expect(screen.getAllByText("Cooxupé")).toHaveLength(1);
+    expect(screen.queryByText("Guaxupé, MG")).toBeNull();
+  });
+
   it("a keyed popover shows the next visit's own host, not the previous pick", async () => {
     hover(false);
     h.host.mockResolvedValue({ ok: true });

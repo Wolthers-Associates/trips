@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
+import { formatWhen } from "@/lib/trips/format";
+import AddressDialog from "./AddressDialog";
+import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
 import VisitHostPicker from "./VisitHostPicker";
 import { useCanHover } from "./useCanHover";
@@ -35,6 +38,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [addressOpen, setAddressOpen] = useState(false);
 
   useEffect(() => {
     if (!item.companyId) return;
@@ -79,21 +83,30 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const notes = loaded?.itemId === item.id ? loaded : null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Visit ${item.title}`}>
-      {item.companyId && (
-        // No hover on touch screens: the supplier card shows here instead.
-        <div className="mb-3 hidden [@media(hover:none)]:block">
-          <SupplierCard companyId={item.companyId} tripKey={tripKey} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
-        </div>
-      )}
-      <div className="flex items-start">
-        <div>
+    <SelectionPanel label={`Visit ${item.title}`}>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0">
           {/* The dialog's heading; the Notes section's heading sits under it. */}
           <h2 className="font-semibold">{item.title}</h2>
+          {item.day && <p className="text-xs font-medium text-cal-ink-2">{formatWhen(item.day, item.startMin, item.endMin)}</p>}
           {item.place?.town && <p className="text-xs text-cal-ink-3">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
+          {item.kind === "visit" && item.companyId && (
+            <button type="button" onClick={() => setAddressOpen(true)} className="text-xs text-accent hover:underline [@media(hover:none)]:min-h-11">
+              {item.locationPrecision === "address" ? "Edit address" : "Add address"}
+            </button>
+          )}
         </div>
-        <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3">Close</button>
+        <button onClick={onClose} className="ml-auto flex-none text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
       </div>
+      {item.companyId && (
+        // No hover on touch screens: the supplier card shows here instead, under the heading that names the visit.
+        <div className="mt-3 hidden [@media(hover:none)]:block">
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
+        </div>
+      )}
+      {addressOpen && item.companyId && (
+        <AddressDialog itemId={item.id} companyId={item.companyId} visitName={item.title} onClose={() => setAddressOpen(false)} />
+      )}
       <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Supplier status">
         {OPTIONS.map((o) => (
           <button
@@ -182,6 +195,6 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
           )}
         </div>
       )}
-    </div>
+    </SelectionPanel>
   );
 }

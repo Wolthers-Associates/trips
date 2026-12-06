@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { updateBlockAction } from "@/app/trips/[key]/block-actions";
 import { formatClock, formatShortDate } from "@/lib/trips/format";
 import type { PlanItem } from "@/lib/trips/types";
+import SelectionPanel from "./SelectionPanel";
 
 const toClock = (min: number | null) => (min == null ? "" : formatClock(min));
 function toMin(value: string): number | undefined {
@@ -53,7 +54,7 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-xl border border-cal-border bg-cal-card p-4 text-sm shadow-xl lg:bottom-10" role="dialog" aria-label={`Edit ${item.title}`}>
+    <SelectionPanel label={`Edit ${item.title}`}>
       <div className="flex items-start">
         <p className="font-semibold">Edit {item.title}</p>
         <button onClick={onClose} className="ml-auto text-xs text-cal-ink-3 [@media(hover:none)]:min-h-11">Close</button>
@@ -93,6 +94,6 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
       <button disabled={pending} onClick={save} className="mt-3 w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-60 [@media(hover:none)]:min-h-11">
         Save
       </button>
-    </div>
+    </SelectionPanel>
   );
 }

@@ -25,6 +25,16 @@ describe("sameCompanyOffices", () => {
     expect(offices[0]).toMatchObject({ name: "Cooxupé", city: "Guaxupé", lat: 1, lng: 2, individual: false });
   });
 
+  it("builds the visited office's address from sys's street fields", async () => {
+    const fake = fakeAdmin(
+      { companies: [{ id: "g", name: "Cooxupé", fantasy_name: null, city: "Guaxupé", state: "MG", address: null, street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy" }] },
+      { trip_search_companies: [] },
+    );
+    h.admin = fake.client;
+    const result = await sameCompanyOffices("g");
+    expect(result[0].address).toBe("Rod. BR 146, 100, Japy");
+  });
+
   it("returns only an individual itself, without searching for namesakes", async () => {
     const fake = fakeAdmin(
       { companies: [{ id: "p1", name: "José Batista Ferreira", fantasy_name: null, person_type: "F" }, { id: "p2", name: "José Maria da Silva", fantasy_name: null, person_type: "F" }] },

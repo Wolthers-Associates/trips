@@ -78,22 +78,26 @@ export default function SupplierCard({
   tripKey,
   host,
   hostPicker,
+  inPanel = false,
 }: {
   companyId: string;
   tripKey: string;
   host: { name: string; role: string | null } | null;
   hostPicker?: React.ReactNode;
+  /** Inside the visit panel: no name or town (the panel's heading gives them) and no frame, so it spans the panel. */
+  inPanel?: boolean;
 }) {
   const stats = useSupplierStats(companyId, tripKey);
   const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
   const data = typeof stats === "object" && stats !== null ? stats : null;
-  const sub = data ? [data.legalName !== data.name ? data.legalName : null, companyPlace(data.town, data.state)].filter(Boolean).join(" · ") : "";
+  // The trade name only, never the legal name.
+  const place = data ? companyPlace(data.town, data.state) : null;
 
   return (
-    <div className="w-full rounded-xl border border-cal-border bg-cal-card p-3.5 text-cal-ink">
-      {data && <div className="text-sm font-semibold">{data.name}</div>}
-      {sub && <div className="text-[11px] text-cal-ink-3">{sub}</div>}
-      <div className="mt-2 flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5">
+    <div className={`w-full text-cal-ink ${inPanel ? "" : "rounded-xl border border-cal-border bg-cal-card p-3.5"}`}>
+      {!inPanel && data && <div className="text-sm font-semibold">{data.name}</div>}
+      {!inPanel && place && <div className="text-[11px] text-cal-ink-3">{place}</div>}
+      <div className={`${inPanel ? "" : "mt-2 "}flex items-center gap-2 rounded-lg bg-cal-hl px-2 py-1.5`}>
         {hostPicker ? (
           <div className="min-w-0 flex-1">
             <div className="text-[11px] text-cal-ink-3">Hosted by</div>

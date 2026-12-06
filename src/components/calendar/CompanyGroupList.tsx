@@ -8,10 +8,9 @@ import type { CompanyGroup } from "@/lib/companies/same-company";
 const btn = "flex w-full items-start justify-between gap-2 px-2 py-1.5 text-left hover:bg-cal-chip disabled:opacity-60 [@media(hover:none)]:min-h-11";
 
 function tip(h: CompanyHit): string {
-  const display = companyDisplayName(h.name, h.fantasyName);
-  const legal = display !== h.name ? h.name : null;
   const place = companyPlace(h.city, h.state);
-  return [display, legal, h.address?.trim(), [place, h.country?.trim()].filter(Boolean).join(", ")].filter(Boolean).join("\n");
+  // The trade name only, never the legal name.
+  return [companyDisplayName(h.name, h.fantasyName), h.address?.trim(), [place, h.country?.trim()].filter(Boolean).join(", ")].filter(Boolean).join("\n");
 }
 
 // One row per company; a company with several offices opens inline to list them.
@@ -37,7 +36,7 @@ export default function CompanyGroupList({
         if (g.offices.length === 1) {
           const h = g.offices[0];
           const display = companyDisplayName(h.name, h.fantasyName);
-          const sub = [companyPlace(h.city, h.state), display !== h.name ? h.name : null].filter(Boolean).join(" · ");
+          const sub = companyPlace(h.city, h.state);
           return (
             <li key={g.key}>
               <button type="button" title={tip(h)} disabled={disabled} onClick={() => onPick(h)} className={btn}>
