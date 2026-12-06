@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
-const h = vi.hoisted(() => ({ admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820 }));
+const h = vi.hoisted(() => ({
+  admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820,
+  locateCompany: vi.fn(async (_c?: unknown) => ({ lat: -22, lng: -47, town: "Campinas", precision: "address" })),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -9,7 +12,7 @@ vi.mock("@/lib/planner/replan", () => ({ replanDay: h.replanDay }));
 vi.mock("@/lib/routing/legs", () => ({
   getLeg: async () => ({ distanceM: 200_000, durationS: h.durationS, roadNames: [], polyline: "", isEstimate: false }),
 }));
-vi.mock("@/lib/geo/locate", () => ({ locateCompany: async () => ({ lat: -22, lng: -47, town: "Campinas", precision: "address" }) }));
+vi.mock("@/lib/geo/locate", () => ({ locateCompany: h.locateCompany }));
 vi.mock("@/lib/auth/viewer", () => ({
   getViewer: async () => ({ kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" }),
   requireStaff: async () => {
@@ -95,6 +98,18 @@ describe("block actions", () => {
     const fake = seed([prev()]);
     expect(await addVisitAction("K", "c1", { afterItemId: "p" })).toEqual({ ok: true });
     expect(fake.tables.trip_plan_items[1]).toMatchObject({ kind: "visit", starts_at: "09:10", ends_at: "11:10" });
+  });
+
+  it("locates a new visit by sys's street fields", async () => {
+    const fake = fakeAdmin({
+      trips: [{ id: "t1", access_code: "K", start_date: "2026-12-13", end_date: "2026-12-18", start_place: { label: "Old", lat: 1, lng: 2 } }],
+      trip_groups: [{ id: "g1", trip_id: "t1", name: "Main", sort: 0 }],
+      companies: [{ id: "c1", name: "Fazenda Alpha", fantasy_name: null, street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy", city: "Guaxupe", state: "MG" }],
+      trip_plan_items: [],
+    });
+    h.admin = fake.client;
+    await addVisitAction("K", "c1", { day: "2026-12-14", startMin: 600 });
+    expect(h.locateCompany).toHaveBeenCalledWith(expect.objectContaining({ address: "Rod. BR 146, 100, Japy" }));
   });
 
   it("moving a pickup rebuilds every day", async () => {

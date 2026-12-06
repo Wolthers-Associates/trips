@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { STREET_COLUMNS, streetLine } from "@/lib/companies/address";
 import { companyDisplayName } from "@/lib/companies/display";
 import type { CompanyHit } from "@/lib/companies/search";
 import { locateCompany, type Located } from "@/lib/geo/locate";
@@ -32,7 +33,7 @@ const toHit = (r: any): Omit<CompanyHit, "individual"> => ({
   city: r.city || null,
   state: r.state ?? null,
   country: r.country ?? null,
-  address: r.address ?? null,
+  address: streetLine(r),
   lat: r.latitude != null ? Number(r.latitude) : null,
   lng: r.longitude != null ? Number(r.longitude) : null,
 });
@@ -132,7 +133,7 @@ export async function planTrip(args: {
 
   const { data: companyRows } = await admin
     .from("companies")
-    .select("id, name, fantasy_name, city, state, country, address, latitude, longitude")
+    .select(`id, name, fantasy_name, city, state, country, address, ${STREET_COLUMNS}, latitude, longitude`)
     .in("id", companyIds);
   const companies = (companyRows ?? []).map(toHit);
   const located = await Promise.all(companies.map((c) => locateCompany(c)));

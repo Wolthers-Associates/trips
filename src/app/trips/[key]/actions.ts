@@ -10,6 +10,7 @@ import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { companyDisplayName } from "@/lib/companies/display";
 import { sameCompanyOffices } from "@/lib/companies/offices";
 import { locateCompany } from "@/lib/geo/locate";
+import { STREET_COLUMNS, streetLine } from "@/lib/companies/address";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
 import { daysAround } from "@/lib/planner/days-around";
@@ -120,13 +121,13 @@ async function addVisit(key: string, companyId: string, at: BlockAt): Promise<st
   const admin = createAdminClient();
   const { data: c } = await admin
     .from("companies")
-    .select("id, name, fantasy_name, city, state, country, address, latitude, longitude")
+    .select(`id, name, fantasy_name, city, state, country, address, ${STREET_COLUMNS}, latitude, longitude`)
     .eq("id", companyId)
     .single();
   if (!c) throw new Error("COMPANY_NOT_FOUND");
   const located = await locateCompany({
     id: c.id, name: c.name, fantasyName: c.fantasy_name, city: c.city || null, state: c.state, country: c.country,
-    address: c.address, lat: c.latitude != null ? Number(c.latitude) : null, lng: c.longitude != null ? Number(c.longitude) : null,
+    address: streetLine(c), lat: c.latitude != null ? Number(c.latitude) : null, lng: c.longitude != null ? Number(c.longitude) : null,
   });
   const displayName = companyDisplayName(c.name, c.fantasy_name);
   if (!located) return `${displayName} has no address or city in sys yet.`;

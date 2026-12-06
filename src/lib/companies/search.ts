@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { STREET_COLUMNS, streetLine } from "./address";
 
 export interface CompanyHit {
   id: string;
@@ -33,10 +34,10 @@ export async function searchCompanies(query: string, role: "buyer" | "host" | "a
   // Individuals are people, never offices of one company: the RPC doesn't return person_type, so read it.
   const { data: types, error: typeError } = await createAdminClient()
     .from("companies")
-    .select("id, person_type")
+    .select(`id, person_type, ${STREET_COLUMNS}`)
     .in("id", rows.map((r) => r.id));
   if (typeError) throw new Error(`Company search failed: ${typeError.message}`);
-  const people = new Set(((types ?? []) as { id: string; person_type: string | null }[]).filter((t) => t.person_type === "F").map((t) => t.id));
+  const extra = new Map(((types ?? []) as { id: string; person_type: string | null; street?: string | null; street_number?: string | null; neighbourhood?: string | null }[]).map((t) => [t.id, t]));
 
   return rows.map((r) => ({
     id: r.id,
@@ -45,9 +46,9 @@ export async function searchCompanies(query: string, role: "buyer" | "host" | "a
     city: r.city ?? null,
     state: r.state ?? null,
     country: r.country ?? null,
-    address: r.address ?? null,
+    address: streetLine({ ...extra.get(r.id), address: r.address }),
     lat: r.latitude ?? null,
     lng: r.longitude ?? null,
-    individual: people.has(r.id),
+    individual: extra.get(r.id)?.person_type === "F",
   }));
 }

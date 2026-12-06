@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { streetLine, STREET_COLUMNS } from "./address";
 import { brandWord, sameCompany } from "./same-company";
 import { searchCompanies, type CompanyHit } from "./search";
 
@@ -9,7 +10,7 @@ import { searchCompanies, type CompanyHit } from "./search";
 export async function sameCompanyOffices(companyId: string): Promise<CompanyHit[]> {
   const { data: c, error } = await createAdminClient()
     .from("companies")
-    .select("id, name, fantasy_name, city, state, address, latitude, longitude, person_type")
+    .select(`id, name, fantasy_name, city, state, address, ${STREET_COLUMNS}, latitude, longitude, person_type`)
     .eq("id", companyId)
     .maybeSingle();
   if (error) throw new Error(`Company lookup failed: ${error.message}`);
@@ -22,7 +23,7 @@ export async function sameCompanyOffices(companyId: string): Promise<CompanyHit[
     city: c.city ?? null,
     state: c.state ?? null,
     country: null,
-    address: c.address ?? null,
+    address: streetLine(c),
     lat: c.latitude ?? null,
     lng: c.longitude ?? null,
     individual: c.person_type === "F",

@@ -22,6 +22,16 @@ describe("searchCompanies", () => {
     });
   });
 
+  it("builds the address from sys's street fields", async () => {
+    const fake = fakeAdmin(
+      { companies: [{ id: "c1", person_type: "J", street: "Rod. BR 146", street_number: "100", neighbourhood: "Japy" }] },
+      { trip_search_companies: [{ id: "c1", name: "Café Japy", fantasy_name: null, city: "Guaxupé", state: "MG", country: "Brazil", address: null, latitude: null, longitude: null }] },
+    );
+    h.admin = fake.client;
+    const hits = await searchCompanies("Japy", "host");
+    expect(hits[0].address).toBe("Rod. BR 146, 100, Japy");
+  });
+
   it("marks individuals (person_type F) with one extra read", async () => {
     const row = (id: string, name: string) => ({ id, name, fantasy_name: null, city: "Patrocínio", state: "MG", country: "Brazil", address: null, latitude: null, longitude: null });
     const fake = fakeAdmin(
