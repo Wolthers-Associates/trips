@@ -13,7 +13,7 @@ import { formatShortDate } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
-import { PhoneSheet } from "./SelectionPanel";
+import PhoneSheet from "./PhoneSheet";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
@@ -186,7 +186,7 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
   const drawerRef = useRef<HTMLElement>(null);
   // Opens a view in the drawer, unfolding it. From 640px to 1024px the drawer sits under
   // the full-height grid, so it's brought into view or the menu seems to do nothing.
-  // On a phone the view opens in a sheet over the calendar (PhoneSheet) instead.
+  // On a phone the view opens in a drawer over the bottom half of the calendar (PhoneSheet) instead.
   function show(next: DrawerView) {
     setView(next);
     setFolded(false);
@@ -313,12 +313,12 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
         </div>
         <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
           {view.kind === "lunch" && placeTarget && (
-            <PhoneSheet>
+            <PhoneSheet onClose={toSuppliers}>
               <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
             </PhoneSheet>
           )}
           {view.kind === "find" && (
-            <PhoneSheet>
+            <PhoneSheet onClose={toSuppliers}>
               <FindPlacePanel
                 key={JSON.stringify(view.purpose)}
                 tripKey={trip.key}

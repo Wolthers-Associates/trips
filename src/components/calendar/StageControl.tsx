@@ -26,8 +26,9 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
 
   return (
     <span className="inline-flex flex-none items-center gap-2 text-xs">
-      <label className="inline-flex items-center gap-1.5 text-cal-ink-2">
-        Stage
+      <label className="inline-flex items-center text-cal-ink-2">
+        {/* For screen readers only: the stage's name says what it is. */}
+        <span className="sr-only">Stage</span>
         <select
           value={stage}
           disabled={pending}
@@ -39,7 +40,7 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
               router.refresh();
             })
           }
-          className="rounded-full border border-cal-field-line bg-cal-card px-1.5 py-0.5 text-xs text-cal-ink"
+          className="rounded-full border border-cal-field-line bg-cal-card px-1.5 py-0.5 text-xs text-cal-ink max-[600px]:h-9 max-[600px]:rounded-lg max-[600px]:px-2 max-[600px]:text-[13px]"
         >
           {(Object.keys(STAGE_LABEL) as TripStage[]).map((s) => (
             <option key={s} value={s}>{STAGE_LABEL[s]}</option>
@@ -51,7 +52,7 @@ export function StageSelect({ tripKey, stage }: { tripKey: string; stage: TripSt
   );
 }
 
-export function RenameKey({ tripKey, inMenu = false }: { tripKey: string; /** In the ☰ menu on a phone: a full-width row, the form under it. */ inMenu?: boolean }) {
+export function RenameKey({ tripKey, inMenu = false }: { tripKey: string; /** In the ☰ menu on a phone: a row beside Delete trip, its form across the menu's width. */ inMenu?: boolean }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [key, setKey] = useState(tripKey);
@@ -59,7 +60,7 @@ export function RenameKey({ tripKey, inMenu = false }: { tripKey: string; /** In
   const [pending, start] = useTransition();
 
   return (
-    <span className={`${inMenu ? `grid ${editing ? "gap-1 px-2.5 py-1.5" : ""}` : "inline-flex flex-none items-center gap-2"} text-xs`}>
+    <span className={`${inMenu ? `grid ${editing ? "col-span-2 gap-1 px-2.5 py-1.5" : ""}` : "inline-flex flex-none items-center gap-2"} text-xs`}>
       {editing ? (
         <form
           className={`flex items-center gap-1.5 ${inMenu ? "flex-wrap" : ""}`}

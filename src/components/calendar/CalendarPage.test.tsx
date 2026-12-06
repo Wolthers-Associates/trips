@@ -27,7 +27,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
 import CalendarPage from "./CalendarPage";
 
 const bar = <nav aria-label="Main">The bar</nav>;
-const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).parentElement!;
+const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).closest<HTMLElement>("[data-trip-header]")!;
 
 describe("CalendarPage", () => {
   it("links back to the trips list", () => {
@@ -56,9 +56,25 @@ describe("CalendarPage", () => {
     }
     for (const view of [within(line).getByRole("link", { name: "Itinerary view" }), within(line).getByRole("button", { name: "Email overview" })]) {
       expect(view.className).toContain("max-[600px]:flex-1");
-      expect(view.className).toContain("max-[600px]:min-h-11");
+      expect(view.className).toContain("max-[600px]:h-9");
       expect(view.closest(".max-\\[600px\\]\\:hidden")).toBeNull();
     }
+  });
+
+  it("on a phone puts the dates under the name and the stage beside the two views", () => {
+    render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+    const line = headerLine();
+    const title = line.querySelector("[data-trip-title]")!;
+    expect(title).toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(title).toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
+    const controls = line.querySelector("[data-trip-controls]")!;
+    expect(controls).toContainElement(within(line).getByRole("combobox", { name: "Stage" }));
+    expect(controls).toContainElement(within(line).getByRole("link", { name: "Itinerary view" }));
+    expect(controls).toContainElement(within(line).getByRole("button", { name: "Email overview" }));
+    // Both wrappers step aside above 600px, where everything shares the one line.
+    for (const wrapper of [title, controls]) expect(wrapper.className).toMatch(/^contents /);
+    // The stage's name is enough: "Stage" is for screen readers only.
+    expect(within(line).getByText("Stage")).toHaveClass("sr-only");
   });
 
   it("on a phone runs the calendar edge to edge, without its frame", () => {
@@ -276,7 +292,7 @@ describe("CalendarPage", () => {
         expect(scroll.mock.contexts[0]).toBe(document.querySelector("aside"));
       });
 
-      it("on a phone opens the view in a sheet over the calendar, without scrolling to the drawer", () => {
+      it("on a phone opens the view in a drawer over the calendar, without scrolling to the side drawer", () => {
         if (!window.matchMedia) window.matchMedia = (() => null) as never;
         vi.spyOn(window, "matchMedia").mockImplementation(
           (q: string) =>
@@ -288,9 +304,10 @@ describe("CalendarPage", () => {
         expect(scroll).not.toHaveBeenCalled();
         const sheet = screen.getByRole("heading", { name: /^Start here \(pick up\)/ }).closest("[data-phone-sheet]")!;
         expect(sheet).not.toBeNull();
-        // Full width from just under the top of the screen; from 640px only a wrapper, the panel in the drawer.
+        // The bottom half, full width; from 640px only a wrapper, the panel in the drawer.
         expect(sheet.className).toContain("inset-x-0");
-        expect(sheet.className).toContain("top-3");
+        expect(sheet.className).toContain("bottom-0");
+        expect(sheet.className).toContain("h-[50dvh]");
         expect(sheet.className).toContain("sm:contents");
       });
 
