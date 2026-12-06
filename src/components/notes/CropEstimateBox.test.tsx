@@ -4,6 +4,8 @@ import type { VisitNote } from "@/lib/notes/types";
 
 const h = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ addCropEstimateAction: h.add }));
+// Server-only, through NoteCard's recordings.
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CropEstimateBox from "./CropEstimateBox";
 

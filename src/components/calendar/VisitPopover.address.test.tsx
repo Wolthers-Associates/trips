@@ -17,6 +17,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   setTranscriptAction: vi.fn(),
   addCropEstimateAction: vi.fn(),
 }));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 vi.mock("./AddressDialog", () => ({

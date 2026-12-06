@@ -31,6 +31,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   deletePhotoAction: vi.fn(),
   setTranscriptAction: vi.fn(),
 }));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CalendarPage from "./CalendarPage";
 
@@ -358,7 +359,7 @@ describe("CalendarPage", () => {
         id: "n1", planItemId: coox.id, companyId: "c-coox", text: "Bought 300 bags", template: null, shareWithHost: false,
         content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Bought 300 bags" }] }] },
         authorName: "Daniel", mine: false, canEdit: false, canDelete: false, createdAt: "2027-07-07T13:05:00Z",
-        updatedAt: "2027-07-07T13:05:00Z", photos: [], cropEstimate: null,
+        updatedAt: "2027-07-07T13:05:00Z", photos: [], recordings: [], cropEstimate: null,
       };
       vi.stubGlobal(
         "fetch",

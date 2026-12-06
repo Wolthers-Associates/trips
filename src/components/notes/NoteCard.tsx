@@ -5,6 +5,7 @@ import { deleteVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import type { VisitNote } from "@/lib/notes/types";
 import LazyNoteEditor from "./LazyNoteEditor";
 import NotePhotos, { COPY } from "./NotePhotos";
+import NoteRecordings from "./NoteRecordings";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -29,7 +30,7 @@ export function formatNoteTime(iso: string, timeZone: string): string {
 }
 
 // One note in the list: who wrote it and when, its text (read-only, through the editor once it has loaded; plain
-// text until then), its photos, and whatever the list adds under them (the staff crop estimate box).
+// text until then), its photos, its recordings, and whatever the list adds under them (the staff crop estimate box).
 export default function NoteCard({
   note,
   surface,
@@ -46,7 +47,7 @@ export default function NoteCard({
   onEdit: () => void;
   onDeleted: (noteId: string) => void;
   onChanged: () => void;
-  /** A photo's link no longer loads: reload the notes with fresh links. */
+  /** A photo's or recording's link no longer loads: reload the notes with fresh links. */
   onLinksExpired?: () => void;
   children?: ReactNode;
 }) {
@@ -94,6 +95,21 @@ export default function NoteCard({
           onChanged={onChanged}
           onLinksExpired={onLinksExpired}
         />
+      )}
+      {note.recordings.length > 0 && (
+        <div className="mt-2">
+          <NoteRecordings
+            recordings={note.recordings}
+            waiting={[]}
+            canEdit={false}
+            canRetry={note.canDelete}
+            noteId={note.id}
+            surface={surface}
+            timeZone={timeZone}
+            onChanged={onChanged}
+            onLinksExpired={onLinksExpired}
+          />
+        </div>
       )}
       {children}
       {(note.canEdit || note.canDelete) && (

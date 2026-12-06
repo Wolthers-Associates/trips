@@ -22,6 +22,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   deletePhotoAction: vi.fn(),
   setTranscriptAction: vi.fn(),
 }));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import type { PlanItem } from "@/lib/trips/types";
 import { currentItem, dropMinutes } from "./DndCalendar";

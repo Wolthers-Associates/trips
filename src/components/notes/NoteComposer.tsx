@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft, writeDraft } from "@/lib/notes/drafts";
 import { newNoteId } from "@/lib/notes/ids";
+import { dropNoteParts } from "@/lib/notes/recording-queue";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
+import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import LazyNoteEditor from "./LazyNoteEditor";
 import NotePhotos, { CameraIcon, COPY } from "./NotePhotos";
+import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
 import NoteScreen from "./NoteScreen";
+import RecordButton from "./RecordButton";
 import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 // Writes a new note, or edits one, on the full-screen note screen. A new note has its id from the moment its
@@ -18,6 +22,7 @@ import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 // went up first; from then on this composer edits that note. Whatever happens to a photo, the text stays.
 // What is typed is kept on the phone as a draft (by visit for a new note, by note for an edit) until it is saved
 // or discarded: Close, a reload or a closed popover keeps it. Discarding is its own button, at the end.
+// Record (in the bottom bar) keeps each part on the phone until it uploads; Save and Close stop a take first.
 export default function NoteComposer({
   itemId,
   note,
@@ -30,7 +35,7 @@ export default function NoteComposer({
   onChanged,
   onLinksExpired,
   draftOwner,
-  footerExtra,
+  timeZone = "America/Sao_Paulo",
 }: {
   itemId: string;
   /** The note being edited; for a new note, the note the server has under its id (once the list has it). */
@@ -46,10 +51,10 @@ export default function NoteComposer({
   onChanged: () => void;
   /** A photo's link no longer loads: reload the notes with fresh links. */
   onLinksExpired?: () => void;
-  /** Whose drafts (the server's draftOwnerOf); without it nothing is kept on the phone. */
+  /** Whose drafts and waiting recordings (the server's draftOwnerOf); without it nothing is kept on the phone. */
   draftOwner?: string | null;
-  /** More in the bottom bar, for this note's id (a new note's planned id until the server has it). */
-  footerExtra?: (noteId: string) => ReactNode;
+  /** The trip's clock, for when each recording started. */
+  timeZone?: string;
 }) {
   const tone = TONES[surface];
   const [editing] = useState(!isNew && note !== null);
@@ -67,6 +72,10 @@ export default function NoteComposer({
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
   const picker = useRef<{ open(): void }>(null);
+  const recorder = useRef<{ stop(): Promise<void> }>(null);
+  const [recording, setRecording] = useState(false);
+  // A take was started here. It counts as a recording from then on: a part just kept may not be listed yet.
+  const [recorded, setRecorded] = useState(false);
   // The note as saved: a restored draft counts as a change.
   const [startedWith] = useState(note?.content ?? EMPTY_DOC);
 
@@ -75,14 +84,21 @@ export default function NoteComposer({
   const empty = docText(doc) === "";
   const changed = doc !== startedWith;
   const draftKey = editing ? editDraftKey(draftOwner, note!.id) : newNoteDraftKey(draftOwner, itemId);
+  const owner = draftOwner ?? null;
+  // The note's recordings: on the server, and its parts still on this phone (the queue is uploaded while it's open).
+  const recordings = note?.recordings ?? [];
+  const waiting = useWaitingParts(owner, { noteId: noteId ?? plannedId });
+  const { flush } = useQueueFlusher(owner);
+  const hasRecordings = recorded || recordings.length > 0 || waiting.length > 0;
+  const partsSoFar = new Set([...recordings.map((r) => r.id), ...waiting.filter((p) => !p.refused).map((p) => p.id)]).size;
 
-  // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was. A new
-  // note's draft carries its id (the one the server has it under, once it does), so "Continue your note" opens
-  // that note again, still as a new note.
+  // Kept as it is typed. Nothing is kept of a new note with no text and no recordings (a recording-only note must
+  // come back through "Continue your note"), or of an edit left as the note was. A new note's draft carries its id
+  // (the one the server has it under, once it does), so "Continue your note" opens that note again, still new.
   useEffect(() => {
-    if (editing ? !changed : empty) removeDraft(draftKey);
+    if (editing ? !changed : empty && !hasRecordings) removeDraft(draftKey);
     else writeDraft(draftKey, { doc, template, noteId: editing ? null : (noteId ?? plannedId) });
-  }, [doc, template, draftKey, editing, changed, empty, noteId, plannedId]);
+  }, [doc, template, draftKey, editing, changed, empty, hasRecordings, noteId, plannedId]);
 
   const dropDraft = () => removeDraft(draftKey);
 
@@ -128,6 +144,8 @@ export default function NoteComposer({
     setSaving(true);
     setError(null);
     try {
+      // A take in progress stops first, and its last part is kept, so nothing recorded is lost with the screen.
+      await recorder.current?.stop();
       // A note being created for its first photo: wait for it, then save onto it.
       const id = noteId ?? (creating.current ? await creating.current : null);
       const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : { newId: plannedId }), content: doc, shareWithHost: share, template });
@@ -141,22 +159,32 @@ export default function NoteComposer({
     }
   }
 
-  // Close keeps what was typed, as its draft (the effect above has written it), and asks nothing.
-  function close() {
-    if (!uploading) onCancel();
+  // Close keeps what was typed, as its draft (the effect above has written it), and asks nothing, unless a take is
+  // in progress: that stops, keeping everything recorded, before the screen goes.
+  async function close() {
+    if (uploading) return;
+    if (recording) {
+      if (!window.confirm("Stop the recording and close?")) return;
+      await recorder.current?.stop();
+    }
+    onCancel();
   }
 
-  // Discard: an edit asks before dropping its changes; a new note asks before dropping typed text, or, once the
-  // server has it, before deleting it with whatever went up.
+  // Discard: a take in progress stops first. Then an edit asks before dropping its changes; a new note asks before
+  // dropping typed text and recordings kept here, or, once the server has it, before deleting it with whatever
+  // went up. Its parts still on this phone go with it, or they would upload it again.
   async function discard() {
     if (uploading) return;
+    const withRecordings = hasRecordings;
+    if (recording) await recorder.current?.stop();
     if (editing) {
       if (changed && !window.confirm("Discard your changes?")) return;
       dropDraft();
       return onCancel();
     }
     if (!noteId) {
-      if (!empty && !window.confirm("Discard this note?")) return;
+      if (withRecordings ? !window.confirm("Discard this note, its photos and recordings?") : !empty && !window.confirm("Discard this note?")) return;
+      if (owner) void dropNoteParts(owner, plannedId);
       dropDraft();
       return onCancel();
     }
@@ -168,6 +196,7 @@ export default function NoteComposer({
     } catch {
       return setError(COPY.offline);
     }
+    if (owner) void dropNoteParts(owner, noteId);
     dropDraft();
     onCancel();
   }
@@ -178,7 +207,7 @@ export default function NoteComposer({
       title={visit.title}
       when={visit.when}
       surface={surface}
-      onClose={close}
+      onClose={() => void close()}
       closeDisabled={uploading}
       actions={
         <button
@@ -207,7 +236,18 @@ export default function NoteComposer({
               <CameraIcon />
               Photo
             </button>
-            {footerExtra?.(noteId ?? plannedId)}
+            <RecordButton
+              owner={owner}
+              itemId={itemId}
+              noteId={noteId ?? plannedId}
+              partsSoFar={partsSoFar}
+              surface={surface}
+              onRecordingChange={(on) => {
+                setRecording(on);
+                if (on) setRecorded(true);
+              }}
+              stopRef={recorder}
+            />
             <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
               <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
               Share with host
@@ -252,7 +292,19 @@ export default function NoteComposer({
         hideAdd
         pickerRef={picker}
       />
-      {/* Last in the body, after the photos (and recordings): a quiet way to throw the note, or the changes, away. */}
+      <NoteRecordings
+        recordings={recordings}
+        waiting={waiting}
+        canEdit
+        canRetry
+        noteId={noteId ?? plannedId}
+        surface={surface}
+        timeZone={timeZone}
+        onChanged={onChanged}
+        onLinksExpired={onLinksExpired}
+      />
+      <WaitingNotice parts={waiting.filter((p) => !p.refused)} surface={surface} onRetry={flush} />
+      {/* Last in the body, after the photos and recordings: a quiet way to throw the note, or the changes, away. */}
       {(!editing || changed) && (
         <div className="pt-2">
           <button

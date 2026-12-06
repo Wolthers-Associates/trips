@@ -1,30 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { newNoteDraftKey, readDraft, subscribeDrafts } from "@/lib/notes/drafts";
+import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
+import { dropNoteParts } from "@/lib/notes/recording-queue";
 import type { VisitNote } from "@/lib/notes/types";
+import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import CropEstimateBox from "./CropEstimateBox";
 import NoteCard from "./NoteCard";
 import NoteComposer from "./NoteComposer";
+import { WaitingNotice } from "./NoteRecordings";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
 const HOME_ZONE = "America/Sao_Paulo";
 
-/** While a photo is being read, look again this often (the read may finish on another phone, or after the composer closed). */
+/** While a photo is being read or a recording typed up, look again this often (it may finish on another phone, or after the composer closed). */
 const PENDING_RELOAD_MS = 15_000;
 
 /**
- * The server signs every photo link again on each load, with a new token, so the browser's cache never hits.
- * A photo already shown keeps the links it has; a link it didn't have yet (a thumbnail stored since) is taken.
+ * The server signs every photo and recording link again on each load, with a new token, so the browser's cache
+ * never hits, and a recording being played would start again. One already shown keeps the links it has; a link it
+ * didn't have yet (a thumbnail stored since, a part uploaded since) is taken.
  */
 function keepLinks(prev: VisitNote[], next: VisitNote[]): VisitNote[] {
   const had = new Map(prev.flatMap((n) => n.photos.map((p) => [p.id, p] as const)));
+  const heard = new Map(prev.flatMap((n) => n.recordings.map((r) => [r.id, r.url] as const)));
   return next.map((n) => ({
     ...n,
     photos: n.photos.map((p) => {
       const old = had.get(p.id);
       return old ? { ...p, url: old.url ?? p.url, thumbUrl: old.thumbUrl ?? p.thumbUrl } : p;
     }),
+    recordings: n.recordings.map((r) => ({ ...r, url: heard.get(r.id) ?? r.url })),
   }));
 }
 
@@ -37,7 +43,8 @@ function newDraftId(key: string | null): string | null {
 // The Notes section of one company visit, on the staff calendar's visit popover and on the trip page.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
 // work the same way. A reload that fails keeps the list it has. Notes are read here, as cards; a note being
-// written or edited opens on the full-screen note screen.
+// written or edited opens on the full-screen note screen. Recordings waiting on this phone for this visit are
+// uploaded from here and counted under the notes.
 export default function VisitNotes({
   itemId,
   initial,
@@ -106,6 +113,17 @@ export default function VisitNotes({
 
   const changed = useCallback(() => void reload(), [reload]);
 
+  // This phone's recordings for this visit, still to upload. One that has gone (uploaded, or removed) is news.
+  const waiting = useWaitingParts(draftOwner, { itemId });
+  const { flush } = useQueueFlusher(draftOwner);
+  const waitingIds = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = waiting.map((p) => p.id);
+    const gone = waitingIds.current.some((id) => !ids.includes(id));
+    waitingIds.current = ids;
+    if (gone) void reload();
+  }, [waiting, reload]);
+
   // Signed links last an hour: a page left open finds them expired. One reload at a time, however many photos ask.
   const linksExpired = useCallback(() => {
     freshLinks.current = true;
@@ -117,8 +135,9 @@ export default function VisitNotes({
   }, [reload]);
 
   // Looks again after each try, even one with no signal. Stops by itself once a reload comes back with
-  // nothing pending: the server reports a photo still pending after 2 minutes as failed.
-  const pending = notes.some((n) => n.photos.some((p) => p.status === "pending"));
+  // nothing pending: the server reports a photo still pending after 2 minutes, a recording after 10, as failed.
+  // A part with no link hasn't reached Storage (it is on another phone): nothing is typing it up yet.
+  const pending = notes.some((n) => n.photos.some((p) => p.status === "pending") || n.recordings.some((r) => r.status === "pending" && r.url !== null));
   const [polls, setPolls] = useState(0);
   useEffect(() => {
     if (!pending) return;
@@ -138,18 +157,22 @@ export default function VisitNotes({
   }
 
   // Continuing a note the server already has under its planned id (its photos or recordings got there first)
-  // edits that note, with what was typed on top.
+  // edits that note, with what was typed on top. Its recordings may have made it since this list was loaded:
+  // look again, and the screen takes it when it comes.
   function openNew() {
     setNotice(null);
-    setDraftId(newDraft && notes.some((n) => n.id === newDraft) ? newDraft : null);
+    if (newDraft && !notes.some((n) => n.id === newDraft)) void reload();
     setOpen({ mode: "new" });
   }
 
+  // The new note being written, once the list has it: its first photo created it, or the note its draft was
+  // planned for is there (its recordings went up first, before it opened or while it is open).
+  const newId = draftId ?? (open?.mode === "new" && newDraft && notes.some((n) => n.id === newDraft) ? newDraft : null);
   // Newest first; the new note being written isn't listed twice.
   const listed = [...notes]
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .filter((n) => n.id !== draftId);
-  const draft = draftId ? (notes.find((n) => n.id === draftId) ?? null) : null;
+    .filter((n) => n.id !== newId);
+  const draft = newId ? (notes.find((n) => n.id === newId) ?? null) : null;
   const edited = open?.mode === "edit" ? (notes.find((n) => n.id === open.id) ?? null) : null;
 
   return (
@@ -170,6 +193,9 @@ export default function VisitNotes({
                 onEdit={() => (newDraft && n.id === newDraft ? openNew() : setOpen({ mode: "edit", id: n.id }))}
                 onDeleted={(id) => {
                   setNotes((all) => all.filter((x) => x.id !== id));
+                  // Its recordings still on this phone, and a new note's draft planned for it, go with it.
+                  if (draftOwner) void dropNoteParts(draftOwner, id);
+                  if (newDraft === id) removeDraft(newNoteDraftKey(draftOwner, itemId));
                   void reload();
                 }}
                 onChanged={changed}
@@ -190,6 +216,7 @@ export default function VisitNotes({
           ))}
         </ul>
       )}
+      <WaitingNotice parts={waiting} surface={surface} onRetry={flush} />
       {notice && <p className={`text-xs ${tone.dim}`}>{notice}</p>}
       {writable && (
         // Stays while the note screen is up, so focus comes back to it.
@@ -219,13 +246,14 @@ export default function VisitNotes({
             void afterSave();
           }}
           onCancel={() => {
-            const hadDraft = draftId !== null;
+            const hadDraft = newId !== null;
             closeComposer();
             if (hadDraft) void reload();
           }}
           onChanged={changed}
           onLinksExpired={linksExpired}
           draftOwner={draftOwner}
+          timeZone={timeZone}
         />
       )}
       {writable && edited && (
@@ -245,6 +273,7 @@ export default function VisitNotes({
           onChanged={changed}
           onLinksExpired={linksExpired}
           draftOwner={draftOwner}
+          timeZone={timeZone}
         />
       )}
     </section>
