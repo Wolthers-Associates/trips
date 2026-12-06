@@ -19,6 +19,12 @@ const stats = {
 };
 const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
 
+const drag = vi.hoisted(() => ({ on: false }));
+vi.mock("@dnd-kit/core", async (orig) => ({
+  ...(await orig<typeof import("@dnd-kit/core")>()),
+  useDndContext: () => ({ active: drag.on ? { id: "x" } : null }),
+}));
+
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   resetSupplierStatsCache();
@@ -26,6 +32,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
+  drag.on = false;
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -255,6 +262,23 @@ describe("SupplierHover", () => {
       spy.mockReturnValue(rect(150));
       act(() => { fireEvent(window, new Event("resize")); });
       expect(box().style.top).toBe("150px");
+      spy.mockRestore();
+      await screen.findByText("EXPOCACCER");
+    });
+
+    it("a pinned card follows its visit to where a drag dropped it", async () => {
+      mm(true);
+      const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(rect(200));
+      const { rerender } = render(ui(true));
+      const box = () => document.body.querySelector<HTMLElement>(".fixed.z-50")!;
+      expect(box().style.top).toBe("200px");
+      drag.on = true;
+      rerender(ui(true));
+      expect(document.body.querySelector(".fixed.z-50")).toBeNull();
+      spy.mockReturnValue(rect(90));
+      drag.on = false;
+      rerender(ui(true));
+      expect(box().style.top).toBe("90px");
       spy.mockRestore();
       await screen.findByText("EXPOCACCER");
     });

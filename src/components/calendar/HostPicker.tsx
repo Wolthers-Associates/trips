@@ -19,7 +19,7 @@ const inputClass = "w-full rounded-md border border-cal-field-line px-2 py-1.5 t
 
 // The visit's host: the visited office's people, then every other office of the company under its town.
 // "+ Add someone" saves a new person to sys under the visited office and makes them the host.
-export default function HostPicker({ itemId, companyId, value, onChange }: { itemId: string; companyId: string; value: string; onChange: (contactId: string) => void }) {
+export default function HostPicker({ itemId, companyId, value, onChange, disabled = false }: { itemId: string; companyId: string; value: string; onChange: (contactId: string) => void; disabled?: boolean }) {
   const router = useRouter();
   const [groups, setGroups] = useState<Group[]>([]);
   const [adding, setAdding] = useState(false);
@@ -100,6 +100,7 @@ export default function HostPicker({ itemId, companyId, value, onChange }: { ite
       <select
         aria-label="Hosted by"
         value={value}
+        disabled={disabled}
         onChange={(e) => (e.target.value === ADD ? (setAdding(true), setMessage(null)) : onChange(e.target.value))}
         className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-xs [@media(hover:none)]:min-h-11"
       >

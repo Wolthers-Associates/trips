@@ -49,7 +49,7 @@ export default function VisitHostPicker({ item }: { item: PlanItem }) {
 
   return (
     <div>
-      <HostPicker itemId={item.id} companyId={item.companyId} value={value} onChange={onChange} />
+      <HostPicker itemId={item.id} companyId={item.companyId} value={value} onChange={onChange} disabled={pending} />
       {pending && <p className="mt-1 text-xs text-cal-ink-3">Saving…</p>}
       {error && <p className="mt-1 text-xs text-cal-error-ink">{error}</p>}
     </div>

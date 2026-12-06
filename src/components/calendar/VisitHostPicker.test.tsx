@@ -73,12 +73,23 @@ describe("VisitHostPicker", () => {
   });
 
   it("picking the saved host again does nothing", async () => {
-    h.set.mockReturnValue(new Promise(() => {}));
     const select = await setup();
-    fireEvent.change(select, { target: { value: "p2" } });
-    h.set.mockClear();
     fireEvent.change(select, { target: { value: "p1" } });
     expect(h.set).not.toHaveBeenCalled();
+  });
+
+  it("takes no new pick while a save runs, and the first save's result stands", async () => {
+    let finish: (r: { ok: true }) => void = () => {};
+    h.set.mockReturnValue(new Promise((r) => { finish = r; }));
+    const select = await setup();
+    fireEvent.change(select, { target: { value: "p2" } });
+    await waitFor(() => expect(select.disabled).toBe(true));
+    fireEvent.change(select, { target: { value: "p1" } });
+    expect(h.set).toHaveBeenCalledTimes(1);
+    finish({ ok: true });
+    await waitFor(() => expect(select.disabled).toBe(false));
+    expect(select.value).toBe("p2");
+    expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("renders nothing without a company", () => {

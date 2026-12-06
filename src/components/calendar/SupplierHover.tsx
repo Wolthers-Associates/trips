@@ -110,6 +110,13 @@ export default function SupplierHover({
     };
   }, [stuck, place, close]);
 
+  // A drag may have moved the open visit: put the pinned card back beside it.
+  const wasDragging = useRef(dragging);
+  useEffect(() => {
+    if (wasDragging.current && !dragging && stuck) place();
+    wasDragging.current = dragging;
+  }, [dragging, stuck, place]);
+
   useEffect(() => {
     if (!pos) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismiss();
