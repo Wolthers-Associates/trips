@@ -22,3 +22,40 @@ export function streetLine(row: StreetFields): string | null {
   }
   return row.address?.trim() || null;
 }
+
+/** The address as the dialog edits it: one string per field, "" when empty. */
+export interface AddressForm {
+  street: string;
+  number: string;
+  area: string;
+  zip: string;
+  town: string;
+  state: string;
+  country: string;
+}
+
+/** What saving did to the visit: moved to the address, moved to the town centre, or left where it was. */
+export type AddressOutcome = "address" | "town" | "unchanged";
+
+/** Longest each line may be, in characters after trimming. */
+export const ADDRESS_LIMITS: Record<keyof AddressForm, number> = { street: 200, number: 20, area: 100, zip: 20, town: 100, state: 50, country: 60 };
+
+interface AddressRow extends StreetFields {
+  zip_code?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+}
+
+/** A company row from sys in the dialog's shape. Street falls back to the old address column. */
+export function addressFormOf(row: AddressRow): AddressForm {
+  return {
+    street: row.street?.trim() || row.address?.trim() || "",
+    number: row.street_number ?? "",
+    area: row.neighbourhood ?? "",
+    zip: row.zip_code ?? "",
+    town: row.city ?? "",
+    state: row.state ?? "",
+    country: row.country ?? "",
+  };
+}

@@ -9,8 +9,8 @@ import { overviewUrls, sendOverview } from "@/lib/email/send";
 import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { companyDisplayName } from "@/lib/companies/display";
 import { sameCompanyOffices } from "@/lib/companies/offices";
-import { locateCompany } from "@/lib/geo/locate";
-import { STREET_COLUMNS, streetLine } from "@/lib/companies/address";
+import { geocode, locateCompany } from "@/lib/geo/locate";
+import { ADDRESS_LIMITS, STREET_COLUMNS, streetLine, type AddressForm, type AddressOutcome } from "@/lib/companies/address";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
 import { daysAround } from "@/lib/planner/days-around";
@@ -353,6 +353,52 @@ export async function setVisitLocationAction(itemId: string, locationId: string)
     await replanWithNext(item.trip_id, item.group_id, item.day);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
+  });
+}
+
+// Staff only. Saves the address to the company in sys, then moves the visit to it: the exact spot if Google
+// finds one, else the centre of the town. The company's stored point is cleared when there is no exact spot.
+export async function saveVisitAddressAction(itemId: string, form: AddressForm): Promise<ActionResult<AddressOutcome>> {
+  return attempt(async () => {
+    await requireStaff();
+    const f = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, String(v ?? "").trim()])) as unknown as AddressForm;
+    if (!f.town) throw new Error("ADDRESS_NEEDS_TOWN");
+    if ((Object.keys(ADDRESS_LIMITS) as (keyof AddressForm)[]).some((k) => f[k].length > ADDRESS_LIMITS[k])) throw new Error("ADDRESS_TOO_LONG");
+
+    const admin = createAdminClient();
+    const { data: item } = await admin.from("trip_plan_items").select("trip_id, group_id, day, company_id").eq("id", itemId).single();
+    if (!item?.company_id) throw new Error("ITEM_NOT_FOUND");
+
+    const query = (...parts: (string | null)[]) => parts.filter(Boolean).join(", ");
+    const country = f.country || "Brasil";
+    const street = f.street ? streetLine({ street: f.street, street_number: f.number, neighbourhood: f.area }) : null;
+    let exact = street ? await geocode(query(street, f.town, f.state, country)) : null;
+    if (!exact?.exact) exact = null;
+    const centre = exact ? null : await geocode(query(f.town, f.state, country));
+
+    const orNull = (v: string) => v || null;
+    const { error: companyError } = await admin
+      .from("companies")
+      .update({
+        street: orNull(f.street), street_number: orNull(f.number), neighbourhood: orNull(f.area), zip_code: orNull(f.zip),
+        city: f.town, state: orNull(f.state), country: orNull(f.country),
+        latitude: exact?.lat ?? null, longitude: exact?.lng ?? null,
+      })
+      .eq("id", item.company_id);
+    if (companyError) throw new Error(`Could not save the address: ${companyError.message}`);
+
+    const point = exact ?? centre;
+    if (point) {
+      const { error: itemError } = await admin
+        .from("trip_plan_items")
+        .update({ lat: point.lat, lng: point.lng, town: f.town, location_precision: exact ? "address" : "city", company_location_id: null })
+        .eq("id", itemId);
+      if (itemError) throw new Error(`Could not move the visit: ${itemError.message}`);
+      await replanWithNext(item.trip_id, item.group_id, item.day);
+      await touchPlan(item.trip_id);
+    }
+    await revalidateTrip(item.trip_id);
+    return exact ? "address" : centre ? "town" : "unchanged";
   });
 }
 
