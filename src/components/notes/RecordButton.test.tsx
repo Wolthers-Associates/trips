@@ -19,14 +19,18 @@ const UNSUPPORTED = "This browser can't record. Try Safari or Chrome.";
 const FULL = "This note has 5 hours of recordings. Start a new note to record more.";
 const NO_STORAGE = "This phone can't keep recordings. Free some space, or try another browser.";
 
-/** The take startTake gave, and the callbacks it was given. */
-let take: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; stop: ReturnType<typeof vi.fn> };
+const KEEP_ON = "Keep the screen on: recording stops if the phone locks.";
+const FAILED = "Something went wrong. Try again, or reload the page.";
 
-function fakeTake() {
-  h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void }) => {
+type TakeOpts = { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; onPartLost?: (n: number) => void };
+/** The take startTake gave, and the callbacks it was given. */
+let take: TakeOpts & { stop: ReturnType<typeof vi.fn> };
+
+function fakeTake(screenAwake = true) {
+  h.startTake.mockImplementation(async (opts: TakeOpts) => {
     const stop = vi.fn(async () => opts.onStopped("stopped"));
     take = { ...opts, stop };
-    return { takeId: "t1", startedAt: Date.now(), stop };
+    return { takeId: "t1", startedAt: Date.now(), screenAwake, stop };
   });
 }
 
@@ -272,6 +276,73 @@ describe("RecordButton", () => {
 
   it("with no owner Record is off", async () => {
     show({ owner: null });
+    expect(screen.getByRole("button", { name: "Record" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Record" }));
+    expect(h.startTake).not.toHaveBeenCalled();
+  });
+
+  it("says to keep the screen on while recording without a wake lock, until the take ends", async () => {
+    fakeTake(false);
+    show();
+    expect(screen.queryByText(KEEP_ON)).toBeNull();
+    await record();
+    expect(screen.getByText(KEEP_ON)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(screen.queryByText(KEEP_ON)).toBeNull();
+  });
+
+  it("says nothing about the screen when the wake lock was taken", async () => {
+    show();
+    await record();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.queryByText(KEEP_ON)).toBeNull();
+  });
+
+  it("the keep-the-screen-on line goes when the take ends by itself", async () => {
+    fakeTake(false);
+    show();
+    await record();
+    await act(async () => take.onStopped("hidden"));
+    expect(screen.queryByText(KEEP_ON)).toBeNull();
+  });
+
+  it("a part the recorder never handed over holds the screen once, with a reason", async () => {
+    h.startTake.mockImplementation(async (opts: TakeOpts) => {
+      const stop = vi.fn(async () => {
+        opts.onPartLost?.(1);
+        opts.onStopped("stopped");
+      });
+      take = { ...opts, stop };
+      return { takeId: "t1", startedAt: Date.now(), screenAwake: true, stop };
+    });
+    const { stopRef } = show();
+    await record();
+    let result: { allKept: boolean } | undefined;
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: false });
+    expect(screen.getByRole("alert")).toHaveTextContent(FAILED);
+    await act(async () => {
+      result = await stopRef.current!.stop();
+    });
+    expect(result).toEqual({ allKept: true });
+  });
+
+  it("a part lost as the screen was left keeps its reason over the left-the-screen message", async () => {
+    show();
+    await record();
+    await act(async () => {
+      take.onPartLost?.(1);
+      take.onStopped("hidden");
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(FAILED);
+  });
+
+  it("is off while the screen says so (a discard under way)", async () => {
+    show({ disabled: true });
     expect(screen.getByRole("button", { name: "Record" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Record" }));
     expect(h.startTake).not.toHaveBeenCalled();

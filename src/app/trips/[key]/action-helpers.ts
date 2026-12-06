@@ -54,6 +54,7 @@ export const MESSAGES: Record<string, string> = {
   BAD_PHOTO_SIZE: "That photo's size couldn't be read. Try another photo.",
   TOO_MANY_RECORDINGS: "This note has 5 hours of recordings. Start a new note to record more.",
   BAD_RECORDING: "That recording can't be saved. Try again.",
+  NOT_THIS_PERSON: "This recording was made by someone else on this phone. It uploads when they sign in.",
   NOT_A_PHOTO: "That file isn't a photo this browser can open.",
   NO_FIGURES: "Give arabica, conilon or both.",
   BAD_FIGURES: "Figures are million bags, between 0 and 150.",

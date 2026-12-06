@@ -66,7 +66,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
 
   const { data: recordingRows, error: recordingError } = await admin
     .from("company_visit_note_recordings")
-    .select("id, note_id, take_id, part, storage_path, mime_type, duration_ms, recorded_at, transcript, transcript_status, created_at")
+    .select("id, note_id, take_id, part, storage_path, mime_type, duration_ms, recorded_at, transcript, transcript_status, created_at, transcribe_started_at")
     .in("note_id", rows.map((n) => n.id))
     .order("recorded_at", { ascending: true });
   if (recordingError) throw new Error(`Note recordings read failed: ${recordingError.message}`);
@@ -79,8 +79,14 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
   } catch (e) {
     console.error("Recording links:", e instanceof Error ? e.message : e);
   }
-  // A typing-up that was killed mid-way leaves "pending" for ever; after 10 minutes it counts as failed so "Try again" shows.
+  // A typing-up that was killed mid-way leaves "pending" for ever; 10 minutes after it started it counts as failed so
+  // "Try again" shows. A row is reused when an upload is tried again (weak signal), so its age alone says nothing:
+  // the clock runs from when the typing-up started, or from the row's making if it never did.
   const recordingStaleBefore = Date.now() - 10 * 60_000;
+  const recordingStale = (r: { transcribe_started_at?: string | null; created_at?: string | null }) => {
+    const since = r.transcribe_started_at ?? r.created_at;
+    return Boolean(since) && new Date(since as string).getTime() < recordingStaleBefore;
+  };
   const recordingsOf = new Map<string, NoteRecording[]>();
   for (const r of [...(recordingRows ?? [])].sort((a, b) => (a.recorded_at < b.recorded_at ? -1 : a.recorded_at > b.recorded_at ? 1 : 0))) {
     const list = recordingsOf.get(r.note_id) ?? [];
@@ -93,10 +99,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
       durationMs: r.duration_ms ?? null,
       recordedAt: r.recorded_at,
       transcript: r.transcript ?? null,
-      status:
-        r.transcript_status === "pending" && r.created_at && new Date(r.created_at).getTime() < recordingStaleBefore
-          ? "failed"
-          : (r.transcript_status as TranscriptStatus),
+      status: r.transcript_status === "pending" && recordingStale(r) ? "failed" : (r.transcript_status as TranscriptStatus),
     });
     recordingsOf.set(r.note_id, list);
   }

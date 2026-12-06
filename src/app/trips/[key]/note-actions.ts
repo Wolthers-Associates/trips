@@ -61,7 +61,8 @@ export async function saveVisitNoteAction(
       if (note || input.noteId) {
         if (!note || note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
         if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
-        if (text.trim() === "" && !(await noteHasMedia(note.id))) throw new Error("EMPTY_NOTE");
+        // As for a new note: no text is fine with a photo on its way, or a photo or recording already on it.
+        if (text.trim() === "" && !input.expectPhotos && !(await noteHasMedia(note.id))) throw new Error("EMPTY_NOTE");
         // A note first saved for its photos has no template yet; the first one picked is kept. A set one never changes.
         const template = note.template == null && typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
         const { error: updateError } = await admin

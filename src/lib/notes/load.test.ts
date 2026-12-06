@@ -205,6 +205,32 @@ describe("notesForItems", () => {
       expect(out.i1[0].recordings.map((r) => [r.id, r.status])).toEqual([["old", "failed"], ["new", "pending"]]);
     });
 
+    it("counts the 10 minutes from when the typing-up started, not from the part's first upload attempt", async () => {
+      const fake = seed();
+      const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      fake.tables.company_visit_note_recordings = [
+        // First tried 40 minutes ago on weak signal; uploaded and being typed up since 2 minutes ago.
+        rec("retried", { transcript_status: "pending", created_at: ago(40), transcribe_started_at: ago(2) }),
+        // Typing up started 11 minutes ago and never finished.
+        rec("stuck", { transcript_status: "pending", created_at: ago(12), transcribe_started_at: ago(11), recorded_at: "2027-07-07T14:05:00Z" }),
+        // Never started: the row's age counts, as before.
+        rec("unstarted", { transcript_status: "pending", created_at: ago(11), transcribe_started_at: null, recorded_at: "2027-07-07T14:10:00Z" }),
+      ];
+      const selects: string[] = [];
+      const from = fake.client.from;
+      fake.client.from = (table: string) => {
+        const b = from(table);
+        if (table === "company_visit_note_recordings") {
+          const select = b.select;
+          (b as { select: (cols: string) => unknown }).select = (cols: string) => (selects.push(cols), select());
+        }
+        return b;
+      };
+      const out = await notesForItems(["i1"], host);
+      expect(out.i1[0].recordings.map((r) => [r.id, r.status])).toEqual([["retried", "pending"], ["stuck", "failed"], ["unstarted", "failed"]]);
+      expect(selects[0]).toContain("transcribe_started_at");
+    });
+
     it("gives a recording not in Storage yet a null url", async () => {
       const fake = seed();
       fake.tables.company_visit_note_recordings = [rec("r1"), rec("r2", { recorded_at: "2027-07-07T14:05:00Z" })];

@@ -131,6 +131,22 @@ describe("NoteRecordings", () => {
     expect(screen.queryByText(/Speaker 1: first/)).toBeNull();
   });
 
+  it("Transcript marks each part not typed up in its place, and leaves out parts with no speech", () => {
+    show({
+      recordings: [
+        rec("a1", { part: 1, transcript: "Speaker 1: first" }),
+        rec("a2", { part: 2, status: "failed", recordedAt: "2027-07-09T13:07:00Z" }),
+        rec("a3", { part: 3, status: "empty", recordedAt: "2027-07-09T13:12:00Z" }),
+        rec("a4", { part: 4, status: "pending", recordedAt: "2027-07-09T13:17:00Z" }),
+      ],
+      // Part 5 hasn't left this phone yet.
+      waiting: [waiting("a5", { takeId: T1, part: 5, recordedAt: "2027-07-09T13:22:00Z" })],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Transcript" }));
+    const text = screen.getByText(/Speaker 1: first/);
+    expect(text.textContent).toBe("Speaker 1: first\n\n[Part 2 not typed up]\n\n[Part 4 not typed up]\n\n[Part 5 not typed up]");
+  });
+
   it("offers no Transcript before any part is typed up", () => {
     show({ recordings: [rec("a1", { status: "pending" })] });
     expect(screen.queryByRole("button", { name: "Transcript" })).toBeNull();
@@ -223,7 +239,7 @@ describe("NoteRecordings", () => {
     expect(within(takes()[0]).getByText("Recording · 5 min · 14:30")).toBeInTheDocument();
   });
 
-  it("Remove waits for an upload under way before deleting the take on the server", async () => {
+  it("Remove waits for an upload under way before deleting the take on the server, saying Removing…", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     let uploaded!: () => void;
     h.settled.mockReturnValue(new Promise<void>((resolve) => (uploaded = resolve)));
@@ -234,6 +250,8 @@ describe("NoteRecordings", () => {
       await Promise.resolve();
     });
     expect(h.deleteTake).not.toHaveBeenCalled();
+    const busy = screen.getByRole("button", { name: "Removing…" });
+    expect(busy).toBeDisabled();
     await act(async () => uploaded());
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(h.deleteTake).toHaveBeenCalledWith(NOTE, T1);

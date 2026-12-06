@@ -16,9 +16,13 @@ export const RECORDINGS_COPY = {
   uploading: "Still uploading from the phone it was recorded on",
   remove: "Remove this recording?",
   removeHere: "Remove from this phone",
+  removing: "Removing…",
   transcript: "Transcript",
   offline: "No signal? That didn't go through. Try again.",
 };
+
+/** In a take's joined transcript, in place of a part that isn't typed up (yet): "[Part 2 not typed up]". */
+export const notTypedUp = (n: number) => `[Part ${n} not typed up]`;
 
 /** "1 recording waiting to upload from this phone", "2 recordings…". */
 export const waitingText = (n: number) => `${n} recording${n === 1 ? "" : "s"} waiting to upload from this phone`;
@@ -49,6 +53,19 @@ function takeLabel(parts: Part[], timeZone: string): string {
   const ms = parts.reduce((sum, p) => sum + (p.durationMs ?? 0), 0);
   const clock = clockOf(parts[0].recordedAt, timeZone);
   return `Recording · ${Math.max(1, Math.ceil(ms / 60_000))} min${clock ? ` · ${clock}` : ""}`;
+}
+
+/**
+ * A take's parts' text joined in order, or "" if none is typed up. A part that failed, is still being typed up or
+ * hasn't uploaded is marked in its place (numbered as its player is), so a reader sees the gap; a part with no
+ * speech is left out.
+ */
+function transcriptOf(parts: Part[]): string {
+  if (!parts.some((p) => p.status === "done" && (p.transcript ?? "").trim())) return "";
+  return parts
+    .map((p, i) => (p.status === "done" ? (p.transcript ?? "").trim() : p.status === "empty" ? "" : notTypedUp(i + 1)))
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** The takes, oldest first, each with its parts in order. A part uploaded from here plays from the server. */
@@ -100,6 +117,8 @@ export default function NoteRecordings({
   const [results, setResults] = useState<Record<string, Read>>({});
   const [gone, setGone] = useState<string[]>([]);
   const [open, setOpen] = useState<string[]>([]);
+  // The take being removed: its button says so while its parts leave the phone and the server is asked.
+  const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Parts that asked for fresh links: once each, so a part that can't play doesn't reload the list for ever.
   const asked = useRef(new Set<string>());
@@ -138,21 +157,26 @@ export default function NoteRecordings({
   // dropped) ends; only then is the take deleted on the server, so nothing of it goes up after. That is asked even
   // for a take only on this phone, in case a part just went up. A note that isn't there has no take to delete.
   async function remove(takeId: string) {
-    if (!window.confirm(RECORDINGS_COPY.remove)) return;
+    if (removing || !window.confirm(RECORDINGS_COPY.remove)) return;
     setError(null);
-    const onServer = recordings.some((r) => r.takeId === takeId);
-    const here = waiting.filter((w) => w.takeId === takeId);
-    for (const w of here) await dropPart(w.id);
-    if (here.length) await flushSettled();
+    setRemoving(takeId);
     try {
-      const res = await deleteRecordingTakeAction(noteId, takeId);
-      if (!res.ok && res.error !== NOTE_GONE) return setError(res.error);
-    } catch {
-      // No signal, so nothing went up just now: a take known only here is gone already.
-      if (onServer) return setError(RECORDINGS_COPY.offline);
+      const onServer = recordings.some((r) => r.takeId === takeId);
+      const here = waiting.filter((w) => w.takeId === takeId);
+      for (const w of here) await dropPart(w.id);
+      if (here.length) await flushSettled();
+      try {
+        const res = await deleteRecordingTakeAction(noteId, takeId);
+        if (!res.ok && res.error !== NOTE_GONE) return setError(res.error);
+      } catch {
+        // No signal, so nothing went up just now: a take known only here is gone already.
+        if (onServer) return setError(RECORDINGS_COPY.offline);
+      }
+      setGone((g) => [...g, takeId]);
+      onChanged();
+    } finally {
+      setRemoving(null);
     }
-    setGone((g) => [...g, takeId]);
-    onChanged();
   }
 
   function linkFailed(id: string) {
@@ -166,11 +190,9 @@ export default function NoteRecordings({
       <ul aria-label="Recordings" className="space-y-2">
         {takes.map((take, k) => {
           const n = take.parts.length;
-          const text = take.parts
-            .map((p) => (p.status === "done" ? (p.transcript ?? "").trim() : ""))
-            .filter(Boolean)
-            .join("\n\n");
+          const text = transcriptOf(take.parts);
           const shown = open.includes(take.takeId);
+          const busy = removing === take.takeId;
           return (
             <li key={take.takeId} className={`rounded-md border p-2 text-xs ${tone.line}`}>
               <div className="flex items-center justify-between gap-2">
@@ -178,11 +200,12 @@ export default function NoteRecordings({
                 {canEdit && (
                   <button
                     type="button"
-                    aria-label={`Remove recording ${k + 1}`}
+                    aria-label={busy ? undefined : `Remove recording ${k + 1}`}
+                    disabled={removing !== null}
                     onClick={() => void remove(take.takeId)}
-                    className={`rounded-md px-2 py-1 underline-offset-2 hover:underline ${tone.dim} ${TAP}`}
+                    className={`rounded-md px-2 py-1 underline-offset-2 hover:underline disabled:opacity-50 ${tone.dim} ${TAP}`}
                   >
-                    Remove
+                    {busy ? RECORDINGS_COPY.removing : "Remove"}
                   </button>
                 )}
               </div>

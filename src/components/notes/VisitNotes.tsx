@@ -196,6 +196,7 @@ export default function VisitNotes({
                   if (draftOwner) await dropNoteParts(draftOwner, n.id);
                   await flushSettled();
                 }}
+                recordingsHere={waiting.some((p) => p.noteId === n.id)}
                 onDeleted={(id) => {
                   setNotes((all) => all.filter((x) => x.id !== id));
                   // A new note's draft planned for it goes with it.

@@ -4,6 +4,7 @@ import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
 import { EMPTY_DOC } from "@/lib/notes/doc";
+import { draftOwnerOf } from "@/lib/notes/draft-owner";
 import { insertNoteRow } from "@/lib/notes/note-rows";
 import { UUID_RE } from "@/lib/notes/ids";
 import { audioExtension, baseAudioType, MAX_AUDIO_BYTES, MAX_PARTS, PART_MS } from "@/lib/notes/audio-format";
@@ -20,7 +21,10 @@ export type PartMeta = {
   sizeBytes: number;
 };
 
-/** A little over the 5 minutes a part is cut at, for the recorder's last chunk. */
+/**
+ * A little over the 5 minutes a part is cut at, for the recorder's last chunk. A longer part (its stop came late: a
+ * locked phone, a laptop asleep) is kept, at this length: its audio is a meeting nobody can record again.
+ */
 const MAX_DURATION_MS = PART_MS + 30_000;
 
 async function requireReader() {
@@ -39,24 +43,28 @@ function validPart(noteId: string, meta: PartMeta) {
     Number.isInteger(meta?.part) && meta.part >= 1 &&
     base !== null &&
     Number.isInteger(meta?.sizeBytes) && meta.sizeBytes >= 1 && meta.sizeBytes <= MAX_AUDIO_BYTES &&
-    Number.isInteger(meta?.durationMs) && meta.durationMs >= 0 && meta.durationMs <= MAX_DURATION_MS &&
+    typeof meta?.durationMs === "number" && Number.isFinite(meta.durationMs) && meta.durationMs >= 0 &&
     recordedAt !== null && !Number.isNaN(recordedAt.getTime());
   if (!ok || !base || !recordedAt) throw new Error("BAD_RECORDING");
-  return { base, recordedAt: recordedAt.toISOString() };
+  return { base, recordedAt: recordedAt.toISOString(), durationMs: Math.min(MAX_DURATION_MS, Math.round(meta.durationMs)) };
 }
 
 /**
  * Where the browser uploads one part of a recording. The note is made if it isn't there yet (a meeting recorded
  * with no signal reaches the server before the note's text does); a part already known gets a fresh upload link.
+ * `owner` is whose part it is on the phone (draftOwnerOf, as the page had it): a part goes up only while that
+ * person is signed in, so a tab left open after someone else signed in can't upload it as their note.
  */
 export async function recordingUploadAction(
   itemId: string,
   noteId: string,
   meta: PartMeta,
+  owner: string,
 ): Promise<ActionResult<{ path: string; token: string }>> {
   return attempt(async () => {
     const reader = await requireReader();
-    const { base, recordedAt } = validPart(noteId, meta);
+    if (typeof owner !== "string" || owner !== draftOwnerOf(reader)) throw new Error("NOT_THIS_PERSON");
+    const { base, recordedAt, durationMs } = validPart(noteId, meta);
     const admin = createAdminClient();
 
     const { data: item, error: itemError } = await admin
@@ -112,7 +120,7 @@ export async function recordingUploadAction(
         part: meta.part,
         storage_path: path,
         mime_type: base,
-        duration_ms: meta.durationMs,
+        duration_ms: durationMs,
         size_bytes: meta.sizeBytes,
         recorded_at: recordedAt,
         transcript_status: "pending",

@@ -1111,7 +1111,7 @@ describe("VisitNotes: recording a meeting", () => {
         opts.onStopped("stopped");
       });
       take = { ...opts, stop };
-      return { takeId: TAKE, startedAt: Date.now(), stop };
+      return { takeId: TAKE, startedAt: Date.now(), screenAwake: true, stop };
     });
     q.keepPart.mockImplementation(async (p) => {
       await Promise.resolve();
@@ -1269,7 +1269,7 @@ describe("VisitNotes: recording a meeting", () => {
     const server = { hasNote: false };
     let uploadEnds!: () => void;
     show();
-    await openComposer();
+    paste(await openComposer(), "Good meeting");
     await record();
     // From here a flush takes what waits on the phone, and holds it until its upload ends; that upload makes the note.
     q.flushQueue.mockImplementation(async (owner: string) => {
@@ -1305,9 +1305,13 @@ describe("VisitNotes: recording a meeting", () => {
     });
     expect(h.deleteNote).not.toHaveBeenCalled();
     expect(noteScreen()).toBeInTheDocument();
-    // Held meanwhile, as while photos upload: the screen can't close under the discard.
+    // Held meanwhile, as while photos upload: the screen can't close under the discard, and says what it is doing.
     expect(within(noteScreen()).getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(within(noteScreen()).getByRole("button", { name: "Discard this note" })).toBeDisabled();
+    expect(within(noteScreen()).getByRole("button", { name: "Discarding…" })).toBeDisabled();
+    // Nothing new can start on a note being thrown away: a new take would be kept after the drop and make it again.
+    expect(within(noteScreen()).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(within(footer()).getByRole("button", { name: "Photo" })).toBeDisabled();
+    expect(within(footer()).getByRole("button", { name: "Record" })).toBeDisabled();
     await act(async () => uploadEnds());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(order).toEqual(["stop", "kept", "confirm", "uploaded", "delete"]);
@@ -1469,9 +1473,38 @@ describe("VisitNotes: recording a meeting", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(h.deleteNote).not.toHaveBeenCalled();
+    expect(within(cards()[0]).getByRole("button", { name: "Deleting…" })).toBeDisabled();
     await act(async () => uploadEnds());
     await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
     await waitFor(() => expect(screen.queryAllByRole("article")).toHaveLength(0));
+  });
+
+  it("the card's Delete asks about the photos and recordings it takes with it", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const photo = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" as const };
+    const own = (id: string, extra: Partial<VisitNote> = {}) => note(id, { mine: true, canEdit: true, canDelete: true, ...extra });
+    // A note whose only recording is still on this phone.
+    q.state.parts.push(waitingPart("w1", { noteId: "here" }));
+    show({
+      initial: [
+        own("both", { createdAt: "2027-07-09T10:05:00Z", photos: [photo], recordings: [serverPart()] }),
+        own("recs", { createdAt: "2027-07-09T10:04:00Z", recordings: [serverPart()] }),
+        own("here", { createdAt: "2027-07-09T10:03:00Z" }),
+        own("pics", { createdAt: "2027-07-09T10:02:00Z", photos: [photo] }),
+        own("plain", { createdAt: "2027-07-09T10:01:00Z" }),
+      ],
+    });
+    await within(section()).findByText("1 recording waiting to upload from this phone");
+    const asked = (i: number) => {
+      fireEvent.click(within(cards()[i]).getByRole("button", { name: "Delete" }));
+      return confirm.mock.lastCall?.[0];
+    };
+    expect(asked(0)).toBe("Delete this note, its photos and recordings?");
+    expect(asked(1)).toBe("Delete this note and its recordings?");
+    expect(asked(2)).toBe("Delete this note and its recordings?");
+    expect(asked(3)).toBe("Delete this note and its photos?");
+    expect(asked(4)).toBe("Delete this note?");
+    expect(h.deleteNote).not.toHaveBeenCalled();
   });
 
   it("deleting, from its card, the note a new note's draft was planned for drops that draft", async () => {

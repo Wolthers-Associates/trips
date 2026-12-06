@@ -228,7 +228,7 @@ export default function NoteComposer({
       actions={
         <button
           type="button"
-          disabled={saving || uploading || (noteId === null && empty)}
+          disabled={saving || uploading || discarding || (noteId === null && empty)}
           onClick={() => void save()}
           className={`rounded-md px-4 py-1.5 text-sm font-semibold disabled:opacity-50 ${tone.primary} ${TAP}`}
         >
@@ -245,7 +245,7 @@ export default function NoteComposer({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <button
               type="button"
-              disabled={uploading}
+              disabled={uploading || discarding}
               onClick={() => picker.current?.open()}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
             >
@@ -263,6 +263,8 @@ export default function NoteComposer({
                 if (on) setRecorded(true);
               }}
               stopRef={recorder}
+              // A take started during a discard would be kept after the drop, and make the note again.
+              disabled={discarding}
             />
             <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
               <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="h-4 w-4" />
@@ -329,7 +331,7 @@ export default function NoteComposer({
             onClick={() => void discard()}
             className={`rounded-md py-1.5 text-xs font-medium underline-offset-2 hover:underline disabled:opacity-50 ${tone.error} ${TAP}`}
           >
-            {editing ? "Discard changes" : "Discard this note"}
+            {discarding ? "Discarding…" : editing ? "Discard changes" : "Discard this note"}
           </button>
         </div>
       )}

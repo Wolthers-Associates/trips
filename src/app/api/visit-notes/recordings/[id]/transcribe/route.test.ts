@@ -80,13 +80,49 @@ describe("POST /api/visit-notes/recordings/[id]/transcribe", () => {
     expect(tables.company_visit_note_recordings[0]).toMatchObject({ transcript: null, transcript_status: "failed" });
   });
 
-  it("a download failure saves failed", async () => {
+  it("a download failure saves failed, and the log says reading the part from Storage is what failed", async () => {
     h.download.mockRejectedValue(new Error("gone"));
     const res = await call();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "failed", transcript: null });
     expect(tables.company_visit_note_recordings[0]).toMatchObject({ transcript_status: "failed" });
     expect(h.transcribe).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith("Recording transcript: couldn't read the part from Storage", "r1", "gone");
+  });
+
+  it("marks the part pending, with when its typing-up started, before typing it up (Try again too)", async () => {
+    tables.company_visit_note_recordings[0].transcript_status = "failed";
+    let during: Record<string, unknown> = {};
+    h.transcribe.mockImplementation(async () => {
+      during = { ...tables.company_visit_note_recordings[0] };
+      return { status: "done", text: "Speaker 1: oi" };
+    });
+    const before = Date.now();
+    await call();
+    expect(during.transcript_status).toBe("pending");
+    const started = Date.parse(String(during.transcribe_started_at));
+    expect(started).toBeGreaterThanOrEqual(before);
+    expect(started).toBeLessThanOrEqual(Date.now());
+    expect(tables.company_visit_note_recordings[0]).toMatchObject({ transcript_status: "done", transcribe_started_at: during.transcribe_started_at });
+  });
+
+  it("still types the part up when its start can't be marked", async () => {
+    const fake = fakeAdmin(tables);
+    let updates = 0;
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      const b = from(table);
+      if (table === "company_visit_note_recordings") {
+        const update = b.update;
+        b.update = (p: unknown) => (++updates === 1 ? fakeAdmin({}, {}, { "x:update": "column missing" }).client.from("x").update(p) : update(p));
+      }
+      return b;
+    };
+    h.admin = fake.client;
+    h.transcribe.mockResolvedValue({ status: "done", text: "Speaker 1: oi" });
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(tables.company_visit_note_recordings[0]).toMatchObject({ transcript: "Speaker 1: oi", transcript_status: "done" });
   });
 
   it("is 500 when the result cannot be saved", async () => {

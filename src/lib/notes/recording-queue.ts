@@ -78,12 +78,27 @@ async function ownerParts(owner: string): Promise<WaitingPart[]> {
   return all ?? [];
 }
 
+let persistAsked = false;
+
+/**
+ * Asks the browser, once per page load, to keep this site's storage when space runs low, so waiting recordings
+ * aren't cleared with the cache. Whatever it answers, or if it can't be asked, the part is kept as before.
+ */
+function askToPersist() {
+  if (persistAsked) return;
+  persistAsked = true;
+  void Promise.resolve()
+    .then(() => (typeof navigator === "undefined" ? undefined : navigator.storage?.persist?.()))
+    .catch(() => undefined);
+}
+
 export async function keepPart(part: Omit<WaitingPart, "refused">): Promise<void> {
   try {
     await withStore("readwrite", (s) => s.put({ ...part, refused: null }));
   } catch {
     throw new Error("NO_STORAGE");
   }
+  askToPersist();
   changed();
 }
 
@@ -127,16 +142,29 @@ export function subscribeQueue(onChange: () => void): () => void {
   return () => window.removeEventListener(CHANGED, onChange);
 }
 
+/** Marks a part refused for good, if it is still kept: one dropped meanwhile isn't brought back. */
 async function refuse(part: WaitingPart, reason: string): Promise<void> {
   try {
-    await withStore("readwrite", (s) => s.put({ ...part, refused: reason }));
+    await withStore("readwrite", (s) => {
+      const req = s.get(part.id);
+      req.onsuccess = () => {
+        if (req.result) s.put({ ...(req.result as WaitingPart), refused: reason });
+      };
+    });
   } catch {
     // Stays waiting; refused again next time.
   }
   changed();
 }
 
-function withinTime(work: Promise<void>, ms = UPLOAD_TIMEOUT_MS): Promise<void> {
+/** Whether a part is still kept on the phone (not dropped by a discard or a delete since the flush read it). */
+async function isKept(id: string): Promise<boolean> {
+  const key = await withStore<IDBValidKey | undefined>("readonly", (s) => s.getKey(id));
+  return key !== undefined;
+}
+
+/** A call that hasn't answered in UPLOAD_TIMEOUT_MS has failed (no signal); it is tried again later. */
+function withinTime<T>(work: Promise<T>, ms = UPLOAD_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("UPLOAD_TIMEOUT")), ms);
@@ -145,52 +173,72 @@ function withinTime(work: Promise<void>, ms = UPLOAD_TIMEOUT_MS): Promise<void> 
 }
 
 let running: Promise<{ uploaded: number; waiting: number }> | null = null;
+/** The part the flush is sending now, from its first check that it is still kept to its end. */
+let inFlight: Promise<unknown> | null = null;
 
 /**
- * Resolves once the flush under way in this tab, if any, has ended. A flush takes its parts when it starts, so a
- * part dropped from the phone after that still goes up: deleting a note or a take waits for this first.
+ * Resolves once the part the flush is sending now, if any, has ended. Every part is checked to be still kept right
+ * before its upload link is asked for and again right before it goes to Storage, so a part dropped from the phone
+ * before this is called never goes up after it: deleting a note or a take drops its parts, waits for this, and only
+ * then asks the server. The flush may go on with other notes' parts; nobody waits for those.
  */
 export function flushSettled(): Promise<void> {
-  return running ? running.then(() => undefined, () => undefined) : Promise.resolve();
+  return inFlight ? inFlight.then(() => undefined, () => undefined) : Promise.resolve();
 }
 
-/** Sends the owner's waiting parts, oldest first, one flush at a time per tab. A passing failure stops it. */
+/**
+ * Sends the owner's waiting parts, oldest first, one flush at a time per tab. A part the server turns away for now
+ * waits for the next try, and the flush goes on with the next part (the server answered: there is signal); one it
+ * refuses for good is marked. A call that throws or runs out of time (no signal) stops the flush.
+ */
 export function flushQueue(owner: string): Promise<{ uploaded: number; waiting: number }> {
   if (!running) running = flush(owner).finally(() => (running = null));
   return running;
 }
+
+type Outcome = "uploaded" | "refused" | "dropped" | "waiting";
 
 async function flush(owner: string): Promise<{ uploaded: number; waiting: number }> {
   let uploaded = 0;
   const parts = (await waitingParts(owner)).filter((p) => !p.refused);
   let waiting = parts.length;
   for (const part of parts) {
+    const step = send(part);
+    inFlight = step;
+    let outcome: Outcome;
     try {
-      const contentType = baseAudioType(part.mimeType);
-      if (!contentType) {
-        await refuse(part, BAD_RECORDING);
-        waiting--;
-        continue;
-      }
-      const { itemId, noteId, id, takeId, part: number, mimeType, durationMs, recordedAt, sizeBytes } = part;
-      const res = await recordingUploadAction(itemId, noteId, { id, takeId, part: number, mimeType, durationMs, recordedAt, sizeBytes });
-      if (!res.ok) {
-        if (!PERMANENT_REFUSALS.includes(res.error)) break;
-        await refuse(part, res.error);
-        waiting--;
-        continue;
-      }
-      const slot = res.value;
-      if (!slot) break;
-      await withinTime(uploadNoteAudio(slot.path, slot.token, part.blob, contentType));
-      await dropPart(id);
-      uploaded++;
-      waiting--;
-      void fetch(`/api/visit-notes/recordings/${id}/transcribe`, { method: "POST" }).catch(() => undefined);
+      outcome = await step;
     } catch {
       // No signal, or none for too long: everything left stays for the next try.
       break;
+    } finally {
+      inFlight = null;
     }
+    if (outcome === "uploaded") uploaded++;
+    if (outcome !== "waiting") waiting--;
   }
   return { uploaded, waiting };
+}
+
+async function send(part: WaitingPart): Promise<Outcome> {
+  const contentType = baseAudioType(part.mimeType);
+  if (!contentType) {
+    await refuse(part, BAD_RECORDING);
+    return "refused";
+  }
+  if (!(await isKept(part.id))) return "dropped";
+  const { owner, itemId, noteId, id, takeId, part: number, mimeType, durationMs, recordedAt, sizeBytes } = part;
+  const res = await withinTime(recordingUploadAction(itemId, noteId, { id, takeId, part: number, mimeType, durationMs, recordedAt, sizeBytes }, owner));
+  if (!res.ok) {
+    if (!PERMANENT_REFUSALS.includes(res.error)) return "waiting";
+    await refuse(part, res.error);
+    return "refused";
+  }
+  const slot = res.value;
+  if (!slot) throw new Error("NO_UPLOAD_LINK");
+  if (!(await isKept(id))) return "dropped";
+  await withinTime(uploadNoteAudio(slot.path, slot.token, part.blob, contentType));
+  await dropPart(id);
+  void fetch(`/api/visit-notes/recordings/${id}/transcribe`, { method: "POST" }).catch(() => undefined);
+  return "uploaded";
 }

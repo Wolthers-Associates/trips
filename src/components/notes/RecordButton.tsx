@@ -17,8 +17,10 @@ export const RECORD_COPY = {
   noStorage: "This phone can't keep recordings. Free some space, or try another browser.",
   /** The microphone went away mid-take (unplugged, taken by a call). */
   lost: "Recording stopped. Tap Record to go on.",
-  /** The microphone couldn't be started for another reason (as NotePhotos' COPY.generic). */
+  /** The microphone couldn't be started for another reason (as NotePhotos' COPY.generic); a part wasn't kept. */
   failed: "Something went wrong. Try again, or reload the page.",
+  /** Recording without a wake lock (refused, e.g. Low Power Mode, or none): a locked phone ends the take. */
+  keepOn: "Keep the screen on: recording stops if the phone locks.",
 };
 
 /** m:ss, or h:mm:ss after an hour. */
@@ -43,6 +45,7 @@ export default function RecordButton({
   surface,
   onRecordingChange,
   stopRef,
+  disabled = false,
 }: {
   /** Whose parts (the drafts' owner); without one nothing can be kept, so nothing is recorded. */
   owner: string | null;
@@ -55,6 +58,8 @@ export default function RecordButton({
   onRecordingChange: (recording: boolean) => void;
   /** Ends the take; `allKept` is false if a part couldn't be kept since the last stop (the reason shows here). */
   stopRef: Ref<{ stop(): Promise<{ allKept: boolean }> }>;
+  /** Record is off (the note is being discarded). */
+  disabled?: boolean;
 }) {
   const tone = TONES[surface];
   const [take, setTake] = useState<Take | null>(null);
@@ -139,8 +144,14 @@ export default function RecordButton({
     }
   }
 
+  // A part the recorder never handed over (it didn't answer its stop): it is lost, and the screen says so.
+  function partLost() {
+    lost.current = true;
+    setMessage(RECORD_COPY.failed);
+  }
+
   async function record() {
-    if (!owner || full || starting || live.current) return;
+    if (!owner || full || starting || disabled || live.current) return;
     setMessage(null);
     setStarting(true);
     counted.current = partsSoFar;
@@ -151,11 +162,13 @@ export default function RecordButton({
       live.current = null;
       setTake(null);
       latest.current.onRecordingChange(false);
-      if (reason === "hidden") setMessage(RECORD_COPY.hidden);
+      // A part that couldn't be kept is the news that matters: its reason stays.
+      const unkept = lost.current;
+      if (reason === "hidden") setMessage((m) => (unkept && m ? m : RECORD_COPY.hidden));
       else if (reason === "error") setMessage((m) => m ?? RECORD_COPY.lost);
     };
     try {
-      const started = await startTake({ onPart: keep, onStopped: ended });
+      const started = await startTake({ onPart: keep, onStopped: ended, onPartLost: partLost });
       if (over) return;
       if (!mounted.current) {
         void started.stop();
@@ -187,12 +200,13 @@ export default function RecordButton({
           </button>
         </span>
       ) : (
-        <button type="button" disabled={!owner || full || starting} onClick={() => void record()} className={button}>
+        <button type="button" disabled={!owner || full || starting || disabled} onClick={() => void record()} className={button}>
           <MicIcon />
           {RECORD_COPY.record}
         </button>
       )}
       {/* Under the bar's buttons, on a line of their own. */}
+      {take && !take.screenAwake && <p className={`order-last basis-full text-xs ${tone.dim}`}>{RECORD_COPY.keepOn}</p>}
       {full && <p className={`order-last basis-full text-xs ${tone.dim}`}>{RECORD_COPY.full}</p>}
       {message && !(full && message === RECORD_COPY.full) && (
         <p role="alert" className={`order-last basis-full text-xs ${tone.error}`}>

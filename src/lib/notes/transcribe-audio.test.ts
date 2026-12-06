@@ -35,6 +35,14 @@ describe("transcribeAudio", () => {
     expect(arg.input).toContainEqual({ type: "audio", data: Buffer.from(AUDIO).toString("base64"), mime_type: "audio/m4a" });
   });
 
+  it("asks Google not to keep the meeting, and gives up after 240 seconds, with no retry", async () => {
+    h.create.mockResolvedValue({ output_text: "Speaker 1: oi" });
+    await transcribeAudio(AUDIO, "audio/mp4");
+    expect(h.create.mock.calls[0][0].store).toBe(false);
+    // Under the route's 300 seconds, so a hung call ends as failed and is saved as such.
+    expect(h.create.mock.calls[0][1]).toEqual({ timeout_ms: 240_000, retries: { strategy: "none" } });
+  });
+
   it("returns done with the trimmed text", async () => {
     h.create.mockResolvedValue({ output_text: "  Speaker 1: oi \n" });
     expect(await transcribeAudio(AUDIO, "audio/webm;codecs=opus")).toEqual({ status: "done", text: "Speaker 1: oi" });
@@ -45,9 +53,10 @@ describe("transcribeAudio", () => {
     expect(await transcribeAudio(AUDIO, "audio/ogg")).toEqual({ status: "empty" });
   });
 
-  it("returns failed when the reply has no text", async () => {
+  it("returns failed when the reply has no text, and says so in the log", async () => {
     h.create.mockResolvedValue({});
     expect(await transcribeAudio(AUDIO, "audio/ogg")).toEqual({ status: "failed" });
+    expect(console.error).toHaveBeenCalledWith("Recording transcript: Gemini replied with no text");
   });
 
   it("returns failed without GEMINI_API_KEY", async () => {

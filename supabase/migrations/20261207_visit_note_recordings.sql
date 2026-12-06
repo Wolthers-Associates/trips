@@ -16,10 +16,14 @@ create table if not exists public.company_visit_note_recordings (
   size_bytes int,
   transcript text,
   transcript_status text not null default 'pending',
+  transcribe_started_at timestamptz, -- when the typing-up last started; "pending" counts as failed 10 minutes after
   created_at timestamptz not null default now(),
   constraint company_visit_note_recordings_part check (part >= 1),
   constraint company_visit_note_recordings_status check (transcript_status in ('pending', 'done', 'failed', 'empty'))
 );
+
+-- For a table made before this column was added to the statement above.
+alter table public.company_visit_note_recordings add column if not exists transcribe_started_at timestamptz;
 
 create index if not exists company_visit_note_recordings_note_idx
   on public.company_visit_note_recordings (note_id, recorded_at);

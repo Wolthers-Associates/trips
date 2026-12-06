@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
@@ -12,6 +13,12 @@ vi.mock("@/lib/auth/client-access", () => ({
 }));
 
 import { deleteRecordingTakeAction, recordingUploadAction, type PartMeta } from "./recording-actions";
+
+/** Whose parts these are, as the page has it (draftOwnerOf): 16 hex characters of a SHA-256 of the reader. */
+const ownerOf = (who: string) => createHash("sha256").update(who).digest("hex").slice(0, 16);
+const STAFF_OWNER = ownerOf("staff:u1");
+/** The upload as the queue sends it: for the person signed in, unless a test says otherwise. */
+const send = (itemId: string, noteId: string, m: PartMeta, owner = STAFF_OWNER) => recordingUploadAction(itemId, noteId, m, owner);
 
 const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
 const NOTE = "11111111-1111-4111-8111-111111111111";
@@ -51,7 +58,7 @@ beforeEach(() => {
 describe("recordingUploadAction", () => {
   it("creates the note when it isn't there yet", async () => {
     const fake = seed();
-    const r = await recordingUploadAction("i1", NOTE, meta());
+    const r = await send("i1", NOTE, meta());
     const path = `${NOTE}/${PART}.m4a`;
     expect(r).toEqual({ ok: true, value: { path, token: `tok-${path}` } });
     const noteInsert = fake.calls.find((c) => c.table === "company_visit_notes" && c.op === "insert");
@@ -67,16 +74,16 @@ describe("recordingUploadAction", () => {
 
   it("stores the base type, without the codecs", async () => {
     const fake = seed();
-    const r = await recordingUploadAction("i1", NOTE, meta({ mimeType: "audio/webm;codecs=opus" }));
+    const r = await send("i1", NOTE, meta({ mimeType: "audio/webm;codecs=opus" }));
     expect(r.ok && r.value?.path).toBe(`${NOTE}/${PART}.webm`);
     expect(fake.tables.company_visit_note_recordings[0]).toMatchObject({ mime_type: "audio/webm" });
   });
 
   it("for a part already there reuses its row", async () => {
     const fake = seed();
-    await recordingUploadAction("i1", NOTE, meta());
+    await send("i1", NOTE, meta());
     fake.calls.length = 0;
-    const r = await recordingUploadAction("i1", NOTE, meta());
+    const r = await send("i1", NOTE, meta());
     expect(r.ok && r.value?.token).toBe(`tok-${NOTE}/${PART}.m4a`);
     expect(writes(fake)).toEqual([]);
     expect(fake.tables.company_visit_note_recordings).toHaveLength(1);
@@ -84,24 +91,24 @@ describe("recordingUploadAction", () => {
 
   it("refuses a part whose id belongs to another note", async () => {
     const fake = seed({ company_visit_note_recordings: [{ id: PART, note_id: OTHER_NOTE, take_id: TAKE, part: 1 }] });
-    expect(await recordingUploadAction("i1", NOTE, meta())).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    expect(await send("i1", NOTE, meta())).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
     expect(writes(fake)).toEqual([]);
   });
 
   it("refuses a note on another visit, and someone else's note", async () => {
     const fake = seed();
-    expect(await recordingUploadAction("i1", OTHER_NOTE, meta())).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
-    expect(await recordingUploadAction("i1", OTHER_NOTE_ELSEWHERE, meta())).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(await send("i1", OTHER_NOTE, meta())).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    expect(await send("i1", OTHER_NOTE_ELSEWHERE, meta())).toEqual({ ok: false, error: "Only the author can change this note." });
     expect(writes(fake)).toEqual([]);
   });
 
   it("refuses the public and an item that isn't a company visit", async () => {
     const fake = seed();
     h.viewer = { kind: "public" };
-    expect(await recordingUploadAction("i1", NOTE, meta())).toEqual({ ok: false, error: "Sign in to write notes." });
+    expect(await send("i1", NOTE, meta())).toEqual({ ok: false, error: "Sign in to write notes." });
     h.viewer = staff;
     fake.tables.trip_plan_items.push({ id: "i2", trip_id: "t1", kind: "meal", company_id: null, day: "2027-07-07", title: "Lunch" });
-    expect(await recordingUploadAction("i2", NOTE, meta())).toEqual({ ok: false, error: "Notes are only for company visits." });
+    expect(await send("i2", NOTE, meta())).toEqual({ ok: false, error: "Notes are only for company visits." });
     expect(writes(fake)).toEqual([]);
   });
 
@@ -111,11 +118,36 @@ describe("recordingUploadAction", () => {
       company_visit_notes: [{ id: NOTE, company_id: "c1", trip_id: "t1", plan_item_id: "i1", content: doc, body_text: "", author_profile_id: "u1", author_email: null, author_name: "Daniel" }],
       company_visit_note_recordings: parts,
     });
-    const refused = await recordingUploadAction("i1", NOTE, meta());
+    const refused = await send("i1", NOTE, meta());
     expect(refused).toEqual({ ok: false, error: "This note has 5 hours of recordings. Start a new note to record more." });
     expect(writes(fake)).toEqual([]);
     fake.tables.company_visit_note_recordings[0].id = PART;
-    expect((await recordingUploadAction("i1", NOTE, meta())).ok).toBe(true);
+    expect((await send("i1", NOTE, meta())).ok).toBe(true);
+  });
+
+  it("keeps a part whose stop came late (a locked phone, a laptop asleep), at 330 seconds", async () => {
+    const fake = seed();
+    const r = await send("i1", NOTE, meta({ durationMs: 400_000 }));
+    expect(r.ok).toBe(true);
+    expect(fake.tables.company_visit_note_recordings[0]).toMatchObject({ id: PART, duration_ms: 330_000 });
+  });
+
+  it("refuses a part kept on this phone for someone else, and makes nothing", async () => {
+    const fake = seed();
+    expect(await send("i1", NOTE, meta(), ownerOf("staff:u2"))).toEqual({
+      ok: false,
+      error: "This recording was made by someone else on this phone. It uploads when they sign in.",
+    });
+    expect(await recordingUploadAction("i1", NOTE, meta(), undefined as unknown as string)).toMatchObject({ ok: false, error: expect.stringMatching(/^This recording was made by someone else/) });
+    expect(writes(fake)).toEqual([]);
+    expect(fake.storageCalls).toEqual([]);
+  });
+
+  it("takes a client's part when it is theirs (by their email, as their drafts are)", async () => {
+    h.viewer = { kind: "client", userId: "x", email: "  Ann@X.com " };
+    h.access = { tripIds: ["t1"], companyIds: [], name: "Ann" };
+    seed();
+    expect((await send("i1", NOTE, meta(), ownerOf("client:ann@x.com"))).ok).toBe(true);
   });
 
   it.each([
@@ -124,11 +156,14 @@ describe("recordingUploadAction", () => {
     ["part 0", { part: 0 }],
     ["a video type", { mimeType: "video/mp4" }],
     ["a file over 25 MB", { sizeBytes: 25 * 1024 * 1024 + 1 }],
-    ["a part over 330 seconds", { durationMs: 330_001 }],
+    ["no duration", { durationMs: undefined }],
+    ["a negative duration", { durationMs: -1 }],
+    ["a duration that isn't a number", { durationMs: Number.NaN }],
+    ["an endless duration", { durationMs: Number.POSITIVE_INFINITY }],
     ["an unparseable time", { recordedAt: "yesterday-ish" }],
   ] as [string, Partial<PartMeta>][])("refuses bad parts: %s", async (_name, over) => {
     const fake = seed();
-    expect(await recordingUploadAction("i1", NOTE, meta(over))).toEqual({ ok: false, error: "That recording can't be saved. Try again." });
+    expect(await send("i1", NOTE, meta(over))).toEqual({ ok: false, error: "That recording can't be saved. Try again." });
     expect(writes(fake)).toEqual([]);
   });
 });
@@ -157,7 +192,7 @@ describe("recordingUploadAction: uploads racing", () => {
       }
       return b;
     };
-    const r = await recordingUploadAction("i1", NOTE, meta());
+    const r = await send("i1", NOTE, meta());
     expect(r.ok).toBe(true);
     expect(fake.tables.company_visit_note_recordings).toHaveLength(1);
   });
@@ -173,7 +208,7 @@ describe("recordingUploadAction: uploads racing", () => {
       }
       return b;
     };
-    const r = await recordingUploadAction("i1", NOTE, meta());
+    const r = await send("i1", NOTE, meta());
     expect(r).toEqual({ ok: true, value: { path: `${NOTE}/${PART}.m4a`, token: `tok-${NOTE}/${PART}.m4a` } });
     expect(fake.tables.company_visit_note_recordings).toHaveLength(1);
     expect(fake.storageCalls.some((c) => c.op === "remove")).toBe(false);

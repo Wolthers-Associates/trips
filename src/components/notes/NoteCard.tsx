@@ -29,6 +29,14 @@ export function formatNoteTime(iso: string, timeZone: string): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
+/** Delete's question, naming what goes with the note. */
+export function deletePrompt(photos: boolean, recordings: boolean): string {
+  if (photos && recordings) return "Delete this note, its photos and recordings?";
+  if (recordings) return "Delete this note and its recordings?";
+  if (photos) return "Delete this note and its photos?";
+  return "Delete this note?";
+}
+
 // One note in the list: who wrote it and when, its text (read-only, through the editor once it has loaded; plain
 // text until then), its photos, its recordings, and whatever the list adds under them (the staff crop estimate box).
 export default function NoteCard({
@@ -37,6 +45,7 @@ export default function NoteCard({
   timeZone,
   onEdit,
   beforeDelete,
+  recordingsHere = false,
   onDeleted,
   onChanged,
   onLinksExpired,
@@ -48,6 +57,8 @@ export default function NoteCard({
   onEdit: () => void;
   /** Once Delete is confirmed, before the server is asked: this phone's waiting parts of the note go first. */
   beforeDelete?: () => Promise<void>;
+  /** This phone has recordings of the note still waiting to upload: Delete takes them too. */
+  recordingsHere?: boolean;
   onDeleted: (noteId: string) => void;
   onChanged: () => void;
   /** A photo's or recording's link no longer loads: reload the notes with fresh links. */
@@ -59,7 +70,7 @@ export default function NoteCard({
   const [error, setError] = useState<string | null>(null);
 
   async function remove() {
-    if (!window.confirm(note.photos.length ? "Delete this note and its photos?" : "Delete this note?")) return;
+    if (!window.confirm(deletePrompt(note.photos.length > 0, note.recordings.length > 0 || recordingsHere))) return;
     setDeleting(true);
     setError(null);
     try {
@@ -125,7 +136,7 @@ export default function NoteCard({
           )}
           {note.canDelete && (
             <button type="button" disabled={deleting} onClick={() => void remove()} className={`${action} disabled:opacity-50`}>
-              Delete
+              {deleting ? "Deleting…" : "Delete"}
             </button>
           )}
         </div>

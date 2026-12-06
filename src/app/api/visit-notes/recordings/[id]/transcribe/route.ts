@@ -36,14 +36,24 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     const allowed = reader.kind === "staff" || (isAuthor(reader, note) && canEditNote(reader, note));
     if (!allowed) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
 
+    // Pending from now, on Try again too: the list counts a part as failed 10 minutes after this, not after the row
+    // was made (a part's row is reused when its upload is tried again on weak signal). If this can't be written the
+    // part is still typed up.
+    const { error: startError } = await admin
+      .from("company_visit_note_recordings")
+      .update({ transcript_status: "pending", transcribe_started_at: new Date().toISOString() })
+      .eq("id", id);
+    if (startError) console.error("Recording transcript: couldn't mark the start", id, startError.message);
+
     let result: Transcription = { status: "failed" };
+    let bytes: Uint8Array | null = null;
     try {
-      const bytes = await downloadAudio(part.storage_path as string);
-      if (bytes.length > MAX_TRANSCRIBE_BYTES) console.error("Recording transcript: part too large", id, bytes.length);
-      else result = await transcribeAudio(bytes, part.mime_type as string);
+      bytes = await downloadAudio(part.storage_path as string);
     } catch (e) {
-      console.error("Recording transcript: download failed", e instanceof Error ? e.message : e);
+      console.error("Recording transcript: couldn't read the part from Storage", id, e instanceof Error ? e.message : e);
     }
+    if (bytes && bytes.length > MAX_TRANSCRIBE_BYTES) console.error("Recording transcript: part too large", id, bytes.length);
+    else if (bytes) result = await transcribeAudio(bytes, part.mime_type as string);
 
     const transcript = result.status === "done" ? result.text : null;
     const { error: saveError } = await admin

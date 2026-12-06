@@ -1,4 +1,6 @@
+import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UUID_RE } from "./ids";
 import { RecorderError, startTake as start, type RecordedPart, type Take } from "./recorder";
 
 class FakeRecorder {
@@ -11,6 +13,7 @@ class FakeRecorder {
   mimeType: string;
   ondataavailable: ((e: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
+  onerror: ((e: Event) => void) | null = null;
   constructor(public stream: unknown, public opts: { mimeType: string; audioBitsPerSecond: number }) {
     this.mimeType = opts.mimeType;
     FakeRecorder.made.push(this);
@@ -42,7 +45,13 @@ const tracks = [{ stop: vi.fn(), addEventListener: vi.fn() }, { stop: vi.fn(), a
 let getUserMedia: ReturnType<typeof vi.fn>;
 let parts: RecordedPart[];
 let stopped: string[];
-const opts = (extra = {}) => ({ onPart: (p: RecordedPart) => parts.push(p), onStopped: (r: string) => stopped.push(r), ...extra });
+let lost: number[];
+const opts = (extra = {}) => ({
+  onPart: (p: RecordedPart) => parts.push(p),
+  onStopped: (r: string) => stopped.push(r),
+  onPartLost: (n: number) => lost.push(n),
+  ...extra,
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -54,6 +63,7 @@ beforeEach(() => {
   tracks.forEach((t) => { t.stop.mockClear(); t.addEventListener.mockClear(); });
   parts = [];
   stopped = [];
+  lost = [];
   getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => tracks });
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
@@ -127,14 +137,116 @@ describe("recorder", () => {
     await expect(startTake(opts())).rejects.toMatchObject({ code: "unsupported" });
   });
 
-  it("takes and releases a wake lock when there is one", async () => {
+  it("takes and releases a wake lock when there is one, and says the screen is kept on", async () => {
     const release = vi.fn().mockResolvedValue(undefined);
     const request = vi.fn().mockResolvedValue({ release, addEventListener: vi.fn() });
     Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
     const take = await startTake(opts());
     expect(request).toHaveBeenCalledWith("screen");
+    expect(take.screenAwake).toBe(true);
     await take.stop();
     expect(release).toHaveBeenCalled();
+  });
+
+  it("says the screen isn't kept on when the phone refuses the wake lock, or has none", async () => {
+    const request = vi.fn().mockRejectedValue(Object.assign(new Error("low power"), { name: "NotAllowedError" }));
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const refused = await startTake(opts());
+    expect(refused.screenAwake).toBe(false);
+    await refused.stop();
+    Object.defineProperty(navigator, "wakeLock", { value: undefined, configurable: true });
+    const none = await startTake(opts());
+    expect(none.screenAwake).toBe(false);
+  });
+
+  it("measures a part to when its stop was asked for, however late the recorder's stop comes", async () => {
+    const take = await startTake(opts());
+    await vi.advanceTimersByTimeAsync(400);
+    FakeRecorder.held = [];
+    // The phone locks: the stop is asked for now, and the recorder answers after the page wakes up.
+    const stopping = take.stop();
+    await vi.advanceTimersByTimeAsync(3_000);
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    await stopping;
+    expect(parts.map((p) => p.durationMs)).toEqual([400]);
+  });
+
+  it("measures a rolled-over part to the rollover, however late its stop comes", async () => {
+    const take = await startTake(opts({ partMs: 10_000 }));
+    FakeRecorder.held = [];
+    await vi.advanceTimersByTimeAsync(10_000); // part 1's stop asked for, part 2 recording
+    await vi.advanceTimersByTimeAsync(3_000);
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(parts.map((p) => [p.part, p.durationMs])).toEqual([[1, 10_000]]);
+    FakeRecorder.held = null;
+    await take.stop();
+    expect(parts.map((p) => [p.part, p.durationMs])).toEqual([[1, 10_000], [2, 3_000]]);
+  });
+
+  it("a recorder error ends the take with \"error\", keeping what it had", async () => {
+    await startTake(opts());
+    await vi.advanceTimersByTimeAsync(400);
+    FakeRecorder.made[0].onerror?.(new Event("error"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toEqual(["error"]);
+    expect(parts).toHaveLength(1);
+    tracks.forEach((t) => expect(t.stop).toHaveBeenCalled());
+  });
+
+  it("makes the take's id where crypto.randomUUID is missing (an older iPhone)", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: <T extends ArrayBufferView>(a: T) => webcrypto.getRandomValues(a as unknown as Uint8Array) as unknown as T });
+    const take = await startTake(opts());
+    expect(take.takeId).toMatch(UUID_RE);
+  });
+
+  it("doesn't give up on a part while the page is hidden (a locked phone holds the recorder's answer back)", async () => {
+    await startTake(opts());
+    await vi.advanceTimersByTimeAsync(400);
+    FakeRecorder.held = [];
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lost).toEqual([]);
+    expect(stopped).toEqual([]);
+    // Unlocked: the recorder answers.
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lost).toEqual([]);
+    expect(parts.map((p) => p.durationMs)).toEqual([400]);
+    expect(stopped).toEqual(["hidden"]);
+  });
+
+  it("gives up on a part that still hasn't come 5 seconds after the page is back", async () => {
+    await startTake(opts());
+    FakeRecorder.held = [];
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(6_000);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(lost).toEqual([1]);
+    expect(stopped).toEqual(["hidden"]);
+  });
+
+  it("gives up on a part whose stop never comes after 5 seconds: the take ends, and the part is reported lost", async () => {
+    const take = await startTake(opts({ partMs: 1000 }));
+    FakeRecorder.held = [];
+    await vi.advanceTimersByTimeAsync(1000); // part 1 closing, part 2 recording; neither recorder will answer
+    let done = false;
+    const stopping = take.stop().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await stopping;
+    expect(lost.sort()).toEqual([1, 2]);
+    expect(parts).toEqual([]);
+    expect(stopped).toEqual(["stopped"]);
+    tracks.forEach((t) => expect(t.stop).toHaveBeenCalled());
+    // A stop that comes after all is still handed over, so nothing that reached the phone is thrown away.
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    expect(parts.map((p) => p.part).sort()).toEqual([1, 2]);
   });
 
   it("a next part that can't start ends the take with \"error\" and keeps the part before it", async () => {

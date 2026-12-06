@@ -667,6 +667,17 @@ describe("notes with an id chosen on the phone", () => {
     expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID } });
   });
 
+  it("a note with no text and nothing left on it (its only take removed) takes a first photo, as a new note does", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push(recNote());
+    fake.calls.length = 0;
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(writes(fake.calls).map((c) => c.op)).toEqual(["update", "update"]);
+    // Without a photo coming it is still empty.
+    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something, or add a photo or a recording." });
+  });
+
   it("deleteVisitNoteAction removes recordings from Storage too", async () => {
     const fake = seed();
     fake.tables.company_visit_note_recordings = [
