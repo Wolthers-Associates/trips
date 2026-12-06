@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
@@ -259,6 +259,15 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const menus = usePlanMenus({ trip, show, openVisit: setOpen, onError: setError, start });
+  // A start, stop or finish just added: its edit panel opens once the refreshed plan has it, so it can be
+  // renamed or retimed straight away.
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  useEffect(() => {
+    const item = justAdded ? trip.items.find((i) => i.id === justAdded) : undefined;
+    if (!item) return;
+    setJustAdded(null);
+    menus.edit(item);
+  }, [justAdded, trip.items, menus]);
   const [bodyRef, pxPerHour] = useHourScale();
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
@@ -381,11 +390,10 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                 tripKey={trip.key}
                 purpose={view.purpose}
                 adults={adults}
-                onDone={(added) =>
-                  added && added.kind !== "finish"
-                    ? show({ kind: "find", purpose: { kind: "next", afterItemId: added.id, afterTitle: added.title, day: view.purpose.day } })
-                    : toSuppliers()
-                }
+                onDone={(added) => {
+                  toSuppliers();
+                  if (added) setJustAdded(added.id);
+                }}
               >
                 {placeTarget?.kind === "hotel" && <PlacesPanel tripKey={trip.key} target={placeTarget} town={placeTown} adults={adults} onClose={toSuppliers} />}
               </FindPlacePanel>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { moveItemAction } from "@/app/trips/[key]/actions";
-import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
+import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
@@ -345,6 +345,36 @@ describe("CalendarPage", () => {
         openStart();
         expect(scroll).not.toHaveBeenCalled();
       });
+    });
+
+    it("opens the edit panel of a pick-up just added, not another search", async () => {
+      const hit = { name: "GRU Airport", placeId: "p-gru", lat: -23.43, lng: -46.47, address: "Guarulhos", rating: null, town: "Guarulhos" };
+      vi.mocked(searchPlacesTextAction).mockResolvedValue({ ok: true, value: [hit] } as never);
+      vi.mocked(addBlockAction).mockResolvedValue({ ok: true, value: { id: "new-start", title: "Pick up · GRU Airport" } } as never);
+      if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      const media = vi.spyOn(window, "matchMedia").mockImplementation(
+        (q: string) => ({ matches: q.includes("min-width: 1024px"), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+      );
+      const trip = johJohTrip();
+      const { rerender } = render(<CalendarPage trip={trip} isStaff bar={bar} />);
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Start here (pick up)…" }));
+      vi.useFakeTimers();
+      fireEvent.change(screen.getByRole("textbox", { name: "Hotel" }), { target: { value: "Gru" } });
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      vi.useRealTimers();
+      await act(async () => {
+        fireEvent.click(await screen.findByText("GRU Airport"));
+      });
+      expect(addBlockAction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("heading", { name: /^Next destination/ })).toBeNull();
+      // The refreshed plan brings the new block; its edit panel opens.
+      const added = item({ id: "new-start", kind: "start", day: trip.startDate, startMin: 615, endMin: 645, title: "Pick up · GRU Airport" });
+      rerender(<CalendarPage trip={{ ...trip, items: [...trip.items, added] }} isStaff bar={bar} />);
+      expect(screen.getByRole("dialog", { name: "Edit Pick up · GRU Airport" })).toBeInTheDocument();
+      media.mockRestore();
     });
 
     it("a drive offers Open in Google Maps", () => {
