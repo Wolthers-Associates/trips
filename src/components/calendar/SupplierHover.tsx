@@ -47,8 +47,11 @@ export default function SupplierHover({
   }, []);
   const stuckRef = useRef(stuck);
   stuckRef.current = stuck;
+  // Where the anchor put the card last (before refit moves it up), so unchanged measurements set nothing.
+  const placed = useRef<Pos | null>(null);
   const close = useCallback(() => {
     clear();
+    placed.current = null;
     setPos(null);
   }, [clear]);
   // Every close path except un-pinning and dragging goes through here.
@@ -63,6 +66,9 @@ export default function SupplierHover({
     let left = r.right + GAP;
     if (left + CARD_W > window.innerWidth - GAP) left = Math.max(GAP, r.left - GAP - CARD_W);
     const top = Math.max(GAP, Math.min(r.top, window.innerHeight - 300));
+    const was = placed.current;
+    if (was && was.top === top && was.left === left) return;
+    placed.current = { top, left };
     setPos({ top, left });
   }, []);
   const openSoon = useCallback(() => {
@@ -110,12 +116,10 @@ export default function SupplierHover({
     };
   }, [stuck, place, close]);
 
-  // A drag may have moved the open visit: put the pinned card back beside it.
-  const wasDragging = useRef(dragging);
-  useEffect(() => {
-    if (wasDragging.current && !dragging && stuck) place();
-    wasDragging.current = dragging;
-  }, [dragging, stuck, place]);
+  // Pinned: after every render, follow the anchor (a drag or a refresh may have moved the visit).
+  useLayoutEffect(() => {
+    if (stuck && !dragging && pos) place();
+  });
 
   useEffect(() => {
     if (!pos) return;
