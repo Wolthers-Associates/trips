@@ -5,7 +5,7 @@ import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/no
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
-import NoteEditor from "./NoteEditor";
+import LazyNoteEditor from "./LazyNoteEditor";
 import NotePhotos, { COPY } from "./NotePhotos";
 import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
@@ -140,7 +140,7 @@ export default function NoteComposer({
           ))}
         </select>
       )}
-      <NoteEditor value={doc} onChange={change} editable surface={surface} placeholder="Write your note…" />
+      <LazyNoteEditor value={doc} onChange={change} editable surface={surface} placeholder="Write your note…" />
       <NotePhotos
         noteId={noteId}
         photos={note?.photos ?? []}

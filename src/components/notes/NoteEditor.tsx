@@ -132,8 +132,9 @@ export default function NoteEditor({
 
   const editor = useEditor(
     {
-      // Rendered on the server too (the trip page): the editor itself is created in the browser.
-      immediatelyRender: false,
+      // Only ever rendered in the browser (LazyNoteEditor loads it with ssr: false), so the editor is made at once:
+      // no empty frame between the plain text shown meanwhile and the note.
+      immediatelyRender: true,
       editable,
       extensions,
       content: initial,

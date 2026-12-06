@@ -75,15 +75,11 @@ function show(props: Partial<Parameters<typeof VisitNotes>[0]> = {}) {
 
 const cards = () => screen.getAllByRole("article");
 const composerBox = () => screen.getByRole("textbox", { name: "Note" });
+/** Opens the composer; its editor loads on its own, after the page. */
 function openComposer() {
   fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
-  return composerBox();
-}
-/** The composer's editor, once it has loaded. */
-const findComposerBox = () => {
-  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
   return screen.findByRole("textbox", { name: "Note" });
-};
+}
 
 beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset();
@@ -264,9 +260,9 @@ describe("VisitNotes: photo links", () => {
 });
 
 describe("VisitNotes: writing a note", () => {
-  it("offers Start from a template on an empty note; SWOT fills it with the SWOT headings", () => {
+  it("offers Start from a template on an empty note; SWOT fills it with the SWOT headings", async () => {
     show();
-    openComposer();
+    await openComposer();
     const picker = screen.getByRole("combobox", { name: "Start from a template" });
     expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toContain("SWOT");
     fireEvent.change(picker, { target: { value: "swot" } });
@@ -279,7 +275,7 @@ describe("VisitNotes: writing a note", () => {
 
   it("saves the SWOT doc with its template id", async () => {
     show();
-    openComposer();
+    await openComposer();
     fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "swot" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save).toHaveBeenCalled());
@@ -288,7 +284,7 @@ describe("VisitNotes: writing a note", () => {
 
   it("has Share with host unticked by default and sends it as shareWithHost", async () => {
     show();
-    paste(openComposer(), "Good meeting");
+    paste(await openComposer(), "Good meeting");
     const share = screen.getByRole("checkbox", { name: "Share with host" });
     expect(share).not.toBeChecked();
     fireEvent.click(share);
@@ -300,7 +296,7 @@ describe("VisitNotes: writing a note", () => {
   it("saves the editor's doc, then reloads the list and closes the composer", async () => {
     listReplies.push({ notes: [MINE], canWrite: true });
     show();
-    paste(openComposer(), "Good meeting");
+    paste(await openComposer(), "Good meeting");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { content: doc(p("Good meeting")), shareWithHost: false, template: null }));
     await waitFor(() => expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument());
@@ -312,7 +308,7 @@ describe("VisitNotes: writing a note", () => {
   it("keeps the text and shows the reason when saving fails", async () => {
     h.save.mockResolvedValue({ ok: false, error: "Keep a note under 20,000 characters." });
     show();
-    paste(openComposer(), "Long text");
+    paste(await openComposer(), "Long text");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Keep a note under 20,000 characters.")).toBeInTheDocument();
     expect(composerBox()).toHaveTextContent("Long text");
@@ -321,7 +317,7 @@ describe("VisitNotes: writing a note", () => {
   it("says there's no signal when saving can't reach the server, and keeps the text", async () => {
     h.save.mockRejectedValue(new TypeError("Failed to fetch"));
     show();
-    paste(openComposer(), "Field notes");
+    paste(await openComposer(), "Field notes");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
     expect(composerBox()).toHaveTextContent("Field notes");
@@ -331,22 +327,22 @@ describe("VisitNotes: writing a note", () => {
   it("says the note was saved when the list can't be reloaded", async () => {
     listReplies.push(new TypeError("Failed to fetch"));
     show({ initial: [NEWER] });
-    paste(openComposer(), "Good meeting");
+    paste(await openComposer(), "Good meeting");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved. Reload the page to see it.")).toBeInTheDocument();
     expect(cards()).toHaveLength(1);
   });
 
-  it("disables Save on an empty note", () => {
+  it("disables Save on an empty note", async () => {
     show();
-    openComposer();
+    await openComposer();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("asks before throwing away typed text on Cancel", () => {
+  it("asks before throwing away typed text on Cancel", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     show();
-    paste(openComposer(), "Draft");
+    paste(await openComposer(), "Draft");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(confirm).toHaveBeenCalled();
     expect(composerBox()).toHaveTextContent("Draft");
@@ -362,7 +358,7 @@ describe("VisitNotes: photos on a new note", () => {
 
   it("saves the note first with expectPhotos, adds the photo, and then edits that note", async () => {
     show();
-    paste(openComposer(), "Whiteboard");
+    paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalledWith("n-new/ph1.jpg", "tok", expect.any(Blob)));
     expect(h.save).toHaveBeenCalledTimes(1);
@@ -383,7 +379,7 @@ describe("VisitNotes: photos on a new note", () => {
       canWrite: true,
     };
     show({ initial: [NEWER] });
-    paste(openComposer(), "Whiteboard");
+    paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     // Reloads after the note was created, after the upload and after the read.
     await waitFor(() => expect(listCalls().length).toBeGreaterThanOrEqual(3));
@@ -397,7 +393,7 @@ describe("VisitNotes: photos on a new note", () => {
     let finish!: () => void;
     h.upload.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
     show();
-    paste(openComposer(), "Whiteboard");
+    paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -412,7 +408,7 @@ describe("VisitNotes: photos on a new note", () => {
   it("frees Save and Cancel, with the text kept, when an upload has stalled for 60 seconds", async () => {
     h.upload.mockReturnValueOnce(new Promise<void>(() => {}));
     show();
-    paste(await findComposerBox(), "Whiteboard");
+    paste(await openComposer(), "Whiteboard");
     vi.useFakeTimers();
     try {
       fireEvent.change(fileInput(), { target: { files: [file] } });
@@ -436,7 +432,7 @@ describe("VisitNotes: photos on a new note", () => {
   it("discards a new note already saved for its photos on Cancel, after asking", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     show();
-    paste(openComposer(), "Whiteboard");
+    paste(await openComposer(), "Whiteboard");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
@@ -456,7 +452,7 @@ describe("VisitNotes: photos on a new note", () => {
   it("keeps the typed text when the photo doesn't upload, and removes the photo's row", async () => {
     h.upload.mockRejectedValue(new Error("Failed to fetch"));
     show();
-    paste(openComposer(), "Notes from the cupping");
+    paste(await openComposer(), "Notes from the cupping");
     fireEvent.change(fileInput(), { target: { files: [file] } });
     expect(await screen.findByText(NO_SIGNAL)).toBeInTheDocument();
     expect(h.deletePhoto).toHaveBeenCalledWith("ph1");
@@ -468,7 +464,7 @@ describe("VisitNotes: editing and deleting", () => {
   it("opens an own note in the editor in place, and saves it under its id", async () => {
     show({ initial: [MINE, NEWER] });
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    expect(composerBox()).toHaveTextContent("Text of mine");
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Text of mine");
     paste(composerBox(), "!");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save).toHaveBeenCalled());
@@ -556,7 +552,7 @@ describe("VisitNotes: crop estimates (staff)", () => {
     const saved = note("n-new", { template: "crop-report", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z" });
     listReplies.push({ notes: [saved], canWrite: true });
     show({ crop: STAFF_VISIT });
-    openComposer();
+    await openComposer();
     fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "crop-report" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(h.save.mock.calls[0]?.[1]).toMatchObject({ template: "crop-report" }));

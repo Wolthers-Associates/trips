@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { deleteVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import type { VisitNote } from "@/lib/notes/types";
-import NoteEditor from "./NoteEditor";
+import LazyNoteEditor from "./LazyNoteEditor";
 import NotePhotos, { COPY } from "./NotePhotos";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
@@ -28,8 +28,8 @@ export function formatNoteTime(iso: string, timeZone: string): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
-// One note in the list: who wrote it and when, its text (read-only, through the editor), its photos, and
-// whatever the list adds under them (the staff crop estimate box).
+// One note in the list: who wrote it and when, its text (read-only, through the editor once it has loaded; plain
+// text until then), its photos, and whatever the list adds under them (the staff crop estimate box).
 export default function NoteCard({
   note,
   surface,
@@ -81,7 +81,7 @@ export default function NoteCard({
       </header>
       {note.text.trim() !== "" && (
         <div className="mt-1.5">
-          <NoteEditor value={note.content} editable={false} surface={surface} />
+          <LazyNoteEditor value={note.content} editable={false} surface={surface} />
         </div>
       )}
       {note.photos.length > 0 && (
