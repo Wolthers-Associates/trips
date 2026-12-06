@@ -252,6 +252,7 @@ describe("ItineraryPage", () => {
       createdAt: "2027-07-07T13:05:00Z",
       updatedAt: "2027-07-07T13:05:00Z",
       photos: [],
+      recordings: [],
       cropEstimate: null,
       ...extra,
     });

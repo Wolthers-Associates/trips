@@ -169,4 +169,62 @@ describe("notesForItems", () => {
       vi.useRealTimers();
     }
   });
+
+  describe("recordings", () => {
+    const rec = (id: string, over: Record<string, unknown> = {}) => ({
+      id, note_id: "n2", take_id: "tk1", part: 1, storage_path: `n2/${id}.m4a`, mime_type: "audio/mp4", duration_ms: 300000,
+      recorded_at: "2027-07-07T14:00:00Z", transcript: null, transcript_status: "done", created_at: new Date().toISOString(), ...over,
+    });
+
+    it("lists each note's recordings, signed, oldest first", async () => {
+      const fake = seed();
+      fake.tables.company_visit_note_recordings = [
+        rec("r2", { part: 2, recorded_at: "2027-07-07T14:05:00Z", transcript: "second" }),
+        rec("r1", { transcript: "first" }),
+        rec("r9", { note_id: "n1", storage_path: "n1/r9.m4a" }),
+      ];
+      const out = await notesForItems(["i1"], host);
+      expect(out.i1[0].recordings.map((r) => [r.id, r.part, r.url, r.transcript, r.status, r.mimeType, r.durationMs])).toEqual([
+        ["r1", 1, "https://storage.test/sign/n2/r1.m4a", "first", "done", "audio/mp4", 300000],
+        ["r2", 2, "https://storage.test/sign/n2/r2.m4a", "second", "done", "audio/mp4", 300000],
+      ]);
+      expect(out.i1[0].recordings[0]).toMatchObject({ takeId: "tk1", recordedAt: "2027-07-07T14:00:00Z" });
+      expect(out.i1[1].recordings).toEqual([]);
+      const read = fake.calls.find((c) => c.table === "company_visit_note_recordings");
+      expect(read?.ins?.note_id).toEqual(["n2", "n3"]);
+      expect(fake.storageCalls.filter((c) => c.bucket === "visit-note-audio")).toHaveLength(1);
+    });
+
+    it("counts a recording pending for over 10 minutes as failed", async () => {
+      const fake = seed();
+      fake.tables.company_visit_note_recordings = [
+        rec("old", { transcript_status: "pending", created_at: new Date(Date.now() - 11 * 60_000).toISOString() }),
+        rec("new", { transcript_status: "pending", created_at: new Date(Date.now() - 9 * 60_000).toISOString(), recorded_at: "2027-07-07T14:05:00Z" }),
+      ];
+      const out = await notesForItems(["i1"], host);
+      expect(out.i1[0].recordings.map((r) => [r.id, r.status])).toEqual([["old", "failed"], ["new", "pending"]]);
+    });
+
+    it("gives a recording not in Storage yet a null url", async () => {
+      const fake = seed();
+      fake.tables.company_visit_note_recordings = [rec("r1"), rec("r2", { recorded_at: "2027-07-07T14:05:00Z" })];
+      const storage = fake.client.storage;
+      h.admin = {
+        ...fake.client,
+        storage: {
+          from: (bucket: string) => ({
+            ...storage.from(bucket),
+            createSignedUrls: async (paths: string[]) => ({
+              data: paths.map((path) =>
+                path === "n2/r2.m4a" ? { path, signedUrl: null, error: "Object not found" } : { path, signedUrl: `https://storage.test/sign/${path}`, error: null },
+              ),
+              error: null,
+            }),
+          }),
+        },
+      };
+      const out = await notesForItems(["i1"], host);
+      expect(out.i1[0].recordings.map((r) => [r.id, r.url])).toEqual([["r1", "https://storage.test/sign/n2/r1.m4a"], ["r2", null]]);
+    });
+  });
 });

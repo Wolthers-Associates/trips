@@ -122,8 +122,8 @@ describe("saveVisitNoteAction: create", () => {
 
   it("refuses empty text unless photos are expected", async () => {
     const fake = seed();
-    expect(await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
-    expect(await saveVisitNoteAction("i1", { content: "junk", shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
+    expect(await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something, or add a photo or a recording." });
+    expect(await saveVisitNoteAction("i1", { content: "junk", shareWithHost: false })).toEqual({ ok: false, error: "Write something, or add a photo or a recording." });
     expect(fake.tables.company_visit_notes).toHaveLength(2);
     expect(writes(fake.calls)).toEqual([]);
     expect((await saveVisitNoteAction("i1", { content: doc(""), shareWithHost: false, expectPhotos: true })).ok).toBe(true);
@@ -222,7 +222,7 @@ describe("saveVisitNoteAction: edit", () => {
     const fake = seed();
     expect((await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).ok).toBe(true);
     fake.tables.company_visit_note_photos = [];
-    expect(await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something or add a photo." });
+    expect(await saveVisitNoteAction("i1", { noteId: "n1", content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something, or add a photo or a recording." });
   });
 });
 
@@ -616,5 +616,76 @@ describe("addCropEstimateAction", () => {
     expect(await addCropEstimateAction("n7", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual(refused);
     expect(await addCropEstimateAction("nope", { crop: "26/27", arabica: 4.2, conilon: null })).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
     expect(writes(fake.calls)).toEqual([]);
+  });
+});
+
+describe("notes with an id chosen on the phone", () => {
+  const NEW_ID = "66666666-6666-4666-8666-666666666666";
+  const recNote = (over: Record<string, unknown> = {}) => ({
+    id: NEW_ID, company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Finca Sol",
+    content: doc(""), body_text: "", template: null, share_with_host: false, author_profile_id: "u1", author_email: null, author_name: "Daniel",
+    created_at: "a", updated_at: "a", ...over,
+  });
+
+  it("saveVisitNoteAction with newId creates the note with that id", async () => {
+    const fake = seed();
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Hello"), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ id: NEW_ID, body_text: "Hello", plan_item_id: "i1" });
+  });
+
+  it("saveVisitNoteAction with newId updates the note recordings created", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push(recNote());
+    fake.calls.length = 0;
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Typed later"), shareWithHost: true, template: "swot" })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(writes(fake.calls).map((c) => c.op)).toEqual(["update"]);
+    expect(fake.tables.company_visit_notes.filter((n) => n.id === NEW_ID)).toHaveLength(1);
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ body_text: "Typed later", share_with_host: true, template: "swot" });
+  });
+
+  it("saveVisitNoteAction with newId refuses another visit's note, and someone else's", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push(recNote({ plan_item_id: "i3" }));
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    fake.tables.company_visit_notes.at(-1)!.plan_item_id = "i1";
+    fake.tables.company_visit_notes.at(-1)!.author_profile_id = "u2";
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: "Only the author can change this note." });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("refuses a newId that isn't a UUID", async () => {
+    const fake = seed();
+    expect((await saveVisitNoteAction("i1", { newId: "nope", content: doc("x"), shareWithHost: false })).ok).toBe(false);
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("saving an empty note is allowed when it has recordings", async () => {
+    const fake = seed();
+    fake.tables.company_visit_notes.push(recNote());
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc(""), shareWithHost: false })).toMatchObject({ ok: false });
+    fake.tables.company_visit_note_recordings = [{ id: "r1", note_id: NEW_ID, storage_path: `${NEW_ID}/r1.m4a` }];
+    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+  });
+
+  it("deleteVisitNoteAction removes recordings from Storage too", async () => {
+    const fake = seed();
+    fake.tables.company_visit_note_recordings = [
+      { id: "r1", note_id: "n1", storage_path: "n1/r1.m4a" },
+      { id: "r2", note_id: "n1", storage_path: "n1/r2.webm" },
+      { id: "r3", note_id: "n2", storage_path: "n2/r3.m4a" },
+    ];
+    expect(await deleteVisitNoteAction("n1")).toEqual({ ok: true });
+    expect(fake.storageCalls).toContainEqual({ bucket: "visit-note-audio", op: "remove", args: [["n1/r1.m4a", "n1/r2.webm"]] });
+    expect(fake.tables.company_visit_notes.map((n) => n.id)).toEqual(["n2"]);
+  });
+
+  it("deleteVisitNoteAction keeps the note when audio removal fails", async () => {
+    const fake = seed({ "storage:remove": "down" });
+    fake.tables.company_visit_note_photos = [];
+    fake.tables.company_visit_note_recordings = [{ id: "r1", note_id: "n1", storage_path: "n1/r1.m4a" }];
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await deleteVisitNoteAction("n1")).ok).toBe(false);
+    err.mockRestore();
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
   });
 });

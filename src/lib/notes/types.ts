@@ -21,6 +21,20 @@ export interface NotePhoto {
   status: TranscriptStatus;
 }
 
+export interface NoteRecording {
+  id: string;
+  /** One press of Record up to Stop; a take is cut into parts. */
+  takeId: string;
+  part: number;
+  /** A signed link that expires after an hour; null while the file isn't in Storage yet. */
+  url: string | null;
+  mimeType: string;
+  durationMs: number | null;
+  recordedAt: string;
+  transcript: string | null;
+  status: TranscriptStatus;
+}
+
 export interface VisitNote {
   id: string;
   planItemId: string | null;
@@ -36,5 +50,6 @@ export interface VisitNote {
   createdAt: string;
   updatedAt: string;
   photos: NotePhoto[];
+  recordings: NoteRecording[];
   cropEstimate: { crop: string; arabica: number | null; conilon: number | null; addedAt: string } | null;
 }

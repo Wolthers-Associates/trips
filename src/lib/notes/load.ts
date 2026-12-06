@@ -2,8 +2,9 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canReadNote, isAuthor, type NoteReader } from "./access";
 import { signPhotoUrls, thumbPathOf } from "./photos";
+import { signAudioUrls } from "./recordings";
 import { cleanDoc, EMPTY_DOC } from "./doc";
-import type { NotePhoto, TranscriptStatus, VisitNote } from "./types";
+import type { NotePhoto, NoteRecording, TranscriptStatus, VisitNote } from "./types";
 
 type CropEstimate = NonNullable<VisitNote["cropEstimate"]>;
 
@@ -63,6 +64,43 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
     photosOf.set(p.note_id, list);
   }
 
+  const { data: recordingRows, error: recordingError } = await admin
+    .from("company_visit_note_recordings")
+    .select("id, note_id, take_id, part, storage_path, mime_type, duration_ms, recorded_at, transcript, transcript_status, created_at")
+    .in("note_id", rows.map((n) => n.id))
+    .order("recorded_at", { ascending: true });
+  if (recordingError) throw new Error(`Note recordings read failed: ${recordingError.message}`);
+
+  // As for photos, a Storage outage only costs the links. A part not in Storage yet (still uploading from the phone)
+  // is left out by signing and shows a null url.
+  let audioUrls = new Map<string, string>();
+  try {
+    audioUrls = await signAudioUrls((recordingRows ?? []).map((r) => r.storage_path as string).filter(Boolean));
+  } catch (e) {
+    console.error("Recording links:", e instanceof Error ? e.message : e);
+  }
+  // A typing-up that was killed mid-way leaves "pending" for ever; after 10 minutes it counts as failed so "Try again" shows.
+  const recordingStaleBefore = Date.now() - 10 * 60_000;
+  const recordingsOf = new Map<string, NoteRecording[]>();
+  for (const r of [...(recordingRows ?? [])].sort((a, b) => (a.recorded_at < b.recorded_at ? -1 : a.recorded_at > b.recorded_at ? 1 : 0))) {
+    const list = recordingsOf.get(r.note_id) ?? [];
+    list.push({
+      id: r.id,
+      takeId: r.take_id,
+      part: r.part,
+      url: audioUrls.get(r.storage_path as string) ?? null,
+      mimeType: r.mime_type,
+      durationMs: r.duration_ms ?? null,
+      recordedAt: r.recorded_at,
+      transcript: r.transcript ?? null,
+      status:
+        r.transcript_status === "pending" && r.created_at && new Date(r.created_at).getTime() < recordingStaleBefore
+          ? "failed"
+          : (r.transcript_status as TranscriptStatus),
+    });
+    recordingsOf.set(r.note_id, list);
+  }
+
   // sys's crop estimates are internal: only staff get the one a note sent.
   const estimates =
     reader.kind === "staff" ? await estimatesFor(rows.map((n) => n.crop_estimate_id).filter(Boolean)) : new Map<string, CropEstimate>();
@@ -85,6 +123,7 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
       createdAt: n.created_at,
       updatedAt: n.updated_at,
       photos: photosOf.get(n.id) ?? [],
+      recordings: recordingsOf.get(n.id) ?? [],
       cropEstimate: estimates.get(n.crop_estimate_id) ?? null,
     });
   }

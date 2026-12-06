@@ -46,6 +46,7 @@ const note = (id: string, extra: Partial<VisitNote> = {}): VisitNote => ({
   createdAt: "2027-07-07T13:05:00Z",
   updatedAt: "2027-07-07T13:05:00Z",
   photos: [],
+  recordings: [],
   cropEstimate: null,
   ...extra,
 });

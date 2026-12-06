@@ -5,6 +5,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
 import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
+import { UUID_RE } from "@/lib/notes/ids";
+import { insertNoteRow, noteHasMedia } from "@/lib/notes/note-rows";
+import { removeAudioObjects } from "@/lib/notes/recordings";
 import { PHOTO_BUCKET, removePhotoObjects, thumbPathOf } from "@/lib/notes/photos";
 import { companyDisplayName } from "@/lib/companies/display";
 import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
@@ -23,7 +26,7 @@ async function requireReader() {
 
 export async function saveVisitNoteAction(
   itemId: string,
-  input: { noteId?: string; content: unknown; shareWithHost: boolean; template?: string | null; expectPhotos?: boolean },
+  input: { noteId?: string; content: unknown; shareWithHost: boolean; template?: string | null; expectPhotos?: boolean; newId?: string },
 ): Promise<ActionResult<{ noteId: string }>> {
   return attempt(async () => {
     const reader = await requireReader();
@@ -45,51 +48,40 @@ export async function saveVisitNoteAction(
     if (text.trim().length > MAX_CHARS || JSON.stringify(doc).length > MAX_DOC_JSON) throw new Error("NOTE_TOO_LONG");
     const share = input.shareWithHost === true;
 
-    if (input.noteId) {
+    // A new note may bring the id the phone chose for it: recordings made without signal may have made the note already.
+    if (input.newId !== undefined && !input.noteId && !UUID_RE.test(input.newId)) throw new Error("NOTE_NOT_FOUND");
+    const targetId = input.noteId ?? input.newId;
+    if (targetId) {
       const { data: note, error } = await admin
         .from("company_visit_notes")
         .select("id, trip_id, plan_item_id, author_profile_id, author_email, template")
-        .eq("id", input.noteId)
+        .eq("id", targetId)
         .maybeSingle();
       if (error) throw new Error(`Note read failed: ${error.message}`);
-      if (!note || note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
-      if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
-      if (text.trim() === "") {
-        const { data: photos, error: photoError } = await admin.from("company_visit_note_photos").select("id").eq("note_id", note.id);
-        if (photoError) throw new Error(`Photos read failed: ${photoError.message}`);
-        if (!photos || photos.length === 0) throw new Error("EMPTY_NOTE");
+      if (note || input.noteId) {
+        if (!note || note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
+        if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
+        if (text.trim() === "" && !(await noteHasMedia(note.id))) throw new Error("EMPTY_NOTE");
+        // A note first saved for its photos has no template yet; the first one picked is kept. A set one never changes.
+        const template = note.template == null && typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
+        const { error: updateError } = await admin
+          .from("company_visit_notes")
+          .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString(), ...template })
+          .eq("id", note.id);
+        if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
+        return { noteId: note.id };
       }
-      // A note first saved for its photos has no template yet; the first one picked is kept. A set one never changes.
-      const template = note.template == null && typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
-      const { error: updateError } = await admin
-        .from("company_visit_notes")
-        .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString(), ...template })
-        .eq("id", note.id);
-      if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
-      return { noteId: note.id };
     }
 
     if (text.trim() === "" && !input.expectPhotos) throw new Error("EMPTY_NOTE");
-    const { data: created, error: insertError } = await admin
-      .from("company_visit_notes")
-      .insert({
-        company_id: item.company_id,
-        trip_id: item.trip_id,
-        plan_item_id: item.id,
-        visit_day: item.day,
-        visit_title: item.title,
-        content: doc,
-        body_text: text,
-        template: typeof input.template === "string" && templateById(input.template) ? input.template : null,
-        share_with_host: share,
-        author_profile_id: reader.kind === "staff" ? reader.profileId : null,
-        author_email: reader.kind === "client" ? reader.email : null,
-        author_name: reader.name,
-      })
-      .select("id")
-      .single();
-    if (insertError || !created) throw new Error(`Note insert failed: ${insertError?.message ?? "no row"}`);
-    return { noteId: created.id as string };
+    const noteId = await insertNoteRow({ ...item, company_id: item.company_id }, reader, {
+      id: input.newId,
+      content: doc,
+      text,
+      template: typeof input.template === "string" && templateById(input.template) ? input.template : null,
+      share,
+    });
+    return { noteId };
   });
 }
 
@@ -108,8 +100,11 @@ export async function deleteVisitNoteAction(noteId: string): Promise<ActionResul
 
     const { data: photos, error: photoError } = await admin.from("company_visit_note_photos").select("storage_path").eq("note_id", note.id);
     if (photoError) throw new Error(`Photos read failed: ${photoError.message}`);
-    // Storage first: if it fails the row stays, so no photo is orphaned.
+    const { data: recordings, error: recordingError } = await admin.from("company_visit_note_recordings").select("storage_path").eq("note_id", note.id);
+    if (recordingError) throw new Error(`Recordings read failed: ${recordingError.message}`);
+    // Storage first: if it fails the row stays, so no photo or recording is orphaned.
     await removePhotoObjects((photos ?? []).map((p) => p.storage_path as string));
+    await removeAudioObjects((recordings ?? []).map((r) => r.storage_path as string));
 
     const { error: deleteError } = await admin.from("company_visit_notes").delete().eq("id", note.id);
     if (deleteError) throw new Error(`Note delete failed: ${deleteError.message}`);
