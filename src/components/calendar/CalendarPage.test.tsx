@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { moveItemAction } from "@/app/trips/[key]/actions";
 import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
@@ -24,6 +24,15 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   deleteItemAction: vi.fn().mockResolvedValue({ ok: true }),
   addLunchAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
 }));
+// The visit popover's Notes section imports the note actions ("use server"); nothing here saves a note.
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+}));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CalendarPage from "./CalendarPage";
 import { HOLD_MS } from "./DndCalendar";
@@ -287,10 +296,18 @@ describe("CalendarPage", () => {
         fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
         fireEvent.click(screen.getByRole("menuitem", { name: "Start here (pick up)…" }));
       };
-      afterEach(() => vi.restoreAllMocks());
+      // jsdom has no matchMedia: a placeholder lets spyOn stub it, and it goes again after each
+      // test, so later tests don't find a matchMedia that answers null.
+      const hadMatchMedia = typeof window.matchMedia === "function";
+      beforeEach(() => {
+        if (!window.matchMedia) window.matchMedia = (() => null) as never;
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+        if (!hadMatchMedia) delete (window as { matchMedia?: unknown }).matchMedia;
+      });
 
       it("scrolls the drawer into view when the menu opens a view in it", () => {
-        if (!window.matchMedia) window.matchMedia = (() => null) as never;
         stubWidth(false);
         const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
         render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
@@ -319,7 +336,6 @@ describe("CalendarPage", () => {
       });
 
       it("doesn't scroll from 1024px, where the drawer is beside the grid", () => {
-        if (!window.matchMedia) window.matchMedia = (() => null) as never;
         stubWidth(true);
         const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
         render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
@@ -335,6 +351,37 @@ describe("CalendarPage", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "Open in Google Maps" }));
       expect(open).toHaveBeenCalledWith(expect.stringContaining("https://www.google.com/maps/dir/?api=1&origin="), "_blank", "noopener");
       open.mockRestore();
+    });
+
+    it("opens a company visit's popover with note times on the clock the page is given", async () => {
+      const t = johJohTrip();
+      const coox = t.items.find((i) => i.title === "Cooxupé")!;
+      coox.companyId = "c-coox";
+      const note = {
+        id: "n1", planItemId: coox.id, companyId: "c-coox", text: "Bought 300 bags", template: null, shareWithHost: false,
+        content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Bought 300 bags" }] }] },
+        authorName: "Daniel", mine: false, canEdit: false, canDelete: false, createdAt: "2027-07-07T13:05:00Z",
+        updatedAt: "2027-07-07T13:05:00Z", photos: [], recordings: [], cropEstimate: null,
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url.startsWith("/api/visit-notes?")
+            ? { ok: true, status: 200, json: async () => ({ notes: [note], canWrite: false }) }
+            : url.startsWith("/api/company-locations?")
+              ? { ok: true, status: 200, json: async () => ({ locations: [] }) }
+              : { ok: false, status: 404, json: async () => ({}) },
+        ),
+      );
+      try {
+        render(<CalendarPage trip={t} isStaff bar={bar} timeZone="Europe/Amsterdam" />);
+        // With a company, Cooxupé is also listed in the supplier panel: click its block in the grid.
+        fireEvent.click(screen.getAllByText("Cooxupé").map((el) => el.closest("[data-block]")).find(Boolean) as HTMLElement);
+        const popover = screen.getByRole("dialog", { name: "Visit Cooxupé" });
+        expect(await within(popover).findByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     describe("on a touch screen", () => {

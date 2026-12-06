@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
-import { formatClock, formatDayDate, formatShortDate, tripDays } from "@/lib/trips/format";
+import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays } from "@/lib/trips/format";
 import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
+import type { VisitNote } from "@/lib/notes/types";
+import VisitNotes from "@/components/notes/VisitNotes";
 import DayWeatherLine from "@/components/weather/DayWeatherLine";
 import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import RouteMap from "./RouteMap";
@@ -36,12 +38,14 @@ function StatusBadge({ status }: { status: NonNullable<PlanItem["status"]> }) {
   return <span className={`whitespace-nowrap text-xs ${tone}`}>{statusLabel(status)}</span>;
 }
 
-function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
+// A past day's rows are dimmed one by one, so the Notes under a visit stay full strength.
+function Row({ item, isStaff, dim }: { item: PlanItem; isStaff: boolean; dim: boolean }) {
   const time = item.startMin != null ? formatClock(item.startMin) : "";
+  const fade = dim ? " opacity-60" : "";
 
   if (item.kind === "overnight") {
     return (
-      <div className="flex items-center gap-3 bg-it-night p-3 md:gap-4 md:p-4">
+      <div className={`flex items-center gap-3 bg-it-night p-3 md:gap-4 md:p-4${fade}`}>
         <div className="w-12 flex-shrink-0 md:w-16" />
         <p className="text-sm text-it-ink-2">{item.title}</p>
       </div>
@@ -50,7 +54,7 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
 
   if (item.kind === "drive") {
     return (
-      <div className="flex items-center gap-3 p-3 md:gap-4 md:p-4">
+      <div className={`flex items-center gap-3 p-3 md:gap-4 md:p-4${fade}`}>
         <div className="w-12 flex-shrink-0 font-mono text-sm text-it-faint md:w-16">{time}</div>
         <div className="min-w-0 flex-1">
           <p className="text-sm text-it-ink-2">{driveHeadline(item)}</p>
@@ -63,7 +67,7 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
   const duration = item.kind === "visit" ? visitDuration(item) : null;
   const subline = item.subtitle ?? (item.kind === "visit" || isPlaceKind(item.kind) ? (item.place?.town ?? null) : null);
   return (
-    <div className="flex items-start gap-3 p-3 md:gap-4 md:p-4">
+    <div className={`flex items-start gap-3 p-3 md:gap-4 md:p-4${fade}`}>
       <div className="w-12 flex-shrink-0 font-mono text-sm text-it-time md:w-16">{time}</div>
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center justify-between gap-2">
@@ -84,8 +88,12 @@ function Row({ item, isStaff }: { item: PlanItem; isStaff: boolean }) {
   );
 }
 
-function DayCard({ trip, day, index, items, isStaff, today, first, last, weather }: {
+/** What the Notes sections need; absent (link-only visitors) means none show. */
+type NotesFor = { notes: Record<string, VisitNote[]>; writer: boolean; timeZone: string; draftOwner: string | null };
+
+function DayCard({ trip, day, index, items, isStaff, today, first, last, weather, notes }: {
   weather?: DayWeather; trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
+  notes?: NotesFor;
 }) {
   const status = day < today ? "past" : day === today ? "current" : "future";
   const header =
@@ -122,16 +130,43 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
           </svg>
         </a>
       </div>
-      <div className={`divide-y divide-it-line ${last ? "md:overflow-hidden md:rounded-b-lg " : ""}${status === "past" ? "opacity-60" : ""}`}>
+      {/* clip, not hidden: hidden makes a scroll box, and a note editor's sticky toolbar would stick to it. */}
+      <div className={`divide-y divide-it-line ${last ? "md:overflow-clip md:rounded-b-lg" : ""}`}>
         {(split ? groups : [null]).map((group) => (
           <div key={group?.id ?? "all"}>
-            {group && <p className="bg-it-night px-4 py-2 text-xs font-semibold uppercase tracking-wide text-it-gold">{group.name}</p>}
+            {group && (
+              <p className={`bg-it-night px-4 py-2 text-xs font-semibold uppercase tracking-wide text-it-gold${status === "past" ? " opacity-60" : ""}`}>
+                {group.name}
+              </p>
+            )}
             <div className="divide-y divide-it-line">
               {items
                 .filter((i) => !group || i.groupId === group.id)
-                .map((i) => (
-                  <Row key={i.id} item={i} isStaff={isStaff} />
-                ))}
+                .map((i) =>
+                  notes && i.kind === "visit" && i.companyId ? (
+                    // Full width on a phone, for one-handed writing; under the visit's title from md up.
+                    <div key={i.id}>
+                      <Row item={i} isStaff={isStaff} dim={status === "past"} />
+                      <div className="px-3 pb-3 md:pb-4 md:pl-24 md:pr-4">
+                        <VisitNotes
+                          key={i.id}
+                          itemId={i.id}
+                          tripKey={trip.key}
+                          initial={notes.notes[i.id] ?? []}
+                          canWrite={notes.writer}
+                          surface="trip"
+                          timeZone={notes.timeZone}
+                          crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
+                          headingLevel={5}
+                          draftOwner={notes.draftOwner}
+                          visit={{ title: i.title, when: formatShortWhen(i.day, i.startMin, i.endMin) }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <Row key={i.id} item={i} isStaff={isStaff} dim={status === "past"} />
+                  ),
+                )}
             </div>
           </div>
         ))}
@@ -140,14 +175,22 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
   );
 }
 
-export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, children }: {
-  trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; weather?: Record<string, DayWeather>; children?: React.ReactNode;
+export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, notes, noteWriter = false, draftOwner = null, children }: {
+  trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; weather?: Record<string, DayWeather>;
+  /** Notes by visit, for staff and signed-in clients only; absent means no Notes section. */
+  notes?: Record<string, VisitNote[]>;
+  noteWriter?: boolean;
+  /** Whose drafts a composer keeps on this device (an opaque id from the server); none without it. */
+  draftOwner?: string | null;
+  children?: React.ReactNode;
 }) {
   const days = [...new Set(trip.items.map((i) => i.day))].sort();
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
   const calendar = tripDays(trip.startDate, trip.endDate);
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
-  const today = todayIn(tripTimeZone(trip));
+  const timeZone = tripTimeZone(trip);
+  const today = todayIn(timeZone);
+  const notesFor = notes ? { notes, writer: noteWriter, timeZone, draftOwner } : undefined;
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
   return (
@@ -213,6 +256,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               first={i === 0}
               last={i === days.length - 1}
               weather={weather?.[day]}
+              notes={notesFor}
             />
           ))}
           {weather && Object.keys(weather).length > 0 && (

@@ -51,7 +51,7 @@ describe("the main page", () => {
 
   it("a client's trips are read by exactly their trip ids, and shown as a client's", async () => {
     viewer.mockResolvedValue(client);
-    access.mockResolvedValue({ tripIds: ["t1"], name: "Thomas" });
+    access.mockResolvedValue({ tripIds: ["t1"], companyIds: [], name: "Thomas" });
     render(await Home());
     expect(load).toHaveBeenCalledTimes(1);
     expect(load.mock.calls[0]).toEqual([["t1"]]);

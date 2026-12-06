@@ -9,6 +9,17 @@ vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitHostAction: h.add,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+  addCropEstimateAction: vi.fn(),
+}));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 vi.mock("./AddressDialog", () => ({
   default: ({ itemId, companyId, visitName, onClose }: { itemId: string; companyId: string; visitName: string; onClose: () => void }) => (
     <div role="dialog" aria-label={"Address of " + visitName} data-item={itemId} data-company={companyId}>
@@ -30,6 +41,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.startsWith("/api/company-locations")) return { ok: true, status: 200, json: async () => ({ locations: [] }) };
     if (url.startsWith("/api/company-contacts")) return { ok: true, status: 200, json: async () => ({ groups: [] }) };
+    if (url.startsWith("/api/visit-notes")) return { ok: true, status: 200, json: async () => ({ notes: [], canWrite: false, draftOwner: null }) };
     return { ok: false, status: 404, json: async () => ({}) };
   }));
 });

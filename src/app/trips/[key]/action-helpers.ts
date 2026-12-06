@@ -44,6 +44,25 @@ export const MESSAGES: Record<string, string> = {
   KEY_MISMATCH: "Type the trip key to confirm.",
   TRIP_HAS_MONEY: "This trip has expenses or driver costs recorded. Remove them before deleting the trip.",
   TRIP_HAS_NO_START: "Set where the trip starts before planning the route.",
+  NOT_A_COMPANY_VISIT: "Notes are only for company visits.",
+  SIGN_IN_FOR_NOTES: "Sign in to write notes.",
+  EMPTY_NOTE: "Write something, or add a photo or a recording.",
+  NOTE_TOO_LONG: "Keep a note under 20,000 characters.",
+  NOT_NOTE_AUTHOR: "Only the author can change this note.",
+  NOTE_NOT_FOUND: "That note is no longer there. Reload the page.",
+  TOO_MANY_PHOTOS: "Up to 10 photos per note.",
+  BAD_PHOTO_SIZE: "That photo's size couldn't be read. Try another photo.",
+  TOO_MANY_RECORDINGS: "This note has 5 hours of recordings. Start a new note to record more.",
+  BAD_RECORDING: "That recording can't be saved. Try again.",
+  NOT_THIS_PERSON: "This recording was made by someone else on this phone. It uploads when they sign in.",
+  NOT_A_PHOTO: "That file isn't a photo this browser can open.",
+  NO_FIGURES: "Give arabica, conilon or both.",
+  BAD_FIGURES: "Figures are million bags, between 0 and 150.",
+  BAD_CROP: "Pick this crop or the next.",
+  // addCropEstimateAction fills in {company}.
+  NO_ESTIMATE_SOURCE: "{company} isn't an estimate source in sys yet. The figures stay in this note.",
+  ALREADY_ADDED: "Already added. Correct it in sys.",
+  FUTURE_VISIT: "Add the estimate on the day of the visit or after.",
 };
 
 export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {

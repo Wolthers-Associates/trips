@@ -3,7 +3,9 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
-import { formatWhen } from "@/lib/trips/format";
+import VisitNotes from "@/components/notes/VisitNotes";
+import type { VisitNote } from "@/lib/notes/types";
+import { formatShortWhen, formatWhen } from "@/lib/trips/format";
 import AddressDialog from "./AddressDialog";
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
@@ -17,7 +19,18 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-export default function VisitPopover({ item, tripKey, onClose }: { item: PlanItem; tripKey: string; onClose: () => void }) {
+/** The notes GET /api/visit-notes gave for one visit, or that it failed. */
+type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean; draftOwner: string | null } | { itemId: string; failed: true };
+
+// Closes only through its Close button: the photo viewer is portaled to <body>, so an outside-click
+// close would shut the popover whenever a photo is tapped.
+export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
+  item: PlanItem;
+  tripKey: string;
+  /** The trip's clock (tripTimeZone), for note times. */
+  timeZone?: string;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const canHover = useCanHover();
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
@@ -34,11 +47,47 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
       .then((d) => setSites(d.locations ?? []));
   }, [item.companyId]);
 
+  // Notes exist only on company visits. A failed load leaves the rest of the popover working.
+  const companyVisit = item.kind === "visit" && !!item.companyId;
+  const [loaded, setLoaded] = useState<LoadedNotes | null>(null);
+  // Try again after a failed load: each try fetches anew.
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!companyVisit) return;
+    const itemId = item.id;
+    let live = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/visit-notes?itemId=${encodeURIComponent(itemId)}`, { cache: "no-store" });
+        const body = res.ok ? ((await res.json()) as { notes?: unknown; canWrite?: unknown; draftOwner?: unknown }) : null;
+        if (!live) return;
+        setLoaded(
+          body && Array.isArray(body.notes)
+            ? {
+                itemId,
+                notes: body.notes as VisitNote[],
+                canWrite: body.canWrite === true,
+                draftOwner: typeof body.draftOwner === "string" ? body.draftOwner : null,
+              }
+            : { itemId, failed: true },
+        );
+      } catch {
+        if (live) setLoaded({ itemId, failed: true });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [item.id, companyVisit, tries]);
+  // What was loaded for another visit doesn't count: this one is still loading.
+  const notes = loaded?.itemId === item.id ? loaded : null;
+
   return (
     <SelectionPanel label={`Visit ${item.title}`} onClose={onClose}>
       <div className="flex items-start gap-3">
         <div className="min-w-0">
-          <p className="text-lg font-semibold leading-snug sm:text-sm">{item.title}</p>
+          {/* The dialog's heading; the Notes section's heading sits under it. */}
+          <h2 className="text-lg font-semibold leading-snug sm:text-sm">{item.title}</h2>
           {item.day && <p className="text-sm font-medium text-cal-ink-2 sm:text-xs">{formatWhen(item.day, item.startMin, item.endMin)}</p>}
           {item.place?.town && <p className="text-sm text-cal-ink-3 sm:text-xs">{item.place.town}{item.locationPrecision === "city" && " (town centre, no exact address)"}</p>}
           {item.kind === "visit" && item.companyId && (
@@ -109,8 +158,44 @@ export default function VisitPopover({ item, tripKey, onClose }: { item: PlanIte
         }
         className="mt-3 w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
       >
-        {pending ? "Saving…" : "Save"}
+        {/* Not just "Save": a note's screen has its own. */}
+        {pending ? "Saving…" : "Save status"}
       </button>
+      {companyVisit && (
+        <div className="mt-4 border-t border-cal-line pt-3">
+          {notes === null ? (
+            <p role="status" className="text-xs text-cal-faint">Loading notes…</p>
+          ) : "failed" in notes ? (
+            <div className="flex flex-wrap items-center gap-x-2">
+              <p role="status" className="text-xs text-cal-faint">Couldn&apos;t load notes.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoaded(null);
+                  setTries((n) => n + 1);
+                }}
+                className="rounded-md border border-cal-field-line px-2 py-1 text-xs font-medium text-cal-ink-2 [@media(hover:none)]:min-h-11"
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <VisitNotes
+              key={item.id}
+              itemId={item.id}
+              tripKey={tripKey}
+              initial={notes.notes}
+              canWrite={notes.canWrite}
+              surface="calendar"
+              timeZone={timeZone}
+              draftOwner={notes.draftOwner}
+              // The calendar is staff-only (DndCalendar), so the crop estimate box is offered.
+              crop={{ visitDay: item.day, companyName: item.title }}
+              visit={{ title: item.title, when: item.day ? formatShortWhen(item.day, item.startMin, item.endMin) : "" }}
+            />
+          )}
+        </div>
+      )}
     </SelectionPanel>
   );
 }

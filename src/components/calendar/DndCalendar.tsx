@@ -212,7 +212,14 @@ function DroppableColumn({
 
 // Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
 // in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
-export default function DndCalendar({ trip, suggestions, side, weather }: { trip: TripView; suggestions: SupplierSuggestion[]; side?: React.ReactNode; weather?: Record<string, DayWeather> }) {
+export default function DndCalendar({ trip, suggestions, side, weather, timeZone }: {
+  trip: TripView;
+  suggestions: SupplierSuggestion[];
+  side?: React.ReactNode;
+  weather?: Record<string, DayWeather>;
+  /** The trip's clock, from the server (tz-lookup stays out of the browser). */
+  timeZone?: string;
+}) {
   const router = useRouter();
   // A mouse drags after 6px. A finger has to rest on a block first (HOLD_MS), so a swipe over one still scrolls.
   const sensors = useSensors(
@@ -395,7 +402,8 @@ export default function DndCalendar({ trip, suggestions, side, weather }: { trip
           </div>
         </SideDrawer>
       </div>
-      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} onClose={() => setOpen(null)} />}
+      {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
+      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={timeZone} onClose={() => setOpen(null)} />}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

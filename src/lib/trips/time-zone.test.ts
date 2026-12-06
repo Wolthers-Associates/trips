@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
 import { timeZoneAt, todayIn, tripIsOver, tripTimeZone } from "./time-zone";
@@ -47,5 +49,18 @@ describe("tripIsOver", () => {
 
   it("uses Brazil's clock for a trip without a start point", () => {
     expect(tripIsOver("2026-10-26", null, now)).toBe(false);
+  });
+});
+
+describe("time-zone.ts", () => {
+  // tz-lookup carries the world's zone map: pages work out the zone on the server and pass it down.
+  it("is imported by no client component, so tz-lookup stays out of the browser", () => {
+    const src = path.resolve(__dirname, "../..");
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    const clients = files.filter((f) => {
+      const code = readFileSync(path.join(src, f), "utf8");
+      return /^\s*["']use client["']/.test(code) && /from\s+["'](?:@\/lib\/trips|\.)\/time-zone["']/.test(code);
+    });
+    expect(clients).toEqual([]);
   });
 });

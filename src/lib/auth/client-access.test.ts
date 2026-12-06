@@ -31,6 +31,16 @@ describe("accessFor", () => {
     expect(accessFor("thomas@johjoh.com", rows)?.tripIds).toEqual(["t1", "t2", "t3"]);
   });
 
+  it("returns the person's own companies, sorted", () => {
+    const rows = [
+      row({ trip_id: "t1", company_id: "b", guest_email: "p@x.com" }),
+      row({ trip_id: "t2", company_id: "a", guest_email: "p@x.com" }),
+      row({ trip_id: "t3", company_id: "c", guest_email: "q@x.com" }),
+      row({ trip_id: "t4", guest_email: "p@x.com" }),
+    ];
+    expect(accessFor("p@x.com", rows)?.companyIds).toEqual(["a", "b"]);
+  });
+
   it("a guest with no company sees only their own trips", () => {
     const rows = [
       row({ trip_id: "t1", guest_email: "g@x.com" }),

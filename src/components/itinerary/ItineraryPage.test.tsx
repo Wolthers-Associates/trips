@@ -1,11 +1,24 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("./RouteMap", () => ({ default: () => <div data-testid="route-map" /> }));
+// VisitNotes' server actions and browser helpers: nothing here saves a note.
+vi.mock("@/app/trips/[key]/note-actions", () => ({
+  saveVisitNoteAction: vi.fn(),
+  deleteVisitNoteAction: vi.fn(),
+  photoUploadsAction: vi.fn(),
+  deletePhotoAction: vi.fn(),
+  setTranscriptAction: vi.fn(),
+  addCropEstimateAction: vi.fn(),
+}));
+vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
+vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: vi.fn() }));
+vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 
+import type { VisitNote } from "@/lib/notes/types";
 import ItineraryPage from "./ItineraryPage";
 
 describe("ItineraryPage", () => {
@@ -222,6 +235,137 @@ describe("ItineraryPage", () => {
     });
     render(<ItineraryPage trip={trip} isStaff={false} />);
     expect(screen.queryByText("gate code 1234")).toBeNull();
+  });
+
+  describe("visit notes", () => {
+    const visitNote = (id: string, text: string, extra: Partial<VisitNote> = {}): VisitNote => ({
+      id,
+      planItemId: null,
+      companyId: "c-coox",
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+      text,
+      template: null,
+      shareWithHost: false,
+      authorName: "Thomas",
+      mine: false,
+      canEdit: false,
+      canDelete: false,
+      createdAt: "2027-07-07T13:05:00Z",
+      updatedAt: "2027-07-07T13:05:00Z",
+      photos: [],
+      recordings: [],
+      cropEstimate: null,
+      ...extra,
+    });
+    // Cooxupé and the Exporter are company visits; the Farm visit is free text.
+    const companyTrip = (overrides: Parameters<typeof johJohTrip>[0] = {}) => {
+      const trip = johJohTrip(overrides);
+      trip.items[2].companyId = "c-coox";
+      trip.items[6].companyId = "c-exp";
+      return trip;
+    };
+    const sections = () => screen.queryAllByRole("region", { name: "Notes" });
+    /** The title of the visit row a Notes section sits under. */
+    const visitOf = (section: HTMLElement) => section.parentElement!.parentElement!.querySelector("h4")?.textContent;
+
+    it("puts a Notes section under each company visit, with that visit's notes", () => {
+      const trip = companyTrip();
+      const coox = trip.items[2];
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [coox.id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      const all = sections();
+      expect(all.map(visitOf)).toEqual(["Cooxupé", "Exporter"]);
+      expect(within(all[0]).getByText("Bought 300 bags")).toBeInTheDocument();
+      expect(within(all[1]).queryByText("Bought 300 bags")).toBeNull();
+      expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    });
+
+    it("opens a note on the note screen, named for its visit, with the visit's day and time", async () => {
+      const trip = companyTrip();
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);
+      fireEvent.click(within(sections()[0]).getByRole("button", { name: "Add a note" }));
+      const dialog = await screen.findByRole("dialog", { name: "Note on Cooxupé" });
+      expect(within(dialog).getByText("Tue 6 Jul · 14:00–16:30")).toBeInTheDocument();
+      expect(dialog.className).toContain("bg-it-card");
+    });
+
+    it("heads each Notes section one level under its visit's title", () => {
+      const trip = companyTrip();
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      for (const section of sections()) {
+        const visit = section.parentElement!.parentElement!.querySelector("h4")!;
+        expect(visit).toBeInTheDocument();
+        expect(within(section).getByRole("heading", { name: "Notes" }).tagName).toBe("H5");
+      }
+    });
+
+    it("leaves nothing between a note and its day that would stop the editor's toolbar sticking", () => {
+      // overflow hidden, auto or scroll makes a scroll box, and position: sticky then sticks to that box.
+      const trip = companyTrip();
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);
+      const all = sections();
+      expect(all.length).toBeGreaterThan(0);
+      for (const section of all) {
+        const day = section.closest("[data-day]")!;
+        for (let el: HTMLElement | null = section; el && el !== day; el = el.parentElement) {
+          expect(el.className, el.className).not.toMatch(/overflow-(hidden|auto|scroll)/);
+        }
+      }
+      // The last day's rounded bottom still clips its rows on wide screens.
+      const last = [...container.querySelectorAll<HTMLElement>("[data-day]")].at(-1)!;
+      expect(last.querySelector(".md\\:rounded-b-lg")!.className).toContain("md:overflow-clip");
+    });
+
+    it("offers staff, and only staff, to send a note's crop estimate to sys", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-07-06T18:00:00Z")); // the Cooxupé visit's day
+      try {
+        const trip = companyTrip();
+        const notes = { [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] };
+        const staffView = render(<ItineraryPage trip={trip} isStaff={true} notes={notes} noteWriter />);
+        const [coox] = sections();
+        fireEvent.click(within(coox).getByRole("button", { name: "Add crop estimate" }));
+        expect(within(coox).getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
+        // The visit (6 Jul 2027) decides the crops offered.
+        expect(within(coox).getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
+        staffView.unmount();
+        render(<ItineraryPage trip={trip} isStaff={false} notes={notes} noteWriter />);
+        expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("shows no Notes section without notes (link-only visitors)", () => {
+      render(<ItineraryPage trip={companyTrip()} isStaff={false} />);
+      expect(sections()).toHaveLength(0);
+      expect(screen.queryByText("Notes")).toBeNull();
+    });
+
+    it("offers no way to add a note to someone who can't write on the trip", () => {
+      render(<ItineraryPage trip={companyTrip()} isStaff={false} notes={{}} />);
+      expect(sections()).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+    });
+
+    it("shows note times on the trip's clock", () => {
+      const trip = companyTrip({ startPlace: { label: "Amsterdam", lat: 52.37, lng: 4.9 } });
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Fair stand")] }} />);
+      expect(screen.getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+    });
+
+    it("dims a past day's rows but not its notes", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-07-20T12:00:00Z"));
+      try {
+        const trip = companyTrip();
+        render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+        const [section] = sections();
+        expect(section.closest(".opacity-60")).toBeNull();
+        expect(screen.getByText("Cooxupé").closest(".opacity-60")).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("weather", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, formatWhen, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, formatShortWhen, formatWhen, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -56,6 +56,16 @@ describe("formatWhen", () => {
   it("gives the start alone when there is no end, and the day alone when there is no time", () => {
     expect(formatWhen("2026-12-14", 545, null)).toBe("Mon, 14 Dec · 09:05");
     expect(formatWhen("2026-12-14", null, null)).toBe("Mon, 14 Dec");
+  });
+});
+
+describe("formatShortWhen", () => {
+  it("gives the short day and the hours, as the note screen shows a visit", () => {
+    expect(formatShortWhen("2027-07-06", 840, 990)).toBe("Tue 6 Jul · 14:00–16:30");
+  });
+  it("gives the start alone when there is no end, and the day alone when there is no time", () => {
+    expect(formatShortWhen("2027-07-06", 545, null)).toBe("Tue 6 Jul · 09:05");
+    expect(formatShortWhen("2027-07-06", null, null)).toBe("Tue 6 Jul");
   });
 });
 

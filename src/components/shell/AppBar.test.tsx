@@ -112,6 +112,17 @@ describe("AppBar", () => {
     expect(signOut.closest("form")).toHaveAttribute("action", "/auth/signout");
   });
 
+  it("clears every unsent note kept on this device as the sign-out goes, so the next person here can't get them", () => {
+    localStorage.setItem("trips:note-draft:aaaaaaaaaaaaaaaa:new:i1", "{}");
+    localStorage.setItem("trips:note-draft:bbbbbbbbbbbbbbbb:edit:n1", "{}");
+    localStorage.setItem("other:key", "kept");
+    renderBar();
+    openPanel();
+    fireEvent.submit(screen.getByRole("button", { name: "Sign out" }).closest("form")!);
+    expect(Object.keys({ ...localStorage })).toEqual(["other:key"]);
+    localStorage.clear();
+  });
+
   it("a client sees only Trips in the menu, their email in the panel, and no Profile link", () => {
     render(<AppBar current="trips" name="Thomas Johansson" email="thomas@johjoh.com" audience="client" theme="auto" />);
     expect(screen.getByRole("link", { name: "Trips" })).toBeInTheDocument();

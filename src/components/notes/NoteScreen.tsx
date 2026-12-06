@@ -1,0 +1,137 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { TAP, TONES, type NotesSurface } from "./tone";
+
+/**
+ * Where the on-screen keyboard leaves the page: how far iOS has scrolled the page up under it (top), and how much
+ * of the bottom it covers (inset, as PhoneSheet measures it). iOS lays the keyboard over the page without shrinking
+ * it. Both 0 without a keyboard, and where visualViewport doesn't exist.
+ */
+function useKeyboard(): { top: number; inset: number } {
+  const [box, setBox] = useState({ top: 0, inset: 0 });
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const measure = () => {
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      setBox((b) => (b.top === top && b.inset === inset ? b : { top, inset }));
+    };
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+    };
+  }, []);
+  return box;
+}
+
+// A note being written or edited, over the whole screen on every device: a top bar (Close, the visit, Save), a
+// body that scrolls with one centred column, and a bottom bar that sits on the keyboard when it is up. On the page
+// body, above every sheet and panel. The page behind doesn't scroll; focus comes in and goes back to the opener.
+export default function NoteScreen({
+  label,
+  title,
+  when,
+  surface,
+  onClose,
+  closeDisabled = false,
+  actions,
+  footer,
+  children,
+}: {
+  label: string;
+  /** The company, as the visit shows it. */
+  title: string;
+  /** The visit's day and time. */
+  when: string;
+  surface: NotesSurface;
+  /** Close, and Escape. */
+  onClose: () => void;
+  /** Close and Escape wait (photos uploading). */
+  closeDisabled?: boolean;
+  /** The top bar's right end: Save. */
+  actions: ReactNode;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
+  const tone = TONES[surface];
+  const dialog = useRef<HTMLDivElement>(null);
+  const keyboard = useKeyboard();
+  const close = useRef({ onClose, closeDisabled });
+  useEffect(() => {
+    close.current = { onClose, closeDisabled };
+  });
+
+  // Escape closes from anywhere, even after focus has dropped to the page; not while a dialog opened over this one
+  // (the photo viewer, portaled after it) is up: that one takes its own Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || close.current.closeDisabled) return;
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (modals[modals.length - 1] !== dialog.current) return;
+      close.current.onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, []);
+
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.current?.focus();
+    return () => opener?.focus();
+  }, []);
+
+  return createPortal(
+    <div
+      ref={dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      tabIndex={-1}
+      style={{ paddingTop: keyboard.top || undefined }}
+      className={`fixed inset-0 z-[70] flex flex-col outline-none ${tone.card} ${tone.ink}`}
+    >
+      <div className={`flex-none border-b pt-[env(safe-area-inset-top)] ${tone.line}`}>
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-2 py-1.5 sm:px-4">
+          <button
+            type="button"
+            disabled={closeDisabled}
+            onClick={onClose}
+            className={`flex-none rounded-md px-2.5 py-1.5 text-sm font-medium disabled:opacity-50 ${tone.ink2} ${TAP}`}
+          >
+            Close
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className={`truncate text-sm font-semibold ${tone.ink}`}>{title}</p>
+            {when && <p className={`truncate text-xs ${tone.dim}`}>{when}</p>}
+          </div>
+          <div className="flex flex-none items-center gap-2">{actions}</div>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto w-full max-w-3xl space-y-3 px-4 py-3">{children}</div>
+      </div>
+      <div
+        data-note-footer=""
+        style={{ marginBottom: keyboard.inset || undefined }}
+        className={`flex-none border-t ${tone.line} ${keyboard.inset ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
+      >
+        <div className="mx-auto w-full max-w-3xl px-4 py-2">{footer}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

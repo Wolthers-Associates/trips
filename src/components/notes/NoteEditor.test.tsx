@@ -1,0 +1,167 @@
+import { describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import NoteEditor from "./NoteEditor";
+import { EMPTY_DOC } from "@/lib/notes/doc";
+import { templateById } from "@/lib/notes/templates";
+import type { NoteDoc } from "@/lib/notes/types";
+
+const LABELS = ["Bold", "Italic", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
+
+const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
+const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
+
+function paste(target: Element, data: { html?: string; text?: string }) {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+  event.clipboardData = {
+    getData: (type: string) => (type === "text/html" ? (data.html ?? "") : type === "text/plain" ? (data.text ?? "") : ""),
+    types: [...(data.html ? ["text/html"] : []), "text/plain"],
+    files: [],
+  };
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+const box = () => screen.getByRole("textbox", { name: "Note" });
+const lastDoc = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)?.[0] as NoteDoc;
+
+describe("NoteEditor", () => {
+  it("shows a note read-only: its headings and lists, no toolbar, nothing editable", () => {
+    render(
+      <NoteEditor
+        editable={false}
+        value={doc(
+          { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Quality" }] },
+          { type: "bulletList", content: [{ type: "listItem", content: [p("Screen 17/18")] }] },
+        )}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Quality" })).toBeInTheDocument();
+    expect(screen.getByText("Screen 17/18").closest("ul")).not.toBeNull();
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.querySelector("[contenteditable='true']")).toBeNull();
+  });
+
+  it("gives the editable editor a toolbar with named, unpressed buttons", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    for (const name of LABELS) {
+      const button = screen.getByRole("button", { name });
+      expect(toolbar).toContainElement(button);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      expect(button.className).toContain("[@media(hover:none)]:min-h-11");
+    }
+    expect(box()).toHaveAttribute("contenteditable", "true");
+    // 16px on touch screens, or iOS zooms the page when the note is tapped.
+    expect(box().className).toContain("[@media(hover:none)]:text-base");
+  });
+
+  it("presses Bold and Italic, and keeps the editor focused while doing it", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
+    const bold = screen.getByRole("button", { name: "Bold" });
+    // Tapping a toolbar button must not take focus (and the iPhone keyboard) away from the text.
+    expect(fireEvent.mouseDown(bold)).toBe(false);
+    // On iOS the tap arrives as a pointer event first; letting it through blurs the text and drops the keyboard.
+    expect(fireEvent.pointerDown(bold)).toBe(false);
+    fireEvent.click(bold);
+    expect(bold).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    expect(screen.getByRole("button", { name: "Italic" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("turns the line into a level-2 heading, a bullet list, a numbered list and a tick-box list", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={doc(p("Next steps"))} onChange={onChange} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Heading" }));
+    expect(lastDoc(onChange).content?.[0]).toMatchObject({ type: "heading", attrs: { level: 2 } });
+    expect(screen.getByRole("button", { name: "Heading" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Heading" }));
+    expect(lastDoc(onChange).content?.[0]).toMatchObject({ type: "paragraph" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Bullet list" }));
+    expect(lastDoc(onChange).content?.[0].type).toBe("bulletList");
+    expect(screen.getByRole("button", { name: "Bullet list" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Numbered list" }));
+    expect(lastDoc(onChange).content?.[0].type).toBe("orderedList");
+    expect(screen.getByRole("button", { name: "Numbered list" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Bullet list" })).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tick boxes" }));
+    expect(lastDoc(onChange).content?.[0].type).toBe("taskList");
+    expect(screen.getByRole("button", { name: "Tick boxes" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps bold, italic and lists when pasting, and drops quotes, code, strike, underline, links, rules and images", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
+    paste(box(), {
+      html:
+        '<blockquote><p>quoted</p></blockquote>' +
+        '<p><s>s</s><u>u</u><code>c</code><a href="https://x.test">link</a><strong>b</strong><em>i</em></p>' +
+        '<pre><code>block</code></pre><hr><img src="https://x.test/a.png">' +
+        "<ul><li>bullet</li></ul><ol><li>number</li></ol>",
+    });
+    const json = JSON.stringify(lastDoc(onChange));
+    for (const gone of ["blockquote", "codeBlock", "horizontalRule", "image", '"strike"', '"underline"', '"code"', '"link"', "https://x.test"]) {
+      expect(json).not.toContain(gone);
+    }
+    expect(json).toContain('"marks":[{"type":"bold"}],"text":"b"');
+    expect(json).toContain('"marks":[{"type":"italic"}],"text":"i"');
+    expect(json).toContain('"type":"bulletList"');
+    expect(json).toContain('"type":"orderedList"');
+    expect(json).toContain('"text":"quoted"');
+    // Struck, underlined, code and linked text stays, as plain text.
+    expect(json).toContain('"text":"suclink"');
+  });
+
+  it("turns a pasted level-1 heading into a plain paragraph (headings are levels 2 and 3 only)", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
+    paste(box(), { html: "<h1>Big</h1><h3>Small</h3><h4>Tiny</h4>" });
+    const blocks = lastDoc(onChange).content ?? [];
+    expect(blocks.find((b) => JSON.stringify(b).includes("Big"))?.type).toBe("paragraph");
+    expect(blocks.find((b) => JSON.stringify(b).includes("Small"))).toMatchObject({ type: "heading", attrs: { level: 3 } });
+    expect(blocks.find((b) => JSON.stringify(b).includes("Tiny"))?.type).toBe("paragraph");
+  });
+
+  it("shows a new value given from outside, such as a template, without echoing it back", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
+    rerender(<NoteEditor editable value={templateById("swot")!.doc} onChange={onChange} />);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the text being typed when the parent hands back the same doc", () => {
+    const onChange = vi.fn();
+    function Parent() {
+      // Stands in for a composer that stores each change and passes it back down.
+      const [value, setValue] = useState<NoteDoc>(EMPTY_DOC);
+      return <NoteEditor editable value={value} onChange={(d) => (onChange(d), setValue(d))} />;
+    }
+    render(<Parent />);
+    paste(box(), { text: "Arábica bags" });
+    // Put the cursor after "Arábica" (TipTap hangs the editor on its element), then type twice there.
+    const editor = (box() as HTMLElement & { editor: { commands: { setTextSelection: (pos: number) => void } } }).editor;
+    act(() => editor.commands.setTextSelection(1 + "Arábica".length));
+    paste(box(), { text: " 52" });
+    // Reloading the same doc would throw the cursor to the end, and this would land after "bags".
+    paste(box(), { text: " mil" });
+    expect(lastDoc(onChange)).toEqual(doc(p("Arábica 52 mil bags")));
+  });
+
+  it("shows the placeholder on an empty editable note", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} placeholder="Write your note…" />);
+    expect(box().querySelector("[data-placeholder='Write your note…']")).not.toBeNull();
+  });
+
+  it("uses the trip page's colours on the trip surface", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
+    expect(box().className).toContain("text-it-ink");
+    expect(box().className).not.toContain("text-cal-");
+  });
+});

@@ -5,6 +5,7 @@ import { forwardRef } from "react";
 import { initials } from "@/lib/trips/dashboard-model";
 import type { ThemePref } from "@/lib/prefs";
 import { MENU_ROW, menuFor, PROFILE_URL, type Audience, type MenuId } from "./menu";
+import SignOutForm from "./SignOutForm";
 import ThemeSwitch from "./ThemeSwitch";
 
 const ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -86,14 +87,14 @@ const UserPanel = forwardRef<HTMLDivElement, Props>(function UserPanel(
             Profile
           </a>
         )}
-        <form method="post" action="/auth/signout">
+        <SignOutForm>
           <button type="submit" className={MENU_ROW}>
             <svg {...ICON} aria-hidden>
               <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
             </svg>
             Sign out
           </button>
-        </form>
+        </SignOutForm>
       </div>
     </div>
   );

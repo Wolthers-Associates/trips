@@ -85,6 +85,34 @@ function toRows(items: ScheduledItem[], ctx: { tripId: string; groupId: string; 
   });
 }
 
+type Admin = ReturnType<typeof createAdminClient>;
+type NewRow = { id: string; kind: string; company_id: string | null; day: string; starts_at: string | null };
+
+// Notes hang off visit rows, and a new route replaces those rows. Before the old ones go, each note moves to the
+// new visit of its company (the earliest, if it is visited twice), or to no visit at all: it keeps its company,
+// trip and day either way. Nothing else on a note changes.
+async function notesOn(admin: Admin, itemIds: string[]): Promise<{ id: string; company_id: string }[]> {
+  const { data, error } = await admin.from("company_visit_notes").select("id, company_id").in("plan_item_id", itemIds);
+  if (error) throw new Error(`Reading the visit notes failed: ${error.message}`);
+  return data ?? [];
+}
+
+async function moveNotes(admin: Admin, notes: { id: string; company_id: string }[], inserted: NewRow[]) {
+  // By day, then start ("HH:MM"); a visit with no start counts last on its day.
+  const visits = inserted
+    .filter((r) => r.kind === "visit" && r.company_id)
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.starts_at ?? "99").localeCompare(b.starts_at ?? "99"));
+  const moves = new Map<string | null, string[]>();
+  for (const n of notes) {
+    const to = visits.find((v) => v.company_id === n.company_id)?.id ?? null;
+    moves.set(to, [...(moves.get(to) ?? []), n.id]);
+  }
+  for (const [to, ids] of moves) {
+    const { error } = await admin.from("company_visit_notes").update({ plan_item_id: to }).in("id", ids);
+    if (error) throw new Error(`Moving the visit notes failed: ${error.message}`);
+  }
+}
+
 export async function planTrip(args: {
   tripId: string;
   groupId: string;
@@ -181,11 +209,20 @@ export async function planTrip(args: {
     const host = row.kind === "visit" && row.company_id ? hosts.get(row.company_id) : undefined;
     return { ...row, ...answer, ...(host ? { host_contact_id: host } : {}) };
   });
+  // Read before anything is written, so a failed read leaves the old plan as it was. A failed move leaves both
+  // plans in place; planning again moves every note and clears the old rows.
+  const notes = replace && oldIds.length ? await notesOn(admin, oldIds) : [];
+  let inserted: NewRow[] = [];
   if (rows.length) {
-    const { error } = await admin.from("trip_plan_items").insert(rows);
+    const { data, error } = await admin.from("trip_plan_items").insert(rows).select("id, kind, company_id, day, starts_at");
     if (error) throw new Error(`Saving the plan failed: ${error.message}`);
+    inserted = data ?? [];
   }
-  if (replace && oldIds.length) await admin.from("trip_plan_items").delete().in("id", oldIds);
+  if (notes.length) await moveNotes(admin, notes, inserted);
+  if (replace && oldIds.length) {
+    const { error } = await admin.from("trip_plan_items").delete().in("id", oldIds);
+    if (error) throw new Error(`Removing the old plan failed: ${error.message}`);
+  }
   // Drives join through the kept blocks, and any clash shows as a warning.
   if (hasAnchors) await replanGroup(tripId, groupId);
   await admin.from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);

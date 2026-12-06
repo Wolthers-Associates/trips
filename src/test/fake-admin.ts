@@ -9,18 +9,43 @@ export interface FakeCall {
   op: "select" | "insert" | "update" | "upsert" | "delete";
   payload?: unknown;
   filters: string[];
+  /** The values given to each `in` filter, by column. */
+  ins?: Record<string, unknown[]>;
 }
 
 /** `failures` makes a write fail, keyed "table:op" (e.g. "trip_groups:insert"), like a constraint violation. */
 export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unknown> = {}, failures: Record<string, string> = {}) {
   const calls: FakeCall[] = [];
   const rpcCalls: { fn: string; args: unknown }[] = [];
+  const storageCalls: { bucket: string; op: string; args: unknown[] }[] = [];
+
+  // Storage stub: each call is recorded; failable via failures["storage:<op>"].
+  const storageOp = (bucket: string, op: string, data: unknown) => async (...args: unknown[]) => {
+    storageCalls.push({ bucket, op, args });
+    const failure = failures[`storage:${op}`];
+    return failure ? { data: null, error: { message: failure } } : { data, error: null };
+  };
+  const storage = {
+    from: (bucket: string) => ({
+      remove: storageOp(bucket, "remove", []),
+      createSignedUrls: async (...args: unknown[]) => {
+        const paths = (args[0] as string[]) ?? [];
+        return storageOp(bucket, "createSignedUrls", paths.map((path) => ({ path, signedUrl: `https://storage.test/sign/${path}`, error: null })))(...args);
+      },
+      createSignedUploadUrl: async (...args: unknown[]) => {
+        const path = String(args[0] ?? "");
+        return storageOp(bucket, "createSignedUploadUrl", { signedUrl: "https://storage.test/upload", token: `tok-${path}`, path })(...args);
+      },
+      download: storageOp(bucket, "download", null),
+    }),
+  };
 
   function builder(table: string) {
     let op: FakeCall["op"] = "select";
     let payload: unknown;
     const filters: Filter[] = [];
     const filterNames: string[] = [];
+    const ins: Record<string, unknown[]> = {};
     let single: "single" | "maybe" | null = null;
     let limit: number | null = null;
     let range: [number, number] | null = null;
@@ -28,7 +53,10 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
     const rows = () => (tables[table] ??= []);
 
     const run = () => {
-      calls.push({ table, op, payload, filters: filterNames });
+      const call: FakeCall = { table, op, payload, filters: filterNames };
+      // Non-enumerable, so existing deep-equality assertions on calls are unaffected.
+      Object.defineProperty(call, "ins", { value: ins, enumerable: false });
+      calls.push(call);
       const failure = failures[`${table}:${op}`];
       if (failure) return { data: null, error: { message: failure } };
       const matched = rows().filter((r) => filters.every((f) => f(r)));
@@ -65,7 +93,9 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
       delete: () => ((op = "delete"), b),
       eq: (col: string, val: unknown) => (filterNames.push(`${col}=${val}`), filters.push((r) => r[col] === val), b),
       neq: (col: string, val: unknown) => (filterNames.push(`${col}!=${val}`), filters.push((r) => r[col] !== val), b),
-      in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), filters.push((r) => vals.includes(r[col])), b),
+      in: (col: string, vals: unknown[]) => (filterNames.push(`${col} in`), (ins[col] = vals), filters.push((r) => vals.includes(r[col])), b),
+      // `is null`: a column the row doesn't have counts as null.
+      is: (col: string, val: null) => (filterNames.push(`${col} is ${val}`), filters.push((r) => (r[col] ?? null) === val), b),
       ilike: (col: string, pattern: string) => {
         const re = new RegExp(
           // PostgREST treats unescaped %, _ and * as wildcards in (i)like.
@@ -96,11 +126,12 @@ export function fakeAdmin(tables: Record<string, Row[]>, rpc: Record<string, unk
 
   const client = {
     from: (table: string) => builder(table),
+    storage,
     rpc: async (fn: string, args: unknown) => {
       rpcCalls.push({ fn, args });
       return { data: rpc[fn] ?? [], error: null };
     },
   };
 
-  return { client, tables, calls, rpcCalls };
+  return { client, tables, calls, rpcCalls, storageCalls };
 }
