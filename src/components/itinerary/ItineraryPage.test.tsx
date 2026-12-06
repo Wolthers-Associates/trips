@@ -277,6 +277,33 @@ describe("ItineraryPage", () => {
       expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
     });
 
+    it("heads each Notes section one level under its visit's title", () => {
+      const trip = companyTrip();
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      for (const section of sections()) {
+        const visit = section.parentElement!.parentElement!.querySelector("h4")!;
+        expect(visit).toBeInTheDocument();
+        expect(within(section).getByRole("heading", { name: "Notes" }).tagName).toBe("H5");
+      }
+    });
+
+    it("leaves nothing between a note and its day that would stop the editor's toolbar sticking", () => {
+      // overflow hidden, auto or scroll makes a scroll box, and position: sticky then sticks to that box.
+      const trip = companyTrip();
+      const { container } = render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);
+      const all = sections();
+      expect(all.length).toBeGreaterThan(0);
+      for (const section of all) {
+        const day = section.closest("[data-day]")!;
+        for (let el: HTMLElement | null = section; el && el !== day; el = el.parentElement) {
+          expect(el.className, el.className).not.toMatch(/overflow-(hidden|auto|scroll)/);
+        }
+      }
+      // The last day's rounded bottom still clips its rows on wide screens.
+      const last = [...container.querySelectorAll<HTMLElement>("[data-day]")].at(-1)!;
+      expect(last.querySelector(".md\\:rounded-b-lg")!.className).toContain("md:overflow-clip");
+    });
+
     it("offers staff, and only staff, to send a note's crop estimate to sys", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2027-07-06T18:00:00Z")); // the Cooxupé visit's day

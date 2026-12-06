@@ -130,7 +130,8 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
           </svg>
         </a>
       </div>
-      <div className={`divide-y divide-it-line ${last ? "md:overflow-hidden md:rounded-b-lg" : ""}`}>
+      {/* clip, not hidden: hidden makes a scroll box, and a note editor's sticky toolbar would stick to it. */}
+      <div className={`divide-y divide-it-line ${last ? "md:overflow-clip md:rounded-b-lg" : ""}`}>
         {(split ? groups : [null]).map((group) => (
           <div key={group?.id ?? "all"}>
             {group && (
@@ -156,6 +157,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           surface="trip"
                           timeZone={notes.timeZone}
                           crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
+                          headingLevel={5}
                         />
                       </div>
                     </div>

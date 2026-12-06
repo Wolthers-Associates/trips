@@ -38,6 +38,7 @@ export default function VisitNotes({
   surface,
   timeZone = HOME_ZONE,
   crop,
+  headingLevel = 3,
 }: {
   itemId: string;
   tripKey: string;
@@ -48,8 +49,11 @@ export default function VisitNotes({
   timeZone?: string;
   /** Staff only: the visit's day and company (fantasy_name ?? name), so a host's crop estimate can go to sys. */
   crop?: { visitDay: string; companyName: string };
+  /** One under the visit's own heading: 3 in the calendar's popover (under its h2), 5 on the trip page (under h4). */
+  headingLevel?: 3 | 5;
 }) {
   const tone = TONES[surface];
+  const Heading = headingLevel === 5 ? "h5" : "h3";
   const headingId = useId();
   const [notes, setNotes] = useState(initial);
   const [writable, setWritable] = useState(canWrite);
@@ -127,9 +131,9 @@ export default function VisitNotes({
 
   return (
     <section aria-labelledby={headingId} className="space-y-2">
-      <h3 id={headingId} className={`text-xs font-semibold uppercase tracking-wide ${tone.dim}`}>
+      <Heading id={headingId} className={`text-xs font-semibold uppercase tracking-wide ${tone.dim}`}>
         Notes
-      </h3>
+      </Heading>
       {listed.length === 0 && !writable && <p className={`text-xs ${tone.faint}`}>No notes yet.</p>}
       {listed.length > 0 && (
         <ul className="space-y-2">
