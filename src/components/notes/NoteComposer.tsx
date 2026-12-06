@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteVisitNoteAction, saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import { docText, EMPTY_DOC } from "@/lib/notes/doc";
+import { editDraftKey, newNoteDraftKey, readDraft, removeDraft, writeDraft } from "@/lib/notes/drafts";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import LazyNoteEditor from "./LazyNoteEditor";
@@ -11,6 +12,8 @@ import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 // Writes a new note, or edits one in place. A new note is saved as soon as a photo is added (the photo needs a
 // note to belong to); from then on this composer edits that note. Whatever happens to a photo, the text stays.
+// What is typed is kept on the phone as a draft (by visit for a new note, by note once saved) until it is saved
+// or thrown away, so a reload or a closed popover doesn't lose it.
 export default function NoteComposer({
   itemId,
   note,
@@ -34,19 +37,34 @@ export default function NoteComposer({
 }) {
   const tone = TONES[surface];
   const [editing] = useState(note !== null);
-  const [doc, setDoc] = useState<NoteDoc>(note?.content ?? EMPTY_DOC);
+  // What this composer left last time, if anything.
+  const [restored] = useState(() => readDraft(note ? editDraftKey(note.id) : newNoteDraftKey(itemId)));
+  const [doc, setDoc] = useState<NoteDoc>(restored?.doc ?? note?.content ?? EMPTY_DOC);
   const [share, setShare] = useState(note?.shareWithHost ?? false);
-  const [template, setTemplate] = useState<string | null>(null);
+  const [template, setTemplate] = useState<string | null>(restored?.template ?? null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Photos going up: Save and Cancel wait, so the composer can't close under them (NotePhotos shows "Uploading…").
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
-  const startedWith = useRef(doc);
+  // The note as saved: a restored draft counts as a change.
+  const startedWith = useRef(note?.content ?? EMPTY_DOC);
 
   const noteId = note?.id ?? createdId;
   const empty = docText(doc) === "";
+  const draftKey = noteId ? editDraftKey(noteId) : newNoteDraftKey(itemId);
+
+  // Kept as it is typed. Nothing is kept of a new note with no text, or of an edit left as the note was.
+  useEffect(() => {
+    if (editing ? doc === startedWith.current : empty) removeDraft(draftKey);
+    else writeDraft(draftKey, { doc, template });
+  }, [doc, template, draftKey, editing, empty]);
+
+  function dropDraft() {
+    removeDraft(draftKey);
+    if (!editing) removeDraft(newNoteDraftKey(itemId));
+  }
 
   function change(next: NoteDoc) {
     setDoc(next);
@@ -72,6 +90,8 @@ export default function NoteComposer({
           return null;
         }
         setCreatedId(res.value.noteId);
+        // From here the draft is this note's: kept under its id (on the next render), no longer the visit's.
+        removeDraft(newNoteDraftKey(itemId));
         onCreated(res.value.noteId);
         return res.value.noteId;
       } catch {
@@ -92,6 +112,8 @@ export default function NoteComposer({
       const id = noteId ?? (creating.current ? await creating.current : null);
       const res = await saveVisitNoteAction(itemId, { ...(id ? { noteId: id } : {}), content: doc, shareWithHost: share, template });
       if (!res.ok) return setError(res.error);
+      dropDraft();
+      if (id) removeDraft(editDraftKey(id));
       onSaved();
     } catch {
       setError(COPY.offline);
@@ -103,10 +125,12 @@ export default function NoteComposer({
   async function cancel() {
     if (editing) {
       if (doc !== startedWith.current && !window.confirm("Discard your changes?")) return;
+      dropDraft();
       return onCancel();
     }
     if (!noteId) {
       if (!empty && !window.confirm("Discard this note?")) return;
+      dropDraft();
       return onCancel();
     }
     // A new note already saved for its photos: discarding it deletes it, photos and all.
@@ -118,6 +142,7 @@ export default function NoteComposer({
     } catch {
       return setError(COPY.offline);
     }
+    dropDraft();
     onCancel();
   }
 

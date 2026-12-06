@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { hasDraft, newNoteDraftKey, subscribeDrafts } from "@/lib/notes/drafts";
 import type { VisitNote } from "@/lib/notes/types";
 import CropEstimateBox from "./CropEstimateBox";
 import NoteCard from "./NoteCard";
@@ -57,6 +58,8 @@ export default function VisitNotes({
   const [draftId, setDraftId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A new note typed here and not saved (the page reloaded, the popover closed): offered to continue.
+  const newDraft = useSyncExternalStore(subscribeDrafts, () => hasDraft(newNoteDraftKey(itemId)), () => false);
   const latest = useRef(0);
   // A link expired: the next reload that lands takes the server's links as they are.
   const freshLinks = useRef(false);
@@ -209,7 +212,7 @@ export default function VisitNotes({
             className={`flex w-full items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-left text-xs font-medium ${tone.line} ${tone.dim} ${TAP}`}
           >
             <span aria-hidden="true" className="text-sm leading-none">+</span>
-            Add a note
+            {newDraft ? "Continue your note" : "Add a note"}
           </button>
         ))}
     </section>

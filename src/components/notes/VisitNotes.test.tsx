@@ -83,6 +83,7 @@ function openComposer() {
 
 beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset();
+  localStorage.clear();
   listReplies = [];
   listDefault = { notes: [], canWrite: true };
   fetchMock = vi.fn(async (url: string) => {
@@ -457,6 +458,125 @@ describe("VisitNotes: photos on a new note", () => {
     expect(await screen.findByText(NO_SIGNAL)).toBeInTheDocument();
     expect(h.deletePhoto).toHaveBeenCalledWith("ph1");
     expect(composerBox()).toHaveTextContent("Notes from the cupping");
+  });
+});
+
+describe("VisitNotes: drafts kept through a reload", () => {
+  const NEW_KEY = "trips:note-draft:new:i1";
+  const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
+  const fileInput = () => document.querySelector("input[type='file']") as HTMLInputElement;
+
+  it("keeps a new note's text and template, offers to continue it, and clears it once saved", async () => {
+    const first = show();
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "swot" } });
+    paste(await screen.findByRole("textbox", { name: "Note" }), "Strong team");
+    // The tab is discarded (the camera opened) and the page loads again.
+    first.unmount();
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(within(box).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
+    expect(box).toHaveTextContent("Strong team");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][1]).toMatchObject({ template: "swot" });
+    expect(JSON.stringify(h.save.mock.calls[0][1].content)).toContain("Strong team");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+  });
+
+  it("keeps the draft when saving fails", async () => {
+    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    paste(await openComposer(), "Field notes");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
+    expect(localStorage.getItem(NEW_KEY)).toContain("Field notes");
+  });
+
+  it("clears the draft when the note is discarded, and says Add a note again", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    show();
+    paste(await openComposer(), "Not this one");
+    expect(localStorage.getItem(NEW_KEY)).toContain("Not this one");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+  });
+
+  it("keeps no draft of a composer opened and left empty", async () => {
+    const first = show();
+    await openComposer();
+    first.unmount();
+    show();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+  });
+
+  it("keeps the text of a closed popover too, for that visit only", async () => {
+    const first = show();
+    paste(await openComposer(), "Halfway");
+    first.unmount();
+    const other = show({ itemId: "i2" });
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    other.unmount();
+    show();
+    expect(screen.getByRole("button", { name: "Continue your note" })).toBeInTheDocument();
+  });
+
+  it("keeps changes to a saved note under that note, and asks before throwing them away", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const first = show({ initial: [MINE] });
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    paste(await screen.findByRole("textbox", { name: "Note" }), " and more");
+    expect(localStorage.getItem("trips:note-draft:edit:mine")).toContain("and more");
+    // A new note's draft is a different thing.
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+    first.unmount();
+    show({ initial: [MINE] });
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    // The card shows the note as saved; the changes come back in the editor.
+    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
+    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
+    // (jsdom pastes where its caret is, at the start.)
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(box).toHaveTextContent("and more");
+    expect(box).toHaveTextContent("Text of mine");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).toHaveBeenLastCalledWith("Discard your changes?");
+    expect(localStorage.getItem("trips:note-draft:edit:mine")).toContain("and more");
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(localStorage.getItem("trips:note-draft:edit:mine")).toBeNull();
+  });
+
+  it("moves the draft to the note once its first photo has saved it, and clears it on Save", async () => {
+    show();
+    paste(await openComposer(), "Whiteboard");
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    paste(composerBox(), " and more");
+    expect(localStorage.getItem(NEW_KEY)).toBeNull();
+    expect(localStorage.getItem("trips:note-draft:edit:n-new")).toContain("Whiteboard and more");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(localStorage.getItem("trips:note-draft:edit:n-new")).toBeNull());
+  });
+
+  it("writes and saves notes as before when the phone won't keep a draft", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError");
+    });
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("SecurityError");
+    });
+    show();
+    paste(await openComposer(), "Good meeting");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { content: doc(p("Good meeting")), shareWithHost: false, template: null }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
   });
 });
 
