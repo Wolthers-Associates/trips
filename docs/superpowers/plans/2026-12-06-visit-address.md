@@ -224,14 +224,15 @@
 **Files:**
 - Modify: `src/components/calendar/VisitPopover.tsx` (the title block)
 - Modify: `src/components/calendar/DndCalendar.tsx` (where `VisitPopover` is rendered, about line 334)
-- Test: `src/components/calendar/VisitPopover.test.tsx`, `src/components/calendar/DndCalendar.test.tsx`
+- Create: `src/components/calendar/VisitPopover.address.test.tsx` (a new file, not `VisitPopover.test.tsx`: the notes branch rewrites that file, so new tests there would clash when main is merged in. Copy the mocks from main's `VisitPopover.test.tsx`.)
+- Test: `src/components/calendar/DndCalendar.test.tsx`
 
 **Interfaces:**
 - Consumes: `AddressDialog` (Task 3).
 - Produces: `export function currentItem(items: PlanItem[], open: PlanItem): PlanItem` in `DndCalendar.tsx`. It returns the item in `items` with `open.id`, or `open` when there's none.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `VisitPopover.test.tsx`: mock `./AddressDialog` with a stub that renders `<div role="dialog" aria-label={"Address of " + visitName} data-item={itemId} data-company={companyId}><button onClick={onClose}>stub close</button></div>`. Then:
+  - `VisitPopover.address.test.tsx`: mock `./AddressDialog` with a stub that renders `<div role="dialog" aria-label={"Address of " + visitName} data-item={itemId} data-company={companyId}><button onClick={onClose}>stub close</button></div>`. Then:
     - `it("offers Add address on a visit at the town centre")`, with `locationPrecision: "city"`.
     - `it("offers Add address on a visit with no spot")`, with `place: null`.
     - `it("offers Edit address on a visit with an exact address")`, with `locationPrecision: "address"`.
@@ -240,7 +241,7 @@
   - `DndCalendar.test.tsx`: `describe("currentItem")` with:
     - `it("gives the open visit as the plan now has it")`: same id, new `locationPrecision` and `place.town`.
     - `it("keeps the open visit when the plan no longer has it")`.
-- [ ] **Step 2: Run them and check they fail.** Run: `npx vitest run src/components/calendar/VisitPopover.test.tsx src/components/calendar/DndCalendar.test.tsx`. Expected: the new tests FAIL.
+- [ ] **Step 2: Run them and check they fail.** Run: `npx vitest run src/components/calendar/VisitPopover.address.test.tsx src/components/calendar/DndCalendar.test.tsx`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement the link and the fresh item.**
   - In `VisitPopover`:
     - Under the town line, inside the title block, render the link when `item.kind === "visit" && item.companyId`. It reads `Edit address` when `item.locationPrecision === "address"`, otherwise `Add address`.
