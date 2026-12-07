@@ -238,6 +238,23 @@ describe("recorder", () => {
     expect(stopped).toEqual(["hidden"]);
   });
 
+  it("doesn't give up on a part when the phone is unlocked just as the wait ends, before the page hears it's back", async () => {
+    await startTake(opts());
+    await vi.advanceTimersByTimeAsync(400);
+    FakeRecorder.held = [];
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    // Unlocked: the page is in view, the wait runs before the visibilitychange event and the recorder's answer.
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lost).toEqual([]);
+    FakeRecorder.held.splice(0).forEach((run) => run());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lost).toEqual([]);
+    expect(parts.map((p) => p.durationMs)).toEqual([400]);
+  });
+
   it("counts the 5 seconds from when the page comes back into view", async () => {
     await startTake(opts());
     FakeRecorder.held = [];
@@ -260,6 +277,7 @@ describe("recorder", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(6_000);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(5_000);
     expect(lost).toEqual([1]);
     expect(stopped).toEqual(["hidden"]);

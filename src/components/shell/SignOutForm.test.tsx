@@ -87,6 +87,18 @@ describe("SignOutForm", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it("signs out when the phone can't show the question, and can sign out again after", async () => {
+    h.count.mockResolvedValue(2);
+    confirm.mockImplementation(() => {
+      throw new Error("dialogs blocked");
+    });
+    signOut();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(DRAFT)).toBeNull();
+    signOut();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  });
+
   it("signs out without asking when the check takes over 2 seconds", async () => {
     vi.useFakeTimers();
     h.count.mockReturnValue(new Promise(() => {}));

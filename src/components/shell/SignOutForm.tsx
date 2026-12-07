@@ -37,13 +37,23 @@ export default function SignOutForm({ children }: { children: ReactNode }) {
     checking.current = true;
     const form = e.currentTarget;
     void (async () => {
-      const waiting = await recordingsWaiting();
-      const go = waiting === 0 || window.confirm(warning(waiting));
-      // Reset before leaving too: a page brought back with the Back button must sign out again.
-      checking.current = false;
-      if (!go) return;
-      clearAllDrafts();
-      form.submit();
+      try {
+        const waiting = await recordingsWaiting();
+        let go = true;
+        if (waiting > 0) {
+          try {
+            go = window.confirm(warning(waiting));
+          } catch {
+            // The question can't be shown: sign out, as before there was one.
+          }
+        }
+        if (!go) return;
+        clearAllDrafts();
+        form.submit();
+      } finally {
+        // Also before leaving: a page brought back with the Back button must sign out again.
+        checking.current = false;
+      }
     })();
   };
   return (
