@@ -1,5 +1,6 @@
 "use server";
 
+import { hotelName } from "@/lib/places/short-name";
 import { tripWeather } from "@/lib/weather/trip-weather";
 import { revalidatePath } from "next/cache";
 import { getViewer, requireStaff } from "@/lib/auth/viewer";
@@ -444,7 +445,7 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
     const town = hit.town ?? blocksOfGroup(trip.items, groupId).filter((i) => i.day === day && i.place?.town).pop()?.place?.town ?? null;
     await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
     await admin.from("trip_plan_items").insert({
-      trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hit.name}`,
+      trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hotelName(hit.name, town)}`,
       place_id: hit.placeId, place_name: hit.name, town, lat: hit.lat, lng: hit.lng, location_precision: "place", sort: 99,
     });
     await replanWithNext(tripId, groupId, day);

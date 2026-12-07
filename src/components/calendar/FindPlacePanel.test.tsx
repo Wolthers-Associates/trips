@@ -86,7 +86,7 @@ describe("FindPlacePanel", () => {
     expect(screen.getByRole("link", { name: "Hotels.com ↗" })).toBeTruthy();
     expect(screen.getByText("4.5 rating", { exact: false })).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
-    expect(addBlockAction).toHaveBeenCalledWith("K", "start", { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo" }, { day: "2026-12-14", startMin: 300 });
+    expect(addBlockAction).toHaveBeenCalledWith("K", "start", { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null }, { day: "2026-12-14", startMin: 300 });
     expect(refresh).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalledWith({ id: "n1", title: "Pick up · Tivoli São Paulo", kind: "start" });
   });
@@ -132,7 +132,7 @@ describe("FindPlacePanel", () => {
     expect(screen.getByRole("heading").textContent).toBe("Change place");
     await type("tiv");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
-    expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo" } });
+    expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null } });
     expect(onDone).toHaveBeenCalledWith(null);
   });
 

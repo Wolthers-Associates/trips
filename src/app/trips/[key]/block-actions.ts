@@ -12,6 +12,7 @@ import { blocksOfGroup } from "@/lib/planner/membership";
 import { placedBlocks } from "@/lib/planner/drives";
 import { dayEnds } from "@/lib/planner/chain";
 import { searchPlacesText, type TextHit } from "@/lib/places/text-search";
+import { shortPlaceName } from "@/lib/places/short-name";
 import type { LatLng } from "@/lib/routing/google";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
@@ -21,7 +22,8 @@ export async function addBlockAction(key: string, kind: PlaceKind, place: BlockP
     if (!isPlaceKind(kind)) throw new Error("BAD_BLOCK");
     const { tripId } = await tripForKey(key);
     const when = await resolveAt(tripId, at, place, BLOCK_MINUTES[kind]);
-    const title = blockTitle(kind, place.name);
+    // Short: GRU for the airport, Tivoli Mofarrej for the hotel. The full name stays as the place.
+    const title = blockTitle(kind, shortPlaceName(place));
     const { data, error } = await createAdminClient()
       .from("trip_plan_items")
       .insert({
@@ -69,7 +71,7 @@ export async function updateBlockAction(itemId: string, patch: BlockPatch): Prom
     const admin = createAdminClient();
     const { data: row } = await admin
       .from("trip_plan_items")
-      .select("id, trip_id, group_id, day, kind, starts_at, ends_at, title, place_name")
+      .select("id, trip_id, group_id, day, kind, starts_at, ends_at, title, place_name, town, lat, lng")
       .eq("id", itemId)
       .single();
     if (!row) throw new Error("ITEM_NOT_FOUND");
@@ -91,8 +93,11 @@ export async function updateBlockAction(itemId: string, patch: BlockPatch): Prom
     const typed = patch.title?.trim();
     let title: string = typed || row.title;
     if (patch.place) {
-      const wasDefault = row.title === blockTitle(kind, row.place_name ?? "");
-      if (!typed && wasDefault) title = blockTitle(kind, patch.place.name);
+      // A title nobody typed follows the place: the long name it had before short names, or the short one.
+      const oldName: string = row.place_name ?? "";
+      const oldShort = typeof row.lat === "number" && typeof row.lng === "number" ? shortPlaceName({ name: oldName, lat: row.lat, lng: row.lng, town: row.town }) : oldName;
+      const wasDefault = row.title === blockTitle(kind, oldName) || row.title === blockTitle(kind, oldShort);
+      if (!typed && wasDefault) title = blockTitle(kind, shortPlaceName(patch.place));
       Object.assign(update, {
         place_name: patch.place.name, place_id: patch.place.placeId, town: patch.place.town,
         lat: patch.place.lat, lng: patch.place.lng, location_precision: "place",

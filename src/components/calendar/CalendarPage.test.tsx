@@ -250,6 +250,8 @@ describe("CalendarPage", () => {
       render(<CalendarPage trip={t} isStaff bar={bar} />);
       fireEvent.click(block("Pick up · Tivoli"));
       expect(screen.getByRole("dialog", { name: "Edit Pick up · Tivoli" })).toBeInTheDocument();
+      // The heading says what it is; the name is in the Title field, not again in big type on top.
+      expect(within(screen.getByRole("dialog", { name: "Edit Pick up · Tivoli" })).getByText("Edit pick-up")).toBeInTheDocument();
     });
 
     it("dims the grid while a delete runs, and clears it when done", async () => {
