@@ -72,18 +72,28 @@ describe("CalendarPage", () => {
     }
   });
 
-  it("on a phone puts the dates under the name and the stage beside the two views", () => {
+  it("on a phone pins ← Trips, the name and the key, and lets the dates and the stage beside the two views scroll away", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     const line = headerLine();
-    const title = line.querySelector("[data-trip-title]")!;
+    // The header steps aside, so the pinned row belongs to the card, which runs the whole page.
+    expect(line.className).toContain("max-[600px]:contents");
+    const title = line.querySelector<HTMLElement>("[data-trip-title]")!;
     expect(title).toContainElement(screen.getByRole("heading", { level: 1 }));
-    expect(title).toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
+    expect(title).toContainElement(within(line).getByRole("link", { name: "← Trips" }));
+    expect(title).toContainElement(within(line).getByText("JOH-JUL27"));
+    expect(title.className).toContain("max-[600px]:sticky");
+    expect(title.className).toContain("max-[600px]:top-0");
+    expect(title).not.toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
+    const meta = line.querySelector<HTMLElement>("[data-trip-meta]")!;
+    expect(meta).toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
+    expect(meta.className).not.toContain("sticky");
     const controls = line.querySelector("[data-trip-controls]")!;
+    expect(meta).toContainElement(controls as HTMLElement);
     expect(controls).toContainElement(within(line).getByRole("combobox", { name: "Stage" }));
     expect(controls).toContainElement(within(line).getByRole("link", { name: "Itinerary view" }));
     expect(controls).toContainElement(within(line).getByRole("button", { name: "Email overview" }));
-    // Both wrappers step aside above 600px, where everything shares the one line.
-    for (const wrapper of [title, controls]) expect(wrapper.className).toMatch(/^contents /);
+    // The wrappers step aside above 600px, where everything shares the one line.
+    for (const wrapper of [title, meta, controls]) expect(wrapper.className).toMatch(/^contents /);
     // The stage's name is enough: "Stage" is for screen readers only.
     expect(within(line).getByText("Stage")).toHaveClass("sr-only");
   });
@@ -99,6 +109,96 @@ describe("CalendarPage", () => {
     expect(card.className).not.toMatch(/(^| )(border|rounded-xl)( |$)/);
     expect(card.className).toContain("sm:border");
     expect(card.parentElement!.className).not.toMatch(/(^| )p-3( |$)/);
+  });
+
+  describe("on a phone, the rows that stay pinned", () => {
+    const root = () => screen.getByRole("navigation", { name: "Main" }).parentElement!;
+    const supplierSuggestion = (companyId: string, name: string) => ({ companyId, name, legalName: name, town: "Varginha", state: "MG", bags: 100, contracts: 1, lastVisit: null });
+
+    it("lets the bar scroll away and leaves the card's overflow open, so nothing holds the pinned rows in", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      expect(root().className).toContain("max-[600px]:[&>:is(nav,header)]:static");
+      expect(headerLine().parentElement!.className).toContain("max-[600px]:overflow-visible");
+    });
+
+    it("has the switch's height in the pins for staff only", () => {
+      const staff = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      expect(root()).toHaveAttribute("data-pins");
+      expect(root()).toHaveAttribute("data-switch");
+      staff.unmount();
+      render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+      expect(root()).toHaveAttribute("data-pins");
+      expect(root()).not.toHaveAttribute("data-switch");
+      expect(screen.queryByRole("group", { name: "View" })).toBeNull();
+    });
+
+    it("tucks the switch away while the page scrolls down and brings it back on a scroll up", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
+      const scrollTo = (y: number) => {
+        window.scrollY = y;
+        fireEvent.scroll(window);
+      };
+      scrollTo(200);
+      expect(root()).toHaveAttribute("data-down");
+      scrollTo(203); // a wobble
+      expect(root()).toHaveAttribute("data-down");
+      scrollTo(150);
+      expect(root()).not.toHaveAttribute("data-down");
+      scrollTo(-40); // Safari's bounce at the top
+      expect(root()).not.toHaveAttribute("data-down");
+      window.scrollY = 0;
+      delete (document.documentElement as { scrollHeight?: number }).scrollHeight;
+    });
+
+    it("pins the day names under the switch and the hotels to the bottom", () => {
+      const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      const days = container.querySelector<HTMLElement>("[data-day-names]")!;
+      expect(days.className).toContain("max-[600px]:sticky");
+      expect(days.className).toContain("max-[600px]:top-[var(--pin-days,0px)]");
+      const hotels = container.querySelector<HTMLElement>("[data-hotels]")!;
+      expect(hotels.className).toContain("max-[600px]:sticky");
+      expect(hotels.className).toContain("max-[600px]:bottom-0");
+    });
+
+    it("keeps the day names and the hotels over their days when the hours scroll sideways", () => {
+      const { container } = render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+      const days = container.querySelector<HTMLElement>("[data-day-names]")!;
+      const hotels = container.querySelector<HTMLElement>("[data-hotels]")!;
+      const hours = days.nextElementSibling as HTMLElement;
+      hours.scrollLeft = 180;
+      fireEvent.scroll(hours);
+      expect(days.scrollLeft).toBe(180);
+      expect(hotels.scrollLeft).toBe(180);
+    });
+
+    it("flips between the calendar and the suppliers, the badge counting the ticked ones", () => {
+      const trip = johJohTrip();
+      trip.items = [...trip.items, item({ id: "v-minasul", kind: "visit", title: "Minasul", companyId: "c-minasul", day: trip.startDate, startMin: 600, endMin: 660 })];
+      render(<CalendarPage trip={trip} isStaff bar={bar} suggestions={[supplierSuggestion("c-minasul", "Minasul"), supplierSuggestion("c-grano", "Grano")]} />);
+      const calendar = screen.getByRole("button", { name: "Calendar" });
+      const suppliers = screen.getByRole("button", { name: /^Suppliers/ });
+      const grid = screen.getAllByLabelText(/: add to this day$/)[0].closest(".select-none")!;
+      const list = screen.getByText("Suggested suppliers").closest(".flex.flex-col.gap-3")!;
+      expect(calendar).toHaveAttribute("aria-pressed", "true");
+      expect(grid.className).not.toContain("max-[600px]:hidden");
+      expect(list.className).toContain("max-[600px]:hidden");
+      expect(suppliers).toHaveAccessibleName("Suppliers 1 ticked");
+
+      fireEvent.click(suppliers);
+      expect(suppliers).toHaveAttribute("aria-pressed", "true");
+      expect(grid.className).toContain("max-[600px]:hidden");
+      expect(list.className).not.toContain("max-[600px]:hidden");
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Include Grano" }));
+      expect(suppliers).toHaveAccessibleName("Suppliers 2 ticked");
+    });
+
+    it("drops the ranking line on a phone and pins Plan route to the bottom", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} suggestions={[supplierSuggestion("c-grano", "Grano")]} />);
+      expect(screen.getByText("Ranked by bags shipped to this client, from sys contracts")).toHaveClass("max-[600px]:hidden");
+      expect(screen.getByRole("button", { name: /^Plan route/ }).parentElement!.className).toContain("max-[600px]:sticky");
+    });
   });
 
   it("shows others the stage as a label, without staff controls", () => {

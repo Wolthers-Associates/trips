@@ -13,12 +13,15 @@ export { STAGE_LABEL };
 // readable, down to 24px ("T…"; the full text is in their tooltip). Only the
 // open key or rename form may push the line onto a second one (the delete
 // dialog is a portal, so it can't).
-// At 600px and under, where the bar shows ☰, two short lines instead: ← Trips
-// beside the name and key with the dates under them, then the stage beside the
-// two views; no room for Changed since sent there. Rename key and Delete trip live in ☰ there (the calendar page passes
-// them to AppBar). The two wrappers are display: contents above 600px, so their
-// parts sit in the one line, put back in order by `order`: name, key, stage,
-// then Changed since sent, the dates, and the views.
+// At 600px and under, where the bar shows ☰, the header steps aside (display:
+// contents) so its two rows belong to the calendar's card, which runs the whole
+// page: ← Trips, the name and the key in a 44px row pinned to the top of the
+// screen (--pin-title), then the dates over the stage and the two views, which
+// scroll away. No room for Changed since sent there; Rename key and Delete trip
+// live in ☰ (the calendar page passes them to AppBar). Above 600px the two
+// wrappers are display: contents too, so their parts sit in the one line, put
+// back in order by `order`: name, key, stage, then Changed since sent, the
+// dates, and the views.
 /** At 600px and under: one of the header's two views, sharing the line evenly. */
 export const PHONE_BUTTON =
   "max-[600px]:flex max-[600px]:h-9 max-[600px]:flex-1 max-[600px]:items-center max-[600px]:justify-center max-[600px]:rounded-lg max-[600px]:px-2 max-[600px]:font-semibold";
@@ -32,38 +35,44 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
   return (
     <div
       data-trip-header=""
-      className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-cal-line px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap max-[600px]:grid max-[600px]:grid-cols-[auto_minmax(0,1fr)] max-[600px]:items-start"
+      className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-cal-line px-3.5 py-2.5 lg:flex-nowrap lg:has-[form]:flex-wrap max-[600px]:contents"
     >
-      <Link href="/" className="flex-none whitespace-nowrap border-r border-cal-line py-1 pr-2.5 text-[13px] font-medium text-accent hover:underline">
-        ← Trips
-      </Link>
-      <div data-trip-title="" className="contents max-[600px]:flex max-[600px]:min-w-0 max-[600px]:flex-wrap max-[600px]:items-center max-[600px]:gap-x-2 max-[600px]:gap-y-0.5">
-        <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate">{isStaff ? <RenameTrip tripKey={trip.key} title={trip.title} /> : trip.title}</h1>
+      {/* The band over it is the bar's green: while the row is pinned it fills any gap Safari's bounce opens above. */}
+      <div
+        data-trip-title=""
+        className="contents max-[600px]:sticky max-[600px]:top-0 max-[600px]:z-30 max-[600px]:flex max-[600px]:min-h-11 max-[600px]:items-center max-[600px]:gap-2 max-[600px]:border-b max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3.5 max-[600px]:before:absolute max-[600px]:before:inset-x-0 max-[600px]:before:bottom-full max-[600px]:before:h-6 max-[600px]:before:bg-bar"
+      >
+        <Link href="/" className="flex-none whitespace-nowrap border-r border-cal-line py-1 pr-2.5 text-[13px] font-medium text-accent hover:underline">
+          ← Trips
+        </Link>
+        <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate max-[600px]:min-w-0 max-[600px]:truncate">{isStaff ? <RenameTrip tripKey={trip.key} title={trip.title} /> : trip.title}</h1>
         <span className="flex-none rounded-md bg-cal-chip px-2 py-0.5 font-mono text-xs text-accent">{trip.key}</span>
-        <span title={dates} className="text-xs text-cal-ink-3 min-[601px]:order-2 max-[600px]:basis-full lg:min-w-6 lg:shrink-[10] lg:truncate">
+      </div>
+      <div data-trip-meta="" className="contents max-[600px]:flex max-[600px]:flex-col max-[600px]:gap-2 max-[600px]:border-b max-[600px]:border-cal-line max-[600px]:px-3.5 max-[600px]:py-2.5">
+        <span title={dates} className="text-xs text-cal-ink-3 min-[601px]:order-2 lg:min-w-6 lg:shrink-[10] lg:truncate">
           {dates}
         </span>
         {trip.changedSinceSent && (
           <span className="flex-none whitespace-nowrap rounded-full bg-cal-meal px-2 py-0.5 text-[11px] text-cal-meal-ink min-[601px]:order-1 max-[600px]:hidden">Changed since sent</span>
         )}
-      </div>
-      <div data-trip-controls="" className="contents max-[600px]:col-span-2 max-[600px]:flex max-[600px]:items-center max-[600px]:gap-2">
-        {isStaff ? (
-          <StageSelect tripKey={trip.key} stage={trip.stage} />
-        ) : (
-          <span className="flex-none whitespace-nowrap rounded-full border border-cal-field-line px-2 py-0.5 text-[11px] text-cal-ink-2">{STAGE_LABEL[trip.stage]}</span>
-        )}
-        <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap min-[601px]:order-3 max-[600px]:ml-0 max-[600px]:flex-1 max-[600px]:gap-2">
-          {isStaff && (
-            <span className="contents max-[600px]:hidden">
-              <DeleteTrip tripKey={trip.key} title={trip.title} />
-              <RenameKey tripKey={trip.key} />
-            </span>
+        <div data-trip-controls="" className="contents max-[600px]:flex max-[600px]:items-center max-[600px]:gap-2">
+          {isStaff ? (
+            <StageSelect tripKey={trip.key} stage={trip.stage} />
+          ) : (
+            <span className="flex-none whitespace-nowrap rounded-full border border-cal-field-line px-2 py-0.5 text-[11px] text-cal-ink-2">{STAGE_LABEL[trip.stage]}</span>
           )}
-          <Link href={`/trips/${trip.key}`} className={`text-[13px] text-accent hover:underline ${PHONE_BUTTON} max-[600px]:border max-[600px]:border-cal-field-line max-[600px]:hover:no-underline`}>
-            Itinerary view
-          </Link>
-          {actions}
+          <div className="ml-auto flex flex-none items-center gap-3.5 whitespace-nowrap min-[601px]:order-3 max-[600px]:ml-0 max-[600px]:flex-1 max-[600px]:gap-2">
+            {isStaff && (
+              <span className="contents max-[600px]:hidden">
+                <DeleteTrip tripKey={trip.key} title={trip.title} />
+                <RenameKey tripKey={trip.key} />
+              </span>
+            )}
+            <Link href={`/trips/${trip.key}`} className={`text-[13px] text-accent hover:underline ${PHONE_BUTTON} max-[600px]:border max-[600px]:border-cal-field-line max-[600px]:hover:no-underline`}>
+              Itinerary view
+            </Link>
+            {actions}
+          </div>
         </div>
       </div>
     </div>

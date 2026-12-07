@@ -1,3 +1,6 @@
+"use client";
+
+import { useRef } from "react";
 import { blockBox, GRID, laneBox } from "@/lib/planner/layout";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
@@ -9,8 +12,13 @@ export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.
 export type ColumnRenderer = (day: string, children: React.ReactNode) => React.ReactNode;
 export type OvernightRenderer = (day: string, overnight: PlanItem | undefined) => React.ReactNode;
 
-// The day names and the hotel row never scroll; they only keep the gutter.
-const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable]";
+// The day names and the hotel row never scroll; they only keep the gutter. On a
+// phone they're pinned, the day names under the trip's name (--pin-days, see
+// globals.css) and the hotels to the bottom of the screen, and they follow the
+// hours sideways (they don't scroll themselves).
+const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable] max-[600px]:sticky max-[600px]:z-10 max-[600px]:overflow-x-hidden max-[600px]:bg-cal-card";
+const DAY_NAMES = "max-[600px]:top-[var(--pin-days,0px)] max-[600px]:transition-[top] max-[600px]:duration-200 motion-reduce:transition-none";
+const HOTELS = "max-[600px]:bottom-0 max-[600px]:shadow-[0_-6px_12px_-8px_rgb(0_0_0/0.35)]";
 
 const HOURS = Array.from({ length: GRID.toHour - GRID.fromHour }, (_, i) => GRID.fromHour + i);
 
@@ -69,6 +77,10 @@ const BedIcon = () => (
 // the hotel row line up with the hours whether or not those scroll, and the
 // container is at least as wide as the grid, so none of the three scrolls
 // sideways on its own. `raised` picks the drives drawn over the blocks, inset.
+// At 600px and under the three scroll sideways one by one instead: a pinned row
+// can't sit in a scroller, which would hold it. The hours scroll, and the day
+// names and hotels are kept at the same place; each grid is at least 720px wide,
+// as the one scroller made it before.
 export default function WeekGrid({
   trip,
   pxPerHour = GRID.pxPerHour,
@@ -93,12 +105,25 @@ export default function WeekGrid({
   const lanes = trip.groups.length;
   const height = (GRID.toHour - GRID.fromHour) * pxPerHour;
   // The hours' column: 44px, and 28px on a phone, where every pixel goes to the days.
-  const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(150px, 1fr))` };
+  const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(var(--day-min), 1fr))` };
+  const head = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  const setBody = (el: HTMLDivElement | null) => {
+    if (typeof bodyRef === "function") bodyRef(el);
+    else if (bodyRef) (bodyRef as React.RefObject<HTMLDivElement | null>).current = el;
+  };
+  const follow = (e: React.UIEvent<HTMLDivElement>) => {
+    const x = e.currentTarget.scrollLeft;
+    for (const row of [head.current, foot.current]) if (row && row.scrollLeft !== x) row.scrollLeft = x;
+  };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto [--hours-w:28px] sm:[--hours-w:44px]">
-      <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min">
-        <div className={`grid ${FIXED_PART}`} style={template}>
+    <div className="flex h-full min-h-0 flex-col overflow-x-auto [--day-min:150px] [--hours-w:28px] sm:[--hours-w:44px] max-[600px]:overflow-visible max-[600px]:[--day-min:max(150px,calc((720px_-_var(--hours-w))/var(--days)))]"
+      // --day-min is worked out here, so the number of days has to be set here too.
+      style={{ "--days": days.length } as React.CSSProperties}
+    >
+      <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min max-[600px]:min-w-0">
+        <div ref={head} data-day-names="" className={`grid ${FIXED_PART} ${DAY_NAMES}`} style={template}>
           <div />
           {days.map((day) => (
             <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
@@ -108,7 +133,7 @@ export default function WeekGrid({
           ))}
         </div>
 
-        <div ref={bodyRef} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:[scrollbar-gutter:stable]">
+        <div ref={setBody} onScroll={follow} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:[scrollbar-gutter:stable] max-[600px]:overflow-x-auto">
           <div className="grid" style={template}>
             <div className="relative" style={{ height }}>
               {HOURS.map((h) => (
@@ -149,7 +174,7 @@ export default function WeekGrid({
           </div>
         </div>
 
-        <div className={`grid ${FIXED_PART}`} style={template}>
+        <div ref={foot} data-hotels="" className={`grid ${FIXED_PART} ${HOTELS}`} style={template}>
           <div className="flex items-center justify-center border-t border-cal-line text-cal-faint">
             <BedIcon />
           </div>
