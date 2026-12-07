@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import AppBar from "./AppBar";
 
 function renderBar() {
@@ -112,15 +112,18 @@ describe("AppBar", () => {
     expect(signOut.closest("form")).toHaveAttribute("action", "/auth/signout");
   });
 
-  it("clears every unsent note kept on this device as the sign-out goes, so the next person here can't get them", () => {
+  it("clears every unsent note kept on this device as the sign-out goes, so the next person here can't get them", async () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
     localStorage.setItem("trips:note-draft:aaaaaaaaaaaaaaaa:new:i1", "{}");
     localStorage.setItem("trips:note-draft:bbbbbbbbbbbbbbbb:edit:n1", "{}");
     localStorage.setItem("other:key", "kept");
     renderBar();
     openPanel();
     fireEvent.submit(screen.getByRole("button", { name: "Sign out" }).closest("form")!);
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(Object.keys({ ...localStorage })).toEqual(["other:key"]);
     localStorage.clear();
+    submit.mockRestore();
   });
 
   it("a client sees only Trips in the menu, their email in the panel, and no Profile link", () => {
