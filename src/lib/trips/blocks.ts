@@ -3,7 +3,8 @@ import type { Place, PlaceKind, PlanItem } from "./types";
 
 // Pure helpers shared by the calendar (client) and the block actions (server).
 
-export type BlockPlace = { name: string; placeId: string | null; lat: number; lng: number; town: string | null };
+// `types` is Google's, when the place came from a search: it tells an airport or a hotel apart for the short title.
+export type BlockPlace = { name: string; placeId: string | null; lat: number; lng: number; town: string | null; types?: string[] | null };
 export type BlockAt = { day: string; startMin: number } | { afterItemId: string };
 
 export const BLOCK_MINUTES: Record<PlaceKind, number> = { start: 15, stop: 30, finish: 15 };

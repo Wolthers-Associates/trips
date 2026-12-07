@@ -18,6 +18,8 @@ const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card
 // Bigger on a phone, where the panel is a drawer you hold in one hand.
 const label = "block text-sm text-cal-ink-3 sm:text-[11px]";
 
+const KIND_HEADING: Record<string, string> = { start: "Edit pick-up", stop: "Edit stop", finish: "Edit drop-off" };
+
 export default function BlockEditDialog({ item, days, onChangePlace, onClose }: { item: PlanItem; days: string[]; onChangePlace: () => void; onClose: () => void }) {
   const router = useRouter();
   const [title, setTitle] = useState(item.title);
@@ -58,7 +60,8 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
   return (
     <SelectionPanel label={`Edit ${item.title}`} onClose={onClose}>
       <div className="flex items-start">
-        <p className="text-lg font-semibold leading-snug sm:text-sm">Edit {item.title}</p>
+        {/* What it is, not its name: the name is in the Title field just below, and a long one took half the drawer. */}
+        <p className="text-base font-semibold leading-snug sm:text-sm">{KIND_HEADING[item.kind] ?? "Edit"}</p>
         <button onClick={onClose} className="ml-auto flex-none text-sm text-cal-ink-3 sm:text-xs [@media(hover:none)]:min-h-11">Close</button>
       </div>
       <label className={`mt-3 ${label}`}>Title

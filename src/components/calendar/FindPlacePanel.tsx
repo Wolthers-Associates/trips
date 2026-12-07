@@ -42,7 +42,7 @@ function heading(p: FindPurpose): string {
   return "Change place";
 }
 
-const toPlace = (h: TextHit): BlockPlace => ({ name: h.name, placeId: h.placeId, lat: h.lat, lng: h.lng, town: h.town });
+const toPlace = (h: TextHit): BlockPlace => ({ name: h.name, placeId: h.placeId, lat: h.lat, lng: h.lng, town: h.town, types: h.types ?? null });
 
 export default function FindPlacePanel({
   tripKey,

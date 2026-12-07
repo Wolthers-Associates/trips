@@ -4,9 +4,9 @@ import type { PlaceHit } from "./rank";
 
 const TEXT_URL = "https://places.googleapis.com/v1/places:searchText";
 const FIELD_MASK =
-  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents";
+  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents,places.types";
 
-export type TextHit = PlaceHit & { town: string | null };
+export type TextHit = PlaceHit & { town: string | null; types?: string[] };
 
 type Component = { longText?: string; types?: string[] };
 
@@ -52,5 +52,6 @@ export async function searchPlacesText(query: string, opts: { lodging: boolean; 
       rating: p.rating ?? null,
       ratingCount: p.userRatingCount ?? 0,
       town: townOf(p.addressComponents),
+      types: Array.isArray(p.types) ? p.types : [],
     }));
 }
