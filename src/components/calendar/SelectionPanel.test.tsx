@@ -78,4 +78,17 @@ describe("SelectionPanel", () => {
     });
     expect(panel.style.getPropertyValue("--kb")).toBe("300px");
   });
+
+  it("keeps its actions under the part that scrolls, so Save never needs a scroll", () => {
+    render(
+      <SelectionPanel label="Visit" onClose={() => {}} actions={<button>Save status</button>}>
+        <p>Long content</p>
+      </SelectionPanel>,
+    );
+    const save = screen.getByRole("button", { name: "Save status" });
+    const scroller = screen.getByText("Long content").parentElement!;
+    expect(scroller.className).toContain("overflow-y-auto");
+    expect(scroller).not.toContainElement(save);
+    expect(save.closest("[data-panel-actions]")!.className).toContain("flex-none");
+  });
 });

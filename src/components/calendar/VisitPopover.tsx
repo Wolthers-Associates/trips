@@ -83,7 +83,30 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const notes = loaded?.itemId === item.id ? loaded : null;
 
   return (
-    <SelectionPanel label={`Visit ${item.title}`} onClose={onClose}>
+    <SelectionPanel
+      label={`Visit ${item.title}`}
+      onClose={onClose}
+      actions={
+        <>
+          {error && <p className="mb-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
+          <button
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const result = await setVisitStatusAction(item.id, status, note);
+                if (!result.ok) return setError(result.error);
+                router.refresh();
+                onClose();
+              })
+            }
+            className="w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
+          >
+            {/* Not just "Save": a note's screen has its own. */}
+            {pending ? "Saving…" : "Save status"}
+          </button>
+        </>
+      }
+    >
       <div className="flex items-start gap-3">
         <div className="min-w-0">
           {/* The dialog's heading; the Notes section's heading sits under it. */}
@@ -145,22 +168,6 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
           ))}
         </select>
       )}
-      {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
-      <button
-        disabled={pending}
-        onClick={() =>
-          start(async () => {
-            const result = await setVisitStatusAction(item.id, status, note);
-            if (!result.ok) return setError(result.error);
-            router.refresh();
-            onClose();
-          })
-        }
-        className="mt-3 w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
-      >
-        {/* Not just "Save": a note's screen has its own. */}
-        {pending ? "Saving…" : "Save status"}
-      </button>
       {companyVisit && (
         <div className="mt-4 border-t border-cal-line pt-3">
           {notes === null ? (

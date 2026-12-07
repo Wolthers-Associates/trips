@@ -58,7 +58,18 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
   }
 
   return (
-    <SelectionPanel label={`Edit ${item.title}`} onClose={onClose}>
+    <SelectionPanel
+      label={`Edit ${item.title}`}
+      onClose={onClose}
+      actions={
+        <>
+          {error && <p className="mb-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
+          <button disabled={pending} onClick={save} className="w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11">
+            Save
+          </button>
+        </>
+      }
+    >
       <div className="flex items-start">
         {/* What it is, not its name: the name is in the Title field just below, and a long one took half the drawer. */}
         <p className="text-base font-semibold leading-snug sm:text-sm">{KIND_HEADING[item.kind] ?? "Edit"}</p>
@@ -95,10 +106,6 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
       <label className={`mt-2 ${label}`}>Notes
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Staff only" rows={3} className={field} />
       </label>
-      {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
-      <button disabled={pending} onClick={save} className="mt-3 w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11">
-        Save
-      </button>
     </SelectionPanel>
   );
 }
