@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { makeDefaultIntro } from "@/lib/email/overview";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { TripView } from "@/lib/trips/types";
@@ -20,6 +20,31 @@ const LEGEND: { label: string; swatch: string }[] = [
   { label: "Pick up, stop, drop off", swatch: `${swatch} border-cal-swatch-line bg-cal-card` },
 ];
 
+/** Scrolls under this many pixels are ignored, so a finger's wobble doesn't flick the switch in and out. */
+const SCROLL_SLACK = 6;
+
+/**
+ * Marks `ref`'s element data-down while the page scrolls down, and clears it on any scroll up, for the
+ * phone's pinned rows (globals.css, [data-pins]). Safari's bounce past either end doesn't count.
+ */
+export function useScrollingDown(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const end = document.documentElement.scrollHeight - window.innerHeight;
+      if (y < 0 || y > end) return;
+      if (Math.abs(y - last) < SCROLL_SLACK) return;
+      el.toggleAttribute("data-down", y > last && y > 0);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [ref]);
+}
+
 // Clients and link visitors: the same calendar, read-only, without the side panel.
 function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
   const [bodyRef, pxPerHour] = useHourScale();
@@ -33,7 +58,10 @@ function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<
 // From 1024px wide the page is exactly the window's height and nothing scrolls
 // it: bar, header line, calendar (which takes what's left), legend. Each level
 // down to WeekGrid passes that height on (flex-1 / min-h-0 / h-full). Narrower,
-// the page scrolls as before.
+// the page scrolls as before. At 600px and under the bar scrolls away with the
+// page, and the trip's name, the staff's Calendar | Suppliers switch, the day
+// names and the hotel row stay pinned (data-pins); the card leaves its overflow
+// visible there, as anything that clips would hold the pinned rows in.
 export default function CalendarPage({
   trip,
   isStaff,
@@ -53,15 +81,22 @@ export default function CalendarPage({
   const [emailOpen, setEmailOpen] = useState(false);
   const travellerEmails = trip.travellers.flatMap((t) => (t.email ? [t.email] : []));
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
+  const pins = useRef<HTMLDivElement>(null);
+  useScrollingDown(pins);
 
   return (
-    <div className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden">
+    <div
+      ref={pins}
+      data-pins=""
+      data-switch={isStaff ? "" : undefined}
+      className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden max-[600px]:[&>:is(nav,header)]:static"
+    >
       {/* Alone in a fragment: an element the server page made, rendered among these
           siblings, makes React warn for a missing key in development. */}
       <>{bar}</>
       <main className="flex flex-1 flex-col sm:p-3 md:p-6 lg:min-h-0 lg:px-4 lg:pb-0 lg:pt-3">
         {/* On a phone no frame and no margin: the calendar runs edge to edge under the bar. */}
-        <div className="flex flex-1 flex-col overflow-hidden bg-cal-card sm:rounded-xl sm:border sm:border-cal-border lg:min-h-0 lg:rounded-b-none lg:border-b-0">
+        <div className="flex flex-1 flex-col overflow-hidden bg-cal-card max-[600px]:overflow-visible sm:rounded-xl sm:border sm:border-cal-border lg:min-h-0 lg:rounded-b-none lg:border-b-0">
           <CalendarHeader
             trip={trip}
             isStaff={isStaff}

@@ -37,6 +37,33 @@ describe("SupplierPanel", () => {
     expect(screen.getByRole("button", { name: /Plan route with 2 suppliers/ })).toBeInTheDocument();
   });
 
+  describe("on a phone", () => {
+    const sug = [{ companyId: "a", name: "Grano", legalName: "Grano Ltda", town: "Patos de Minas", state: "MG", bags: 10, contracts: 1, lastVisit: null }];
+    const screenWidth = (phone: boolean) => {
+      window.matchMedia = ((q: string) => ({ matches: phone && q === "(max-width: 600px)", addEventListener() {}, removeEventListener() {} })) as never;
+    };
+    afterEach(() => {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    });
+
+    it("ticks a supplier with a tap anywhere on its row, and tells how many are ticked", () => {
+      screenWidth(true);
+      const onTicked = vi.fn();
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} onTicked={onTicked} /></DndContext>);
+      expect(onTicked).toHaveBeenLastCalledWith(0);
+      fireEvent.click(screen.getByText("Grano"));
+      expect(screen.getByRole("checkbox", { name: "Include Grano" })).toBeChecked();
+      expect(onTicked).toHaveBeenLastCalledWith(1);
+    });
+
+    it("leaves a click on the name alone on a wider screen, where the name is for dragging", () => {
+      screenWidth(false);
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
+      fireEvent.click(screen.getByText("Grano"));
+      expect(screen.getByRole("checkbox", { name: "Include Grano" })).not.toBeChecked();
+    });
+  });
+
   describe("search", () => {
     const sug = [{ companyId: "a", name: "CARPEC", legalName: "Cooperativa Agropecuária X", town: null, state: null, bags: 10, contracts: 1, lastVisit: null }];
     let fetchMock: ReturnType<typeof vi.fn>;

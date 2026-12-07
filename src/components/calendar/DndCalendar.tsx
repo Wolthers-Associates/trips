@@ -14,6 +14,7 @@ import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
 import PhoneSheet from "./PhoneSheet";
+import PhoneViewSwitch, { flipScrollTop, type PhoneView } from "./PhoneViewSwitch";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
@@ -268,6 +269,21 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     drawerRef.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   }
   const toSuppliers = () => setView({ kind: "suppliers" });
+  // On a phone the calendar and the supplier list take turns on the whole screen (PhoneViewSwitch).
+  const [phoneView, setPhoneView] = useState<PhoneView>("calendar");
+  const [ticked, setTicked] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+  function flip(next: PhoneView) {
+    if (next === phoneView) return;
+    toSuppliers();
+    setPhoneView(next);
+    // Past the top of the views, the new one starts at its top, just under the pinned rows.
+    const el = body.current;
+    if (!el) return;
+    const pinned = parseFloat(getComputedStyle(el).getPropertyValue("--pin-days")) || 0;
+    const top = flipScrollTop(el.getBoundingClientRect().top, window.scrollY, pinned);
+    if (top !== null) window.scrollTo({ top });
+  }
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
     view.kind === "find" && view.purpose.kind === "hotel"
@@ -356,9 +372,13 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
 
   return (
     <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
+      <PhoneViewSwitch view={phoneView} onChange={flip} ticked={ticked} />
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
-      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
-        <div aria-busy={pending} className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
+      <div ref={body} className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+        <div
+          aria-busy={pending}
+          className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""} ${phoneView === "calendar" ? "" : "max-[600px]:hidden"}`}
+        >
           {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
           <WeekGrid
             trip={shown}
@@ -430,8 +450,12 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               </FindPlacePanel>
             </PhoneSheet>
           )}
-          <div hidden={view.kind !== "suppliers"} className={view.kind === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
+          <div
+            hidden={view.kind !== "suppliers"}
+            className={view.kind === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
+          >
             <SupplierPanel
+              onTicked={setTicked}
               tripKey={trip.key}
               suggestions={suggestions}
               hosts={hosts}
