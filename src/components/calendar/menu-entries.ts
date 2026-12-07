@@ -20,15 +20,19 @@ export type MenuAction =
 export type Entry = { action: MenuAction; label: string };
 
 // An empty part of a day.
-export function slotEntries(): Entry[] {
-  return [
-    { action: "add-start", label: "Start here (pick up)…" },
+// A trip starts once and finishes once: Start here and Finish here go once the plan has one (move or edit that
+// block instead).
+export function slotEntries(items: PlanItem[] = []): Entry[] {
+  const has = (kind: PlanItem["kind"]) => items.some((i) => i.kind === kind);
+  const entries: (Entry | false)[] = [
+    !has("start") && { action: "add-start", label: "Start here (pick up)…" },
     { action: "add-stop", label: "Add a stop (hotel, town or address)…" },
     { action: "add-visit", label: "Add a company visit…" },
     { action: "add-lunch", label: "Lunch here" },
-    { action: "add-finish", label: "Finish here (drop off)…" },
+    !has("finish") && { action: "add-finish", label: "Finish here (drop off)…" },
     { action: "hotel-night", label: "Hotel for this night…" },
   ];
+  return entries.filter((e): e is Entry => e !== false);
 }
 
 const NEXT: Entry = { action: "next", label: "Add next destination…" };

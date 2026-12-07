@@ -16,6 +16,17 @@ describe("menu entries", () => {
     ]);
   });
 
+  it("drops Start here once the trip has a start, and Finish here once it has a finish", () => {
+    expect(labels(slotEntries([item({ kind: "start" })]))).not.toContain("Start here (pick up)…");
+    expect(labels(slotEntries([item({ kind: "start" })]))).toContain("Finish here (drop off)…");
+    expect(labels(slotEntries([item({ kind: "start" }), item({ kind: "finish" })]))).toEqual([
+      "Add a stop (hotel, town or address)…",
+      "Add a company visit…",
+      "Lunch here",
+      "Hotel for this night…",
+    ]);
+  });
+
   it("gives a visit, start and stop Edit, Add next destination and Delete", () => {
     for (const kind of ["visit", "start", "stop"] as const) {
       expect(labels(blockEntries(item({ kind }), { canMap: false }))).toEqual(["Edit…", "Add next destination…", "Delete"]);
