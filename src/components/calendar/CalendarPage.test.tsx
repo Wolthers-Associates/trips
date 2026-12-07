@@ -351,10 +351,10 @@ describe("CalendarPage", () => {
       const hit = { name: "GRU Airport", placeId: "p-gru", lat: -23.43, lng: -46.47, address: "Guarulhos", rating: null, town: "Guarulhos" };
       vi.mocked(searchPlacesTextAction).mockResolvedValue({ ok: true, value: [hit] } as never);
       vi.mocked(addBlockAction).mockResolvedValue({ ok: true, value: { id: "new-start", title: "Pick up · GRU Airport" } } as never);
-      if (!window.matchMedia) window.matchMedia = (() => null) as never;
-      const media = vi.spyOn(window, "matchMedia").mockImplementation(
-        (q: string) => ({ matches: q.includes("min-width: 1024px"), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
-      );
+      // A wide screen, put back as it was afterwards: other tests read the real (or missing) matchMedia.
+      const before = window.matchMedia;
+      window.matchMedia = ((q: string) =>
+        ({ matches: q.includes("min-width: 1024px"), media: q, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList) as never;
       const trip = johJohTrip();
       const { rerender } = render(<CalendarPage trip={trip} isStaff bar={bar} />);
       fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
@@ -374,7 +374,7 @@ describe("CalendarPage", () => {
       const added = item({ id: "new-start", kind: "start", day: trip.startDate, startMin: 615, endMin: 645, title: "Pick up · GRU Airport" });
       rerender(<CalendarPage trip={{ ...trip, items: [...trip.items, added] }} isStaff bar={bar} />);
       expect(screen.getByRole("dialog", { name: "Edit Pick up · GRU Airport" })).toBeInTheDocument();
-      media.mockRestore();
+      window.matchMedia = before;
     });
 
     it("a drive offers Open in Google Maps", () => {
