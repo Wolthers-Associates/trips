@@ -64,7 +64,7 @@ export function usePlanMenus({
   }
 
   function openSlot(day: string, startMin: number, at: At) {
-    open("Add to this day", at, slotEntries(), (action) => {
+    open("Add to this day", at, slotEntries(trip.items), (action) => {
       if (action === "add-start") show({ kind: "find", purpose: { kind: "add", block: "start", day, startMin } });
       else if (action === "add-stop") show({ kind: "find", purpose: { kind: "add", block: "stop", day, startMin } });
       else if (action === "add-finish") show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin } });
