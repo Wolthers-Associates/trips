@@ -37,6 +37,12 @@ describe("menu entries", () => {
     expect(blockEntries(item({ kind: "drive" }), { canMap: false })).toEqual([]);
   });
 
+  it("lets the drive home at the end of the trip go, by ending the trip at the last stop", () => {
+    const entries = blockEntries(item({ kind: "drive" }), { canMap: true, endsAt: "COOXUPE" });
+    expect(labels(entries)).toEqual(["Open in Google Maps", "Delete (end the trip at COOXUPE)"]);
+    expect(entries[1].action).toBe("end-here");
+  });
+
   it("gives a night Change hotel and Remove, or just Hotel for this night", () => {
     expect(labels(nightEntries(item({ kind: "overnight" })))).toEqual(["Change hotel…", "Remove"]);
     expect(labels(nightEntries(undefined))).toEqual(["Hotel for this night…"]);

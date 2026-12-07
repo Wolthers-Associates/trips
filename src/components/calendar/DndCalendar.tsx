@@ -43,10 +43,26 @@ export function dropMinutes(
   return minutesAt(args.offsetTop ?? 0, { pxPerHour });
 }
 
+/** Where a dragged block lands, snapped to 15 minutes as the server does. */
+export function landingMin(startMin: number, deltaY: number, pxPerHour: number): number {
+  return Math.min(1425, Math.max(0, Math.round(dropMinutes("item", { startMin, deltaY }, pxPerHour) / 15) * 15));
+}
+
+/** The plan with blocks just dropped already where they were dropped, keeping their length, until the server answers. */
+export function withMoves(items: PlanItem[], moved: Record<string, { day: string; startMin: number }>): PlanItem[] {
+  if (Object.keys(moved).length === 0) return items;
+  return items.map((i) => {
+    const m = moved[i.id];
+    if (!m || i.startMin == null) return i;
+    const endMin = i.endMin == null ? null : Math.min(1439, m.startMin + i.endMin - i.startMin);
+    return { ...i, day: m.day, startMin: m.startMin, endMin };
+  });
+}
+
 // The time a dragged block will land on, shown on it while it's carried: snapped to 15 minutes, as the server does.
 export function dragPreview(item: { startMin: number | null; endMin: number | null }, deltaY: number, pxPerHour: number): string | null {
   if (item.startMin == null) return null;
-  const start = Math.min(1425, Math.max(0, Math.round(dropMinutes("item", { startMin: item.startMin, deltaY }, pxPerHour) / 15) * 15));
+  const start = landingMin(item.startMin, deltaY, pxPerHour);
   if (item.endMin == null) return formatClock(start);
   return `${formatClock(start)}–${formatClock(Math.min(1439, start + item.endMin - item.startMin))}`;
 }
@@ -227,7 +243,16 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: 8 } }),
   );
   const [open, setOpen] = useState<PlanItem | null>(null);
-  const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(trip.items, g.id))]));
+  // A dropped block shows where it was dropped at once; the server's answer (a new plan) replaces it.
+  const [moved, setMoved] = useState<Record<string, { day: string; startMin: number }>>({});
+  const [movedFrom, setMovedFrom] = useState(trip.items);
+  if (movedFrom !== trip.items) {
+    setMovedFrom(trip.items);
+    setMoved({});
+  }
+  const items = useMemo(() => withMoves(trip.items, moved), [trip.items, moved]);
+  const shown = items === trip.items ? trip : { ...trip, items };
+  const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
   const [folded, setFolded] = useDrawerFolded();
   const drawerRef = useRef<HTMLElement>(null);
@@ -289,7 +314,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     // Held and let go in place on a touch screen: the block's menu, as a long press gave before.
     const touch = touchPoint(activatorEvent);
     if (touch && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) < STILL_PX) {
-      const item = trip.items.find((i) => i.id === String(active.id).slice(5));
+      const item = items.find((i) => i.id === String(active.id).slice(5));
       if (item) menus.openBlock(item, touch);
       return;
     }
@@ -307,13 +332,19 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     if (!over.id.startsWith("day:")) return;
     const day = over.id.slice(4);
     const id = String(active.id);
+    // Outside the transition, so the block lands where it was dropped now, not when the server answers.
+    const item = id.startsWith("item:") ? items.find((i) => i.id === id.slice(5)) : undefined;
+    const startMin = item?.startMin != null ? landingMin(item.startMin, delta.y, pxPerHour) : null;
+    if (item && startMin != null) setMoved((m) => ({ ...m, [item.id]: { day, startMin } }));
     start(async () => {
       setError(null);
       if (id.startsWith("item:")) {
-        const item = trip.items.find((i) => i.id === id.slice(5));
-        if (!item || item.startMin == null) return;
-        const result = await moveItemAction(item.id, day, dropMinutes("item", { startMin: item.startMin, deltaY: delta.y }, pxPerHour));
-        if (!result.ok) setError(result.error);
+        if (!item || startMin == null) return;
+        const result = await moveItemAction(item.id, day, startMin);
+        if (!result.ok) {
+          setError(result.error);
+          setMoved(({ [item.id]: _, ...rest }) => rest);
+        }
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
         const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour) });
@@ -330,7 +361,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         <div aria-busy={pending} className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}>
           {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
           <WeekGrid
-            trip={trip}
+            trip={shown}
             weather={weather}
             pxPerHour={pxPerHour}
             bodyRef={bodyRef}

@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
-import { driveEnds, mapsUrl } from "@/lib/planner/chain";
+import { addBlockAction, addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
+import { driveEnds, mapsUrl, returnDriveFrom } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { deleteConfirm } from "@/lib/trips/blocks";
 import { tripDays } from "@/lib/trips/format";
@@ -80,13 +80,21 @@ export function usePlanMenus({
 
   function openBlock(item: PlanItem, at: At) {
     const ends = item.kind === "drive" ? driveEnds(blocksOfGroup(trip.items, item.groupId), item, trip) : null;
-    open(item.title, at, blockEntries(item, { canMap: ends !== null }), (action) => {
+    const last = item.kind === "drive" ? returnDriveFrom(blocksOfGroup(trip.items, item.groupId), item, trip) : null;
+    // A visit's place can be its address: the visit is named by its company.
+    const lastName = last?.place ? (last.kind === "visit" ? last.title : last.place.label) : undefined;
+    open(item.title, at, blockEntries(item, { canMap: ends !== null, endsAt: lastName }), (action) => {
       if (action === "edit-visit") openVisit(item);
       else if (action === "edit-block") setEditing(item);
       else if (action === "next") show({ kind: "find", purpose: { kind: "next", afterItemId: item.id, afterTitle: item.title, day: item.day } });
       else if (action === "delete") setConfirm(item);
       else if (action === "change-restaurant") show({ kind: "lunch", day: item.day, itemId: item.id });
       else if (action === "open-maps" && ends) window.open(mapsUrl(ends.from, ends.to), "_blank", "noopener");
+      // A drop-off at the last stop: the trip ends there, and the drive home goes.
+      else if (action === "end-here" && last?.place && lastName) {
+        const p = last.place;
+        run(() => addBlockAction(trip.key, "finish", { name: lastName, placeId: p.placeId ?? null, lat: p.lat, lng: p.lng, town: p.town ?? null }, { afterItemId: last.id }));
+      }
     });
   }
 

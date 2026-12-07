@@ -32,6 +32,18 @@ export function dayEnds(
   return { morningFrom, eveningTo };
 }
 
+/**
+ * The last stop of the day, when `drive` is the day's evening drive back to the trip's end (or start): the one
+ * a drop-off there would take away. Null for any other drive.
+ */
+export function returnDriveFrom(groupItems: PlanItem[], drive: PlanItem, trip: { startPlace: Place | null; endPlace: Place | null }): PlanItem | null {
+  if (drive.kind !== "drive") return null;
+  const stops = placedBlocks(groupItems.filter((i) => i.day === drive.day));
+  if (!stops.length || drive.sort !== stops.length) return null;
+  if (!dayEnds(groupItems, drive.day, trip).eveningTo) return null;
+  return stops[stops.length - 1];
+}
+
 const EARLY_START_MIN = 300;
 
 /** Drive id to its warning: "{N} min short" or "early start" (spec 7.8). */

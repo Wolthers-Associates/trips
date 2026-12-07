@@ -13,6 +13,7 @@ export type MenuAction =
   | "delete"
   | "change-restaurant"
   | "open-maps"
+  | "end-here"
   | "change-hotel"
   | "remove-hotel";
 
@@ -34,8 +35,14 @@ const NEXT: Entry = { action: "next", label: "Add next destination…" };
 const DELETE: Entry = { action: "delete", label: "Delete" };
 
 // A block on the grid, by what it is.
-export function blockEntries(item: PlanItem, opts: { canMap: boolean }): Entry[] {
-  if (item.kind === "drive") return opts.canMap ? [{ action: "open-maps", label: "Open in Google Maps" }] : [];
+export function blockEntries(item: PlanItem, opts: { canMap: boolean; endsAt?: string }): Entry[] {
+  if (item.kind === "drive") {
+    // A drive is worked out from the blocks around it. The drive home at the end of the trip goes once the trip
+    // ends at the last stop instead.
+    const entries: Entry[] = opts.canMap ? [{ action: "open-maps", label: "Open in Google Maps" }] : [];
+    if (opts.endsAt) entries.push({ action: "end-here", label: `Delete (end the trip at ${opts.endsAt})` });
+    return entries;
+  }
   if (item.kind === "meal") return [{ action: "change-restaurant", label: "Change restaurant…" }, DELETE];
   if (item.kind === "visit") return [{ action: "edit-visit", label: "Edit…" }, NEXT, DELETE];
   if (item.kind === "finish") return [{ action: "edit-block", label: "Edit…" }, DELETE];

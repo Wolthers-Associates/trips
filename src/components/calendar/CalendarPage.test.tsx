@@ -417,6 +417,19 @@ describe("CalendarPage", () => {
       }
     });
 
+    it("the drive home at the end of the trip can go: a drop-off at the last visit ends the trip there", async () => {
+      vi.mocked(addBlockAction).mockResolvedValue({ ok: true, value: { id: "f", title: "Drop off · Exporter" } } as never);
+      const trip = johJohTrip();
+      const home = item({ day: "2027-07-07", kind: "drive", startMin: 990, endMin: 1290, title: "Depart for Santos", sort: 2, roadNames: ["Rodovia dos Bandeirantes"] });
+      render(<CalendarPage trip={{ ...trip, items: [...trip.items, home] }} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("(Rodovia dos Bandeirantes)"));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("menuitem", { name: "Delete (end the trip at Exporter)" }));
+      });
+      const exporter = trip.items.find((i) => i.title === "Exporter")!;
+      expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "Exporter", lat: exporter.place!.lat }), { afterItemId: exporter.id });
+    });
+
     describe("on a touch screen", () => {
       const touch = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
 

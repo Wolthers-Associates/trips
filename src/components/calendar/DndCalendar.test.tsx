@@ -25,7 +25,7 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import type { PlanItem } from "@/lib/trips/types";
-import { currentItem, dragPreview, dropMinutes } from "./DndCalendar";
+import { currentItem, dragPreview, dropMinutes, landingMin, withMoves } from "./DndCalendar";
 
 describe("dropMinutes", () => {
   it("moves a visit by the dragged distance at the measured scale", () => {
@@ -47,6 +47,27 @@ describe("currentItem", () => {
   });
   it("keeps the open visit when the plan no longer has it", () => {
     expect(currentItem([{ id: "x" } as PlanItem], old)).toBe(old);
+  });
+});
+
+describe("withMoves", () => {
+  const visit = { id: "v", groupId: "g1", day: "2027-07-06", kind: "visit", startMin: 540, endMin: 660 } as PlanItem;
+  const other = { id: "o", groupId: "g1", day: "2027-07-06", kind: "visit", startMin: 800, endMin: 860 } as PlanItem;
+
+  it("puts a dropped block where it was dropped at once, keeping its length", () => {
+    const [moved, kept] = withMoves([visit, other], { v: { day: "2027-07-07", startMin: 600 } });
+    expect(moved).toMatchObject({ id: "v", day: "2027-07-07", startMin: 600, endMin: 720 });
+    expect(kept).toBe(other);
+  });
+
+  it("gives the same plan back when nothing is moving", () => {
+    const items = [visit, other];
+    expect(withMoves(items, {})).toBe(items);
+  });
+
+  it("lands where the server will, on the quarter hour", () => {
+    // 100px an hour: 38px down from 09:00 is 09:22.8, which snaps to 09:30.
+    expect(landingMin(540, 38, 100)).toBe(570);
   });
 });
 

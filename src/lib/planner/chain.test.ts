@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl } from "./chain";
+import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl, returnDriveFrom } from "./chain";
 
 const gru = { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" };
 const tivoli = { label: "Tivoli", lat: -21.3, lng: -46.7, town: "Guaxupé" };
@@ -95,5 +95,22 @@ describe("driveWarnings, driveEnds and mapsUrl", () => {
   it("builds a Google Maps directions link", () => {
     expect(mapsUrl({ lat: -23.5, lng: -46.6 }, { lat: -21.3, lng: -46.7 })).toBe(
       "https://www.google.com/maps/dir/?api=1&origin=-23.5,-46.6&destination=-21.3,-46.7&travelmode=driving");
+  });
+});
+
+describe("returnDriveFrom", () => {
+  const trip = { startPlace: gru, endPlace: null };
+  const coox = visit("2026-12-14", 540, 660, "coox");
+  const home = item({ id: "home", day: "2026-12-14", kind: "drive", startMin: 660, endMin: 900, sort: 1, title: "Depart for Guarulhos" });
+  const morning = item({ id: "morning", day: "2026-12-14", kind: "drive", startMin: 300, endMin: 540, sort: 0, title: "Depart Guarulhos" });
+
+  it("gives the last stop for the drive back to the trip's start", () => {
+    expect(returnDriveFrom([morning, coox, home], home, trip)?.id).toBe("coox");
+  });
+
+  it("gives nothing for the morning drive, or once the trip has a drop-off", () => {
+    expect(returnDriveFrom([morning, coox, home], morning, trip)).toBeNull();
+    const dropOff = item({ id: "f", day: "2026-12-14", kind: "finish", startMin: 660, endMin: 675, place: guaxupe });
+    expect(returnDriveFrom([morning, coox, dropOff, home], home, trip)).toBeNull();
   });
 });
