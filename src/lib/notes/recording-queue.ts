@@ -113,6 +113,16 @@ export async function waitingParts(owner: string, filter?: { itemId?: string; no
   }
 }
 
+/** How many recordings (takes, not parts) wait on this browser, whoever's: sign-out says so before it goes. */
+export async function recordingsOnDevice(): Promise<number> {
+  try {
+    const all = (await withStore<WaitingPart[]>("readonly", (s) => s.getAll())) ?? [];
+    return new Set(all.map((p) => p.takeId)).size;
+  } catch {
+    return 0;
+  }
+}
+
 export async function dropPart(id: string): Promise<void> {
   try {
     await withStore("readwrite", (s) => s.delete(id));

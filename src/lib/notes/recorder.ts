@@ -122,21 +122,37 @@ export async function startTake(opts: {
   const onEnded = () => void finish("error");
 
   // Waits for a part's audio, for STOP_WAIT_MS at most of the page being in view: a locked phone holds the
-  // recorder's answer back until it is unlocked, and that part isn't lost. A part that doesn't come in time is
-  // reported lost; if it comes later after all, it is still handed over.
+  // recorder's answer back until it is unlocked, and that part isn't lost. A wait the page was hidden for doesn't
+  // count, even when its timer runs once the page is back (a page frozen by the lock runs it the moment the phone is
+  // unlocked, before the page hears it's back and before the recorder has answered); nor does one whose timer runs far
+  // later than asked (a laptop asleep). The wait starts again when the page comes back into view. A part that doesn't
+  // come in time is reported lost; if it comes later after all, it is still handed over.
   const handedOver = (part: Part) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let onVisibilityChange: (() => void) | undefined;
+    let hiddenSinceArmed = false;
     const late = new Promise<void>((resolve) => {
       const wait = () => {
+        clearTimeout(timeout);
+        const armedAt = Date.now();
+        hiddenSinceArmed = document.visibilityState === "hidden";
         timeout = setTimeout(() => {
-          if (document.visibilityState === "hidden") return wait();
+          if (document.visibilityState === "hidden" || hiddenSinceArmed || Date.now() - armedAt >= 2 * STOP_WAIT_MS) return wait();
           opts.onPartLost?.(part.number);
           resolve();
         }, STOP_WAIT_MS);
       };
+      onVisibilityChange = () => {
+        if (document.visibilityState === "visible") wait();
+        else hiddenSinceArmed = true;
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
       wait();
     });
-    return Promise.race([part.done, late]).finally(() => clearTimeout(timeout));
+    return Promise.race([part.done, late]).finally(() => {
+      clearTimeout(timeout);
+      if (onVisibilityChange) document.removeEventListener("visibilitychange", onVisibilityChange);
+    });
   };
 
   const finish = (reason: StopReason): Promise<void> => {

@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ action: vi.fn(), upload: vi.fn() }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: h.action }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNoteAudio: h.upload }));
 
-import { dropNoteParts, dropPart, flushQueue, flushSettled, keepPart, NOTE_GONE, PERMANENT_REFUSALS, subscribeQueue, waitingParts, type WaitingPart } from "./recording-queue";
+import { dropNoteParts, dropPart, flushQueue, flushSettled, keepPart, NOTE_GONE, PERMANENT_REFUSALS, recordingsOnDevice, subscribeQueue, waitingParts, type WaitingPart } from "./recording-queue";
 
 const NOT_FOUND = "That note is no longer there. Reload the page.";
 const NOT_THIS_PERSON = "This recording was made by someone else on this phone. It uploads when they sign in.";
@@ -34,6 +34,19 @@ describe("recording queue", () => {
     const got = await waitingParts("u1");
     expect(got.map((p) => p.id)).toEqual(["early", "late"]);
     expect(got[0].refused).toBeNull();
+  });
+
+  it("recordingsOnDevice counts every waiting recording on this browser, whoever's, by take", async () => {
+    expect(await recordingsOnDevice()).toBe(0);
+    await keepPart(part({ id: "a1", takeId: "ta", part: 1 }));
+    await keepPart(part({ id: "a2", takeId: "ta", part: 2 }));
+    await keepPart(part({ id: "b1", takeId: "tb", owner: "u2" }));
+    expect(await recordingsOnDevice()).toBe(2);
+  });
+
+  it("recordingsOnDevice is 0 where IndexedDB can't be reached", async () => {
+    globalThis.indexedDB = undefined as unknown as IDBFactory;
+    expect(await recordingsOnDevice()).toBe(0);
   });
 
   it("waitingParts and flushQueue only touch the owner's parts", async () => {
