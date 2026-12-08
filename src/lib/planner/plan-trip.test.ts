@@ -199,6 +199,41 @@ describe("planTrip", () => {
     expect(planned.some((r) => r.kind === "visit")).toBe(true);
   });
 
+  describe("what is already on a flight or event day", () => {
+    const onFlightDay = (over: Record<string, unknown>) => ({ trip_id: "t1", group_id: "g1", day: "2027-07-07", ...over });
+    const checkIn = onFlightDay({ id: "d7", kind: "drive", starts_at: "07:50", ends_at: "08:30", title: "Depart for GRU (check-in)" });
+    const meal = onFlightDay({ id: "m7", kind: "meal", starts_at: "13:00", ends_at: "14:00", title: "Lunch", lat: -19.9, lng: -43.9 });
+    const meeting = onFlightDay({ id: "v7", kind: "visit", company_id: "z", starts_at: "15:00", ends_at: "17:00", title: "Meeting", lat: -19.9, lng: -43.9, status: "confirmed" });
+    const night = onFlightDay({ id: "n7", kind: "overnight", title: "Overnight" });
+
+    it("keeps every row on a skipped day when it replaces the plan", async () => {
+      const fake = seed([flight, checkIn, meal, meeting, night, { id: "old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06" }]);
+      const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+      expect(result.skippedDays).toEqual(["2027-07-07"]);
+      const ids = fake.tables.trip_plan_items.map((r) => r.id);
+      expect(ids).toEqual(expect.arrayContaining(["fl1", "d7", "m7", "v7", "n7"]));
+      expect(ids).not.toContain("old");
+      expect(fake.tables.trip_plan_items.find((r) => r.id === "v7")).toEqual(meeting);
+    });
+
+    it("rebuilds the drives when a day was skipped, even with no pickup, stop or drop-off", async () => {
+      seed([flight]);
+      await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+      expect(h.replanGroup).toHaveBeenCalledTimes(1);
+      expect(h.replanGroup).toHaveBeenCalledWith("t1", "g1");
+    });
+
+    it("doesn't plan a company again that already has a visit kept on a skipped day", async () => {
+      const kept = { ...meeting, id: "va", company_id: "a" };
+      const fake = seed([flight, kept]);
+      const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+      const visits = fake.tables.trip_plan_items.filter((r) => r.kind === "visit");
+      expect(visits.filter((v) => v.company_id === "a").map((v) => v.id)).toEqual(["va"]);
+      expect(visits.some((v) => v.company_id === "b")).toBe(true);
+      expect(result.unscheduled).toEqual([]);
+    });
+  });
+
   it("plans nothing and lists every company when all days are taken", async () => {
     const days = ["2027-07-06", "2027-07-07", "2027-07-08"].map((d, i) => ({ ...ev, id: `e${i}`, day: d }));
     const fake = seed(days);

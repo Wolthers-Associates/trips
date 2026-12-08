@@ -145,11 +145,6 @@ export async function planTrip(args: {
   const hosts = new Map<string, string>(
     previous.filter((r) => r.kind === "visit" && r.company_id && r.host_contact_id).map((r) => [r.company_id, r.host_contact_id]),
   );
-  // Hand-placed pickups, stops and drop-offs, and flights, trains and events, are never replaced.
-  const oldIds: string[] = previous
-    .filter((r) => !keptNights.includes(r) && !isPlaceKind(r.kind) && !isLegKind(r.kind) && r.kind !== "event")
-    .map((r) => r.id);
-
   const { data: trip } = await admin
     .from("trips")
     .select("start_date, end_date, start_place, end_place")
@@ -164,6 +159,12 @@ export async function planTrip(args: {
   // A day with a flight, train or event is left as it is.
   const skippedDays = frame.days.filter((d) => itemsOnDay(groupBlocks, d).some((i) => isLegKind(i.kind) || i.kind === "event"));
   const planDays = frame.days.filter((d) => !skippedDays.includes(d));
+  // Hand-placed pickups, stops and drop-offs, flights, trains and events, and everything on a day left as it is
+  // (its visits, meals, drives and night), are never replaced.
+  const kept = (r: any) => skippedDays.includes(r.day) || keptNights.includes(r) || isPlaceKind(r.kind) || isLegKind(r.kind) || r.kind === "event";
+  const oldIds: string[] = previous.filter((r) => !kept(r)).map((r) => r.id);
+  // A company already visited on a day left as it is isn't planned a second time.
+  const visitedOnSkippedDays = new Set(previous.filter((r) => r.kind === "visit" && r.company_id && skippedDays.includes(r.day)).map((r) => r.company_id));
   const endsTrip = planDays[planDays.length - 1] === frame.days[frame.days.length - 1];
   const start: Place = frame.origin;
   const end: Place = frame.destination;
@@ -172,7 +173,7 @@ export async function planTrip(args: {
     .from("companies")
     .select(`id, name, fantasy_name, city, state, country, address, ${STREET_COLUMNS}, latitude, longitude`)
     .in("id", companyIds);
-  const companies = (companyRows ?? []).map(toHit);
+  const companies = (companyRows ?? []).map(toHit).filter((c) => !visitedOnSkippedDays.has(c.id));
   const located = await Promise.all(companies.map((c) => locateCompany(c)));
 
   const unlocated = companies.filter((_, i) => !located[i]).map((c) => ({ companyId: c.id, name: companyDisplayName(c.name, c.fantasyName) }));
@@ -238,8 +239,9 @@ export async function planTrip(args: {
     const { error } = await admin.from("trip_plan_items").delete().in("id", oldIds);
     if (error) throw new Error(`Removing the old plan failed: ${error.message}`);
   }
-  // Drives join through the kept blocks, and any clash shows as a warning.
-  if (hasAnchors) await replanGroup(tripId, groupId);
+  // Drives join through the kept blocks and the days left as they are (to and from the airport), and any
+  // clash shows as a warning.
+  if (hasAnchors || skippedDays.length > 0) await replanGroup(tripId, groupId);
   await admin.from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
 
   return {
