@@ -23,7 +23,7 @@ vi.mock("@/lib/auth/viewer", () => ({
 }));
 
 import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
-import { addVisitAction, moveItemAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
+import { addVisitAction, moveItemAction, setFarmNightAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
@@ -346,6 +346,36 @@ describe("block actions", () => {
       expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ town: "São Paulo", place_name: "Hotel Unique" });
     });
   });
+  describe("a night at a farm house", () => {
+    const visit = (over: Record<string, unknown> = {}) => ({
+      id: "v", trip_id: "t1", group_id: "g1", day: "2026-12-14", kind: "visit", starts_at: "09:00", ends_at: "18:00",
+      title: "Fazenda Alpha", company_id: "c1", town: "Guaxupé", lat: -21.3, lng: -46.7, location_precision: "address", ...over,
+    });
+
+    it("sleeps where the trip's visit to the farm is, replacing the night's hotel", async () => {
+      const fake = seed([visit(), { id: "o", trip_id: "t1", group_id: "g1", day: "2026-12-14", kind: "overnight", title: "Overnight · Ibis", place_id: "h1", lat: -21.29, lng: -46.71 }]);
+      h.locateCompany.mockClear();
+      expect(await setFarmNightAction("K", "g1", "2026-12-14", "c1")).toEqual({ ok: true });
+      const nights = fake.tables.trip_plan_items.filter((i) => i.kind === "overnight");
+      expect(nights).toHaveLength(1);
+      expect(nights[0]).toMatchObject({ title: "Overnight · Fazenda Alpha (farm house)", company_id: "c1", lat: -21.3, lng: -46.7, town: "Guaxupé" });
+      expect(nights[0].place_id ?? null).toBeNull();
+      expect(h.locateCompany).not.toHaveBeenCalled();
+    });
+
+    it("places a farm not visited on the trip the way a new visit would be", async () => {
+      const fake = seed();
+      expect(await setFarmNightAction("K", "g1", "2026-12-14", "c1")).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ lat: -22, lng: -47, town: "Campinas", company_id: "c1" });
+    });
+
+    it("says so when sys can't place the farm", async () => {
+      seed();
+      h.locateCompany.mockResolvedValueOnce(null as never);
+      expect(await setFarmNightAction("K", "g1", "2026-12-14", "c1")).toEqual({ ok: false, error: "That company has no address or city in sys yet." });
+    });
+  });
+
   describe("a hotel for the night after a flight", () => {
     const zrh = { label: "Zurich Airport", lat: 47.46, lng: 8.55, town: "Kloten" };
     const cph = { label: "Copenhagen Airport", lat: 55.62, lng: 12.65, town: "Kastrup" };

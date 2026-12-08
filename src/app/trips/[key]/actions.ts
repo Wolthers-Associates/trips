@@ -31,6 +31,7 @@ import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, 
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { nightTown, placeAt } from "@/lib/planner/chain";
 import { mealName, retitleMeal } from "@/lib/trips/meals";
+import { farmNightTitle } from "@/lib/trips/farm-night";
 import { PROGRAMME_LIMITS, type ProgrammePart } from "@/lib/trips/programme";
 import { exitPlace } from "@/lib/planner/drives";
 import { replanFor } from "@/lib/planner/replan-scope";
@@ -534,6 +535,47 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
       trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hotelName(hit.name, town)}`,
       place_id: hit.placeId, place_name: hit.name, town, lat: hit.lat, lng: hit.lng, location_precision: "place", sort: 99,
     });
+    await replanWithNext(tripId, groupId, day);
+    await touchPlan(tripId);
+    await revalidateTrip(tripId);
+  });
+}
+
+// A night at a supplier's farm house. Its place is the farm as this trip's visit there has it, so a stay after the
+// day's last visit adds no drive; a farm not visited on the trip is placed the way a new visit would be.
+export async function setFarmNightAction(key: string, groupId: string, day: string, companyId: string): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const { tripId } = await tripForKey(key);
+    const admin = createAdminClient();
+    const { data: c } = await admin
+      .from("companies")
+      .select(`id, name, fantasy_name, city, state, country, address, ${STREET_COLUMNS}, latitude, longitude`)
+      .eq("id", companyId)
+      .single();
+    if (!c) throw new Error("COMPANY_NOT_FOUND");
+    const { data: visits } = await admin
+      .from("trip_plan_items")
+      .select("lat, lng, town, location_precision")
+      .eq("trip_id", tripId)
+      .eq("kind", "visit")
+      .eq("company_id", companyId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const visit = ((visits ?? []) as any[]).find((v) => v.lat != null && v.lng != null);
+    const located = visit
+      ? { lat: visit.lat, lng: visit.lng, town: visit.town ?? null, precision: visit.location_precision ?? "address" }
+      : await locateCompany({
+          id: c.id, name: c.name, fantasyName: c.fantasy_name, city: c.city || null, state: c.state, country: c.country,
+          address: streetLine(c), lat: c.latitude != null ? Number(c.latitude) : null, lng: c.longitude != null ? Number(c.longitude) : null,
+        });
+    if (!located) throw new Error("COMPANY_NOT_LOCATED");
+    const name = companyDisplayName(c.name, c.fantasy_name);
+    await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
+    const { error } = await admin.from("trip_plan_items").insert({
+      trip_id: tripId, group_id: groupId, day, kind: "overnight", title: farmNightTitle(name), company_id: c.id,
+      place_name: name, town: located.town, lat: located.lat, lng: located.lng, location_precision: located.precision, sort: 99,
+    });
+    if (error) throw new Error(error.message);
     await replanWithNext(tripId, groupId, day);
     await touchPlan(tripId);
     await revalidateTrip(tripId);

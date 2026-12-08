@@ -134,8 +134,8 @@ export async function planTrip(args: {
   if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [], skippedDays: [] };
 
   // A new route must not undo work already done: supplier answers stay with
-  // their company, and nights with a chosen hotel stay as they are.
-  const keptNights = previous.filter((r) => r.kind === "overnight" && r.place_id);
+  // their company, and nights with a chosen hotel or farm house stay as they are.
+  const keptNights = previous.filter((r) => r.kind === "overnight" && (r.place_id || r.company_id));
   const keptNightDays = new Set(keptNights.map((r) => r.day));
   const answers = new Map(
     previous

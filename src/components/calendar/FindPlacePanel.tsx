@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addBlockAction, searchPlacesTextAction, updateBlockAction } from "@/app/trips/[key]/block-actions";
-import { addVisitAction, setOvernightAction } from "@/app/trips/[key]/actions";
+import { addVisitAction, setFarmNightAction, setOvernightAction } from "@/app/trips/[key]/actions";
+import type { FarmChoice } from "@/lib/trips/farm-night";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 import CompanyGroupList from "./CompanyGroupList";
@@ -21,14 +22,14 @@ export type FindPurpose =
   | { kind: "hotel"; day: string; groupId: string }
   | { kind: "edit-place"; itemId: string; day: string };
 
-type Tab = "hotel" | "town" | "company";
-const TAB_LABEL: Record<Tab, string> = { hotel: "Hotel", town: "Town or address", company: "Company" };
+type Tab = "hotel" | "farm" | "town" | "company";
+const TAB_LABEL: Record<Tab, string> = { hotel: "Hotel", farm: "Farm house", town: "Town or address", company: "Company" };
 const ORDER: Tab[] = ["hotel", "town", "company"];
 
 function tabsFor(p: FindPurpose): Tab[] {
   if (p.kind === "add" || p.kind === "edit-place") return ["hotel", "town"];
   if (p.kind === "add-visit") return ["company"];
-  if (p.kind === "hotel") return ["hotel"];
+  if (p.kind === "hotel") return ["hotel", "farm"];
   return ORDER;
 }
 
@@ -49,12 +50,15 @@ export default function FindPlacePanel({
   tripKey,
   purpose,
   adults,
+  farms = [],
   onDone,
   children,
 }: {
   tripKey: string;
   purpose: FindPurpose;
   adults: number;
+  /** For a night: the suppliers visited that day and the next, to sleep at their farm. */
+  farms?: FarmChoice[];
   onDone: (added: { id: string; title: string; kind: PlaceKind } | null) => void;
   children?: React.ReactNode;
 }) {
@@ -70,6 +74,8 @@ export default function FindPlacePanel({
   const busy = useRef(false);
   const q = query.trim();
   const afterItemId = purpose.kind === "next" ? purpose.afterItemId : undefined;
+  // A farm house is a company: its tab searches companies, like the Company tab.
+  const byCompany = tab === "company" || tab === "farm";
 
   useEffect(() => {
     setPlaces(null);
@@ -78,7 +84,7 @@ export default function FindPlacePanel({
     if (q.length < 3) return;
     let stale = false;
     const t = setTimeout(() => {
-      if (tab === "company") {
+      if (byCompany) {
         fetch(`/api/companies/search?q=${encodeURIComponent(q)}&grouped=1`)
           .then((r) => r.json())
           .then((d) => { if (!stale) setCompanies(d.groups ?? []); })
@@ -94,7 +100,7 @@ export default function FindPlacePanel({
       }
     }, 300);
     return () => { stale = true; clearTimeout(t); };
-  }, [q, tab, tripKey, purpose.day, afterItemId]);
+  }, [q, tab, byCompany, tripKey, purpose.day, afterItemId]);
 
   function finish(result: { ok: true; value?: unknown } | { ok: false; error: string }, added: { id: string; title: string; kind: PlaceKind } | null) {
     if (!result.ok) return setError(result.error);
@@ -124,13 +130,19 @@ export default function FindPlacePanel({
     });
   }
 
+  function pickFarm(companyId: string) {
+    if (purpose.kind !== "hotel") return;
+    guarded(async () => finish(await setFarmNightAction(tripKey, purpose.groupId, purpose.day, companyId), null));
+  }
+
   function pickCompany(c: CompanyHit) {
+    if (tab === "farm") return pickFarm(c.id);
     if (purpose.kind !== "next" && purpose.kind !== "add-visit") return;
     const at: BlockAt = purpose.kind === "next" ? { afterItemId: purpose.afterItemId } : { day: purpose.day, startMin: purpose.startMin };
     guarded(async () => finish(await addVisitAction(tripKey, c.id, at), null));
   }
 
-  const rows = tab === "company" ? companies : places;
+  const rows = byCompany ? companies : places;
   const rowClass = "mt-1.5 flex items-stretch rounded-md border border-cal-line bg-cal-card hover:border-accent [@media(hover:none)]:min-h-11";
   // Bigger on a phone, where the panel is a drawer you hold in one hand.
   const note = "mt-2 text-sm text-cal-ink-3 sm:text-[11px]";
@@ -161,14 +173,27 @@ export default function FindPlacePanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         aria-label={TAB_LABEL[tab]}
-        placeholder={tab === "company" ? "Company name" : tab === "hotel" ? "Hotel name" : "Town or address"}
+        placeholder={byCompany ? "Company name" : tab === "hotel" ? "Hotel name" : "Town or address"}
         className="mt-2 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
       />
       {error && <p className="mt-2 text-sm text-cal-error-ink sm:text-[11px]">{error}</p>}
-      {q.length < 3 && (children ?? <p className={note}>Type at least 3 letters.</p>)}
+      {q.length < 3 && tab === "farm" && (
+        <>
+          {farms.map((f) => (
+            <div key={f.companyId} className={rowClass}>
+              <button disabled={pending} onClick={() => pickFarm(f.companyId)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
+                <p className="truncate text-base font-semibold sm:text-xs">{f.name}</p>
+                <p className="truncate text-sm text-cal-ink-3 sm:text-[11px]">{f.note}</p>
+              </button>
+            </div>
+          ))}
+          <p className={note}>{farms.length ? "Or type a company name." : "Type the farm's company name."}</p>
+        </>
+      )}
+      {q.length < 3 && tab !== "farm" && (children ?? <p className={note}>Type at least 3 letters.</p>)}
       {q.length >= 3 && rows === null && <p className={note}>Searching…</p>}
       {q.length >= 3 && !error && rows?.length === 0 && <p className={note}>Nothing found. Try another name.</p>}
-      {q.length >= 3 && tab !== "company" && places?.map((h) => (
+      {q.length >= 3 && !byCompany && places?.map((h) => (
         <div key={h.placeId} className={rowClass}>
           <button disabled={pending} onClick={() => pickPlace(h)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
             <p className="truncate text-base font-semibold sm:text-xs">{h.name}</p>
@@ -188,7 +213,7 @@ export default function FindPlacePanel({
           )}
         </div>
       ))}
-      {q.length >= 3 && tab === "company" && !!companies?.length && (
+      {q.length >= 3 && byCompany && !!companies?.length && (
         <div className="mt-1.5 rounded-md border border-cal-line bg-cal-card">
           <CompanyGroupList groups={companies} onPick={pickCompany} disabled={pending} />
         </div>

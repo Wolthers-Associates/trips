@@ -59,6 +59,11 @@ describe("dayEnds", () => {
     expect(dayEnds([pickup, night], "2026-12-14", trip).eveningTo).toEqual(tivoliHotel);
   });
 
+  it("drives to a farm house chosen for the night, which has no Google place", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", companyId: "farm", place: tivoli });
+    expect(dayEnds([coox, night, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toEqual(tivoli);
+  });
+
   it("has no drive to a night Plan route put at the last stop, with no hotel chosen", () => {
     const night = item({ day: "2026-12-14", kind: "overnight", place: tivoli });
     expect(dayEnds([coox, night, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toBeNull();

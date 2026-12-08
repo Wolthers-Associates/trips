@@ -27,6 +27,7 @@ export const MESSAGES: Record<string, string> = {
   BAD_STAGE: "Unknown trip stage.",
   CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
   COMPANY_NOT_FOUND: "That company is no longer in sys.",
+  COMPANY_NOT_LOCATED: "That company has no address or city in sys yet.",
   HOST_NAME: "Give the host a name.",
   BAD_EMAIL: "That email address doesn't look right.",
   CONTACT_INACTIVE: "That email belongs to someone marked inactive in sys. Reactivate them there first.",

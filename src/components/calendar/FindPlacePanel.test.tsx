@@ -6,6 +6,7 @@ const searchPlacesTextAction = vi.fn();
 const updateBlockAction = vi.fn();
 const addVisitAction = vi.fn();
 const setOvernightAction = vi.fn();
+const setFarmNightAction = vi.fn();
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/trips/[key]/block-actions", () => ({
@@ -17,14 +18,16 @@ vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn
 vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitAction: (...a: unknown[]) => addVisitAction(...a),
   setOvernightAction: (...a: unknown[]) => setOvernightAction(...a),
+  setFarmNightAction: (...a: unknown[]) => setFarmNightAction(...a),
 }));
 
 import FindPlacePanel, { type FindPurpose } from "./FindPlacePanel";
+import type { FarmChoice } from "@/lib/trips/farm-night";
 
 const hit = { placeId: "p1", name: "Tivoli São Paulo", address: "Al. Santos 1437", lat: -23.5, lng: -46.6, rating: 4.5, ratingCount: 100, town: "São Paulo" };
 
-function renderPanel(purpose: FindPurpose, onDone = vi.fn(), children?: React.ReactNode) {
-  render(<FindPlacePanel tripKey="K" purpose={purpose} adults={2} onDone={onDone} >{children}</FindPlacePanel>);
+function renderPanel(purpose: FindPurpose, onDone = vi.fn(), children?: React.ReactNode, farms?: FarmChoice[]) {
+  render(<FindPlacePanel tripKey="K" purpose={purpose} adults={2} farms={farms} onDone={onDone} >{children}</FindPlacePanel>);
   return onDone;
 }
 const add: FindPurpose = { kind: "add", block: "start", day: "2026-12-14", startMin: 300 };
@@ -73,6 +76,34 @@ describe("FindPlacePanel", () => {
     renderPanel({ kind: "hotel", day: "2026-12-13", groupId: "g1" }, vi.fn(), <p>Nearby hotel list</p>);
     expect(screen.getByText("Nearby hotel list")).toBeTruthy();
     expect(screen.getByRole("heading").textContent).toBe("Hotel for this night · Sun 13 Dec");
+  });
+
+  describe("a night at a farm house", () => {
+    const night: FindPurpose = { kind: "hotel", day: "2026-12-14", groupId: "g1" };
+    beforeEach(() => setFarmNightAction.mockResolvedValue({ ok: true }));
+
+    it("lists the day's farms on the Farm house tab, and picks one", async () => {
+      const onDone = renderPanel(night, vi.fn(), <p>Nearby hotel list</p>, [{ companyId: "c9", name: "Fazenda Sertãozinho", note: "Visited this day" }]);
+      fireEvent.click(screen.getByRole("tab", { name: "Farm house" }));
+      expect(screen.queryByText("Nearby hotel list")).toBeNull();
+      expect(screen.getByText("Visited this day")).toBeTruthy();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sertãozinho/ })); });
+      expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c9");
+      expect(onDone).toHaveBeenCalledWith(null);
+    });
+
+    it("searches companies for a farm not on the trip", async () => {
+      global.fetch = vi.fn(async () => ({ json: async () => groupsOf([{ id: "c1", name: "Fazenda Ltda", fantasyName: "Fazenda Sol", city: "Franca", state: "SP", country: "Brazil", address: null }]) })) as unknown as typeof fetch;
+      renderPanel(night);
+      fireEvent.click(screen.getByRole("tab", { name: "Farm house" }));
+      expect(screen.getByText("Type the farm's company name.")).toBeTruthy();
+      await type("faz");
+      expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz&grouped=1");
+      expect(searchPlacesTextAction).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sol/ })); });
+      expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c1");
+      expect(screen.queryByText("+ New company")).toBeNull();
+    });
   });
 
   it("says to type at least 3 letters when there are no children", () => {
