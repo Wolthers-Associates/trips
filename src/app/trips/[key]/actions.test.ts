@@ -495,7 +495,8 @@ describe("saveVisitAddressAction", () => {
       ],
     );
     expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: true, value: "address" });
-    expect(writes(fake, "companies")[0].payload).toMatchObject({ latitude: -21.31, longitude: -46.73 });
+    // The address is saved to sys; the spot Places found moves the visit only.
+    expect(writes(fake, "companies")[0].payload).toMatchObject({ street: "Rod. BR 146", latitude: null, longitude: null });
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -21.31, lng: -46.73, location_precision: "address" });
   });
 

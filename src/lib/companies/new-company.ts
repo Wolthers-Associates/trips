@@ -26,10 +26,14 @@ export const NAME_LIMIT = 200;
 
 export const emptyAddress = (): AddressForm => ({ street: "", number: "", area: "", zip: "", town: "", state: "", country: "" });
 
-/** Trims every field; a Brazilian state as its 2-letter code in capitals ("mg" → "MG"). */
+/**
+ * Every field as trimmed text (whatever the browser sent), a state code in capitals ("mg" → "MG"), and Brazil
+ * written as sys writes it ("Brasil", "brazil" → "Brazil").
+ */
 export function cleanAddress<T extends AddressForm>(f: T): T {
-  const out = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])) as T;
+  const out = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, k === "role" ? v : String(v ?? "").trim()])) as T;
   if (/^[a-z]{2}$/i.test(out.state)) out.state = out.state.toUpperCase();
+  if (/^bra[sz]il$/i.test(out.country)) out.country = "Brazil";
   return out;
 }
 
@@ -51,7 +55,17 @@ export function parsePin(pin: string): { lat: number; lng: number } | null {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
-const plain = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** Straight-line distance in km between two points. */
+export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/** How far from its town a site's pin may be: a farm can lie well outside town, a swapped pin can't. */
+export const PIN_MAX_KM = 60;
+
+export const plain = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
  * Whether a company already in sys is the one being made: the same name (legal or trading, either way round,

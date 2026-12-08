@@ -7,6 +7,7 @@ import { createCompanyAction, createSiteAction } from "@/app/trips/[key]/company
 import { ADDRESS_LIMITS, type AddressForm } from "@/lib/companies/address";
 import { emptyAddress, NAME_LIMIT, type CompanyRole } from "@/lib/companies/new-company";
 import type { CompanyHit } from "@/lib/companies/search";
+import { useKeyboardInset } from "./PhoneSheet";
 
 const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-base text-cal-ink sm:text-xs [@media(hover:none)]:min-h-11";
 const button = "rounded-lg border border-cal-border bg-cal-card px-3 py-2 text-sm text-cal-ink [@media(hover:none)]:min-h-11";
@@ -42,6 +43,7 @@ export default function NewCompanyDialog(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const first = useRef<HTMLInputElement>(null);
+  const keyboard = useKeyboardInset();
   const { onClose } = props;
 
   useEffect(() => first.current?.focus(), []);
@@ -55,6 +57,8 @@ export default function NewCompanyDialog(props: Props) {
 
   function save(e: React.FormEvent) {
     e.preventDefault();
+    // A portal still passes React events up to its parents: New trip's own form must not submit too.
+    e.stopPropagation();
     if (!canSave) return;
     setPending(true);
     setError(null);
@@ -93,13 +97,15 @@ export default function NewCompanyDialog(props: Props) {
   const title = props.kind === "company" ? `New ${role === "buyer" ? "buyer" : "supplier"} in sys` : `New site of ${props.companyName}`;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4">
+    // Above the phone's keyboard, so the fields and the buttons stay in view.
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4" style={{ paddingBottom: keyboard + 16 }}>
       <form
         onSubmit={save}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-xl border border-cal-border bg-cal-card text-sm text-cal-ink shadow-xl"
+        style={{ maxHeight: `calc(100dvh - ${keyboard}px - 2rem)` }}
+        className="flex w-full max-w-md flex-col rounded-xl border border-cal-border bg-cal-card text-sm text-cal-ink shadow-xl"
       >
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
           <p className="font-semibold">{title}</p>

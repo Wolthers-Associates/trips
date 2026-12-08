@@ -3,8 +3,8 @@
 import { requireStaff } from "@/lib/auth/viewer";
 import { streetLine } from "@/lib/companies/address";
 import { searchCompanies, type CompanyHit } from "@/lib/companies/search";
-import { addressProblem, cleanAddress, parsePin, sameAsNew, TRADING_ROLES, type NewCompanyForm, type NewSiteForm } from "@/lib/companies/new-company";
-import { geocode, placeOfCompany } from "@/lib/geo/locate";
+import { addressProblem, cleanAddress, kmBetween, parsePin, PIN_MAX_KM, plain, sameAsNew, TRADING_ROLES, type NewCompanyForm, type NewSiteForm } from "@/lib/companies/new-company";
+import { geocode } from "@/lib/geo/locate";
 import { replanFor } from "@/lib/planner/replan-scope";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { attempt, revalidateTrip, touchPlan, type ActionResult } from "./action-helpers";
@@ -20,9 +20,10 @@ export async function createCompanyAction(form: NewCompanyForm): Promise<ActionR
     const f = cleanAddress(form);
     const problem = addressProblem(f) ?? (f.fantasyName.length > 200 ? "ADDRESS_TOO_LONG" : null);
     if (problem) throw new Error(problem === "NEEDS_NAME" ? "COMPANY_NEEDS_NAME" : problem);
-    if (!(f.role in TRADING_ROLES)) throw new Error("BAD_ROLE");
+    if (!Object.hasOwn(TRADING_ROLES, f.role)) throw new Error("BAD_ROLE");
 
-    const twins = await searchCompanies(f.name, "any", 50);
+    // By the legal name and by the trading name: either may be the one sys has.
+    const twins = (await Promise.all([f.name, f.fantasyName].filter(Boolean).map((q) => searchCompanies(q, "any", 50)))).flat();
     const twin = twins.find((c) => sameAsNew(c, { name: f.name, fantasyName: f.fantasyName, town: f.town }));
     if (twin) return { company: twin, existed: true };
 
@@ -64,8 +65,10 @@ export async function createCompanyAction(form: NewCompanyForm): Promise<ActionR
 }
 
 // Staff only. A new site of a visit's company (a farm, a mill, a warehouse) in sys, and the visit moved there.
-// A site needs its spot on the map: the pin when given, else the address if Google pins it, else the place
-// by the site's name in its town on Google Places. Never the town centre: that would pass for the address.
+// A site needs its exact spot, as the app takes a site's point for its address: the pin when given (and near
+// its town: not a swapped one), else the street address if Google pins it. Never a guess by name on Google
+// Places, nor the town centre. The same site (company, name, town) saved before is used again: a retry after
+// a failure never makes a second one.
 export async function createSiteAction(itemId: string, form: NewSiteForm): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
@@ -82,30 +85,36 @@ export async function createSiteAction(itemId: string, form: NewSiteForm): Promi
     const street = f.street ? streetLine({ street: f.street, street_number: f.number, neighbourhood: f.area }) : null;
     const country = f.country || "Brazil";
     let point = pinned;
-    if (!point && street) {
+    if (pinned) {
+      const town = await geocode([f.town, f.state, country].filter(Boolean).join(", "));
+      if (town && kmBetween(town, pinned) > PIN_MAX_KM) throw new Error("PIN_FAR");
+    } else if (street) {
       const found = await geocode([street, f.town, f.state, country].filter(Boolean).join(", "));
       point = found?.exact ? found : null;
     }
-    if (!point) point = await placeOfCompany({ name: f.name, fantasyName: null, city: f.town, state: orNull(f.state) }, null);
     if (!point) throw new Error("SITE_NOT_ON_MAP");
 
-    const { data: site, error } = await admin
-      .from("company_locations")
-      .insert({
-        company_id: item.company_id,
-        name: f.name,
-        address_line1: street,
-        city: f.town,
-        state_province: orNull(f.state),
-        postal_code: orNull(f.zip),
-        country,
-        latitude: point.lat,
-        longitude: point.lng,
-        is_headquarters: false,
-        is_active: true,
-      })
-      .select("id")
-      .single();
+    const { data: known } = await admin.from("company_locations").select("id, name, city").eq("company_id", item.company_id);
+    const again = ((known ?? []) as { id: string; name: string | null; city: string | null }[]).find(
+      (k) => plain(k.name) === plain(f.name) && plain(k.city) === plain(f.town),
+    );
+    const row = {
+      company_id: item.company_id,
+      name: f.name,
+      address_line1: street,
+      city: f.town,
+      state_province: orNull(f.state),
+      postal_code: orNull(f.zip),
+      country,
+      latitude: point.lat,
+      longitude: point.lng,
+      is_headquarters: false,
+      is_active: true,
+    };
+    const sites = admin.from("company_locations");
+    const { data: site, error } = again
+      ? await sites.update({ latitude: point.lat, longitude: point.lng, is_active: true }).eq("id", again.id).select("id").single()
+      : await sites.insert(row).select("id").single();
     if (error || !site) throw new Error(`Could not save the site: ${error?.message ?? "no row"}`);
 
     const { error: moveError } = await admin
