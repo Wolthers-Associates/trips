@@ -209,6 +209,35 @@ describe("planTrip", () => {
     expect(fake.tables.trip_plan_items.filter((r) => r.kind === "visit")).toHaveLength(0);
   });
 
+  it("plans around a taken middle day, leaving its event as it is", async () => {
+    const mid = { ...ev, id: "mid", day: "2027-07-07" };
+    const fake = seed([mid]);
+    const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    expect(result.skippedDays).toEqual(["2027-07-07"]);
+    const planned = fake.tables.trip_plan_items.filter((r) => r.id !== "mid");
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned.every((r) => r.day !== "2027-07-07")).toBe(true);
+    expect(fake.tables.trip_plan_items.find((r) => r.id === "mid")).toEqual(mid);
+  });
+
+  it("drops the first-day start time when the first day is taken", async () => {
+    const start = { id: "st", trip_id: "t1", group_id: "g1", kind: "start", day: "2027-07-06", starts_at: "14:45", ends_at: "15:00", title: "Pick up", lat: -22.9, lng: -47.0 };
+    const fake = seed([start, { ...ev, id: "e6", day: "2027-07-06" }]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    const first = fake.tables.trip_plan_items.filter((r) => r.kind === "drive" && r.day === "2027-07-07").sort((x, y) => String(x.starts_at).localeCompare(String(y.starts_at)))[0];
+    expect(first).toBeDefined();
+    expect(String(first.starts_at) < "10:00").toBe(true);
+  });
+
+  it("gives no home-by cutoff or drive home when the last day is taken", async () => {
+    const finish = { id: "fin", trip_id: "t1", group_id: "g1", kind: "finish", day: "2027-07-08", starts_at: "08:00", ends_at: "08:15", title: "Drop off", lat: -23.5, lng: -46.6 };
+    const fake = seed([finish, { ...ev, id: "e8", day: "2027-07-08" }]);
+    const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    expect(result.unscheduled).toEqual([]);
+    const planned = fake.tables.trip_plan_items.filter((r) => r.kind === "visit");
+    expect(planned.length).toBe(2);
+  });
+
   it("plans a trip with no legs exactly as before", async () => {
     seed();
     const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });

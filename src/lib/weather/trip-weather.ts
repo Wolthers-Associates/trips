@@ -16,7 +16,8 @@ export function weatherPlaceFor(groupItems: PlanItem[], day: string): Place | nu
   const candidates = today.filter((i) => (i.kind === "visit" || isPlaceKind(i.kind) || isLegKind(i.kind) || i.kind === "event") && i.place);
   if (candidates.length === 0) return null;
   const last = candidates.reduce((a, b) => ((b.startMin ?? -1) >= (a.startMin ?? -1) ? b : a));
-  return exitPlace(last);
+  // A leg still under way at the end of the day is where it left from, not where it lands.
+  return last.piece === "first" || last.piece === "middle" ? last.place : exitPlace(last);
 }
 
 // Forecast for the trip's days from today through the next 9, one Google call

@@ -164,6 +164,7 @@ export async function planTrip(args: {
   // A day with a flight, train or event is left as it is.
   const skippedDays = frame.days.filter((d) => itemsOnDay(groupBlocks, d).some((i) => isLegKind(i.kind) || i.kind === "event"));
   const planDays = frame.days.filter((d) => !skippedDays.includes(d));
+  const endsTrip = planDays[planDays.length - 1] === frame.days[frame.days.length - 1];
   const start: Place = frame.origin;
   const end: Place = frame.destination;
 
@@ -199,8 +200,10 @@ export async function planTrip(args: {
     end,
     stops: ordered,
     legs,
-    firstDayStartMin: frame.firstDayStartMin,
-    lastDayHomeByMin: frame.arriveByMin,
+    // The anchors belong to the trip's first and last day: when those are skipped they don't move to a free day.
+    firstDayStartMin: planDays[0] === frame.days[0] ? frame.firstDayStartMin : undefined,
+    lastDayHomeByMin: endsTrip ? frame.arriveByMin : undefined,
+    endsTrip,
     toEndMin: toEndMin.some((m) => m === undefined) ? undefined : (toEndMin as number[]),
   });
 
