@@ -29,6 +29,52 @@ export function sampleTrip(): TripView {
   return { ...base, items };
 }
 
+const ZRH = { label: "Zürich Airport (ZRH)", lat: 47.4647, lng: 8.5492, town: "Zürich" };
+const HOTEL = { label: "Hotel Marktgasse", lat: 47.3717, lng: 8.5448, town: "Zürich" };
+const ZURICH_HB = { label: "Zürich HB", lat: 47.3779, lng: 8.5403 };
+const BASEL_SBB = { label: "Basel SBB", lat: 47.5476, lng: 7.5896 };
+const KONGRESSHAUS = { label: "Kongresshaus Zürich", lat: 47.3652, lng: 8.538 };
+const ZURICH = "Europe/Zurich";
+
+// Development only: the SCTA week from the events mockup, Mon 14 to Thu 17 Sep 2026. Rows are hand-built,
+// with the drives and walks laid where the planner would put them. Times are wall-clock in each place's zone.
+export function sampleOverseasTrip(): TripView {
+  const base = johJohTrip({
+    key: "SCTA-SEP27", title: "SCTA week, Switzerland and Copenhagen", tripType: "overseas", stage: "sent",
+    startDate: "2026-09-14", endDate: "2026-09-17", startPlace: null, endPlace: null,
+    clients: [{ id: "c1", name: "Swiss Coffee Trade Association" }],
+    travellers: [{ id: "p1", name: "Daniel Wolthers", email: null, companyName: "Wolthers & Associates" }],
+  });
+  const gru = { label: "Guarulhos airport (GRU)", lat: -23.4356, lng: -46.4731, town: "Guarulhos" };
+  const cph = { label: "Copenhagen Airport (CPH)", lat: 55.618, lng: 12.6508, town: "Copenhagen" };
+  const items = [
+    // Mon 14: the drive to GRU, then the overnight flight (it lands on Tue).
+    item({ day: "2026-09-14", kind: "drive", startMin: 1120, endMin: 1210, title: "Depart for GRU (check-in)", distanceM: 28_000, durationS: 5_400, roadNames: ["Rodovia Ayrton Senna"], sort: 0 }),
+    item({ day: "2026-09-14", endDay: "2026-09-15", kind: "flight", startMin: 1300, endMin: 425, title: "Flight GRU → ZRH", bookingRef: "LX93",
+      place: gru, toPlace: ZRH, zone: "America/Sao_Paulo", toZone: ZURICH, sort: 0 }),
+    // Tue 15: lands 07:05, to the hotel for two meetings.
+    item({ day: "2026-09-15", kind: "drive", startMin: 570, endMin: 600, title: "Depart Zürich", distanceM: 14_000, durationS: 1_800, roadNames: ["A1"], sort: 0 }),
+    item({ day: "2026-09-15", kind: "visit", startMin: 600, endMin: 690, title: "SCTA board meeting", place: HOTEL, zone: ZURICH, status: "confirmed", sort: 0 }),
+    item({ day: "2026-09-15", kind: "visit", startMin: 840, endMin: 930, title: "Importers round table", place: HOTEL, zone: ZURICH, status: "confirmed", sort: 1 }),
+    item({ day: "2026-09-15", kind: "overnight", title: "Overnight · Hotel Marktgasse", place: HOTEL, zone: ZURICH, sort: 2 }),
+    // Wed 16: by train to Basel and back, then the dinner.
+    item({ day: "2026-09-16", kind: "drive", startMin: 625, endMin: 645, title: "Walk to Zürich HB", distanceM: 1_100, durationS: 1_200, sort: 0 }),
+    item({ day: "2026-09-16", kind: "train", startMin: 660, endMin: 720, title: "Train Zürich HB → Basel SBB", bookingRef: "IC 5",
+      place: ZURICH_HB, toPlace: BASEL_SBB, zone: ZURICH, toZone: ZURICH, arriveBy: "walk", sort: 0 }),
+    item({ day: "2026-09-16", kind: "train", startMin: 855, endMin: 915, title: "Train Basel SBB → Zürich HB", bookingRef: "IC 8",
+      place: BASEL_SBB, toPlace: ZURICH_HB, zone: ZURICH, toZone: ZURICH, sort: 1 }),
+    item({ day: "2026-09-16", kind: "drive", startMin: 915, endMin: 935, title: "Walk to Kongresshaus Zürich", distanceM: 1_200, durationS: 1_200, sort: 2 }),
+    item({ day: "2026-09-16", kind: "event", startMin: 1140, endMin: 1320, title: "SCTA dinner", subtitle: "Swiss Coffee Trade Association",
+      place: KONGRESSHAUS, zone: ZURICH, arriveBy: "walk", sort: 2 }),
+    item({ day: "2026-09-16", kind: "overnight", title: "Overnight · Hotel Marktgasse", place: HOTEL, zone: ZURICH, sort: 3 }),
+    // Thu 17: ZRH to CPH.
+    item({ day: "2026-09-17", kind: "drive", startMin: 430, endMin: 460, title: "Depart for ZRH (check-in)", distanceM: 14_000, durationS: 1_800, roadNames: ["A1"], sort: 0 }),
+    item({ day: "2026-09-17", kind: "flight", startMin: 550, endMin: 665, title: "Flight ZRH → CPH", bookingRef: "LX1270",
+      place: ZRH, toPlace: cph, zone: ZURICH, toZone: "Europe/Copenhagen", sort: 0 }),
+  ].map((i, n) => ({ ...i, id: `dev-overseas-${n}`, polyline: null }));
+  return { ...base, items };
+}
+
 // Date maths in UTC on the YYYY-MM-DD strings, so no local time zone can shift them.
 function addDays(date: string, days: number): string {
   const [y, m, d] = date.split("-").map(Number);

@@ -7,11 +7,11 @@ import AppBar from "@/components/shell/AppBar";
 import VisitorBar from "@/components/shell/VisitorBar";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import { sampleTrip, sampleWeather } from "../sample-trip";
+import { sampleOverseasTrip, sampleTrip, sampleWeather } from "../sample-trip";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
-type Props = { searchParams: Promise<{ audience?: string }> };
+type Props = { searchParams: Promise<{ audience?: string; trip?: string }> };
 
 const SUGGESTIONS: SupplierSuggestion[] = [
   { companyId: "co-cooxupe", name: "Cooxupé", legalName: "Cooperativa Regional de Cafeicultores em Guaxupé Ltda", town: "Guaxupé", state: "MG", bags: 12400, contracts: 18, lastVisit: "2026-05-12" },
@@ -24,9 +24,9 @@ const SUGGESTIONS: SupplierSuggestion[] = [
 // the hover card's numbers, "Hosted by" contacts) will fail here; the page is for looking only.
 export default async function DevCalendarPage({ searchParams }: Props) {
   if (process.env.NODE_ENV === "production") notFound();
-  const [{ audience }, jar] = await Promise.all([searchParams, cookies()]);
+  const [{ audience, trip: which }, jar] = await Promise.all([searchParams, cookies()]);
   const theme = parseTheme(jar.get(THEME_COOKIE)?.value);
-  const trip = sampleTrip();
+  const trip = which === "overseas" ? sampleOverseasTrip() : sampleTrip();
   if (audience === "visitor") {
     return <CalendarPage trip={trip} isStaff={false} suggestions={[]} weather={sampleWeather(trip)} bar={<VisitorBar theme={theme} />} />;
   }
