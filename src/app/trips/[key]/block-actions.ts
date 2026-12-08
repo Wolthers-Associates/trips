@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth/viewer";
 import { replanFor } from "@/lib/planner/replan-scope";
 import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPatch, type BlockPlace } from "@/lib/trips/blocks";
 import { formatClock } from "@/lib/trips/format";
+import { timeZoneAt } from "@/lib/trips/time-zone";
 import { timeToMin } from "@/lib/trips/load";
 import { isPlaceKind, type PlaceKind } from "@/lib/trips/types";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -149,6 +150,8 @@ export async function searchPlacesTextAction(
     const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
     const bias: LatLng | null =
       (after ? exitPlace(after) : null) ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
-    return searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind });
+    const hits = await searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind });
+    // Each hit's clock, so a sheet can say "Leaves (Zürich time)" before anything is saved.
+    return hits.map((h) => ({ ...h, zone: timeZoneAt(h) }));
   });
 }

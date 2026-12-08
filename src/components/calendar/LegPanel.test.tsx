@@ -94,6 +94,31 @@ describe("LegPanel", () => {
     expect(screen.getByText("Lands (Copenhagen time)")).toBeTruthy();
   });
 
+  it("labels the times by the zone's city when the search knows it", async () => {
+    searchPlacesTextAction.mockImplementation(async (_k: string, q: string) => ({
+      ok: true,
+      value: q.startsWith("zur") ? [{ ...hit("zrh", "Zürich Airport", "Kloten"), zone: "Europe/Zurich" }] : [{ ...hit("gru", "Guarulhos Airport", "Guarulhos"), zone: "America/Sao_Paulo" }],
+    }));
+    setup();
+    await pick("From", "zurich", "Zürich Airport");
+    await pick("To", "guarulhos", "Guarulhos Airport");
+    expect(screen.getByText("Leaves (Zürich time)")).toBeTruthy();
+    expect(screen.getByText("Lands (São Paulo time)")).toBeTruthy();
+  });
+
+  it("forgets a picked place once its name is typed over", async () => {
+    setup();
+    await pick("From", "zurich", "Zürich Airport");
+    await pick("To", "copenhagen", "Copenhagen Airport");
+    fireEvent.change(screen.getByLabelText("Leaves time"), { target: { value: "09:10" } });
+    fireEvent.change(screen.getByLabelText("Lands time"), { target: { value: "11:05" } });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "Zürich Airpor" } });
+    expect(screen.getByText("Leaves")).toBeTruthy();
+    await act(async () => { fireEvent.click(button("Add flight")); });
+    expect(screen.getByText("Pick where it leaves from and where it lands.")).toBeTruthy();
+    expect(addLegAction).not.toHaveBeenCalled();
+  });
+
   it("lands on a later day when one is picked, and sends the booking code", async () => {
     setup();
     await pick("From", "zurich", "Zürich Airport");
@@ -172,7 +197,8 @@ describe("LegPanel", () => {
     const flight = item({
       id: "f1", kind: "flight", day: "2026-12-16", endDay: "2026-12-17", startMin: 1300, endMin: 425, title: "Flight GRU → ZRH", bookingRef: "LX 93",
       place: { label: "Guarulhos Airport", lat: -23.4, lng: -46.5, town: "Guarulhos", placeId: "gru" },
-      toPlace: { label: "Zürich Airport", lat: 47.4, lng: 8.5, town: "Zürich", placeId: "zrh" },
+      toPlace: { label: "Zürich Airport", lat: 47.4, lng: 8.5, town: "Kloten", placeId: "zrh" },
+      zone: "America/Sao_Paulo", toZone: "Europe/Zurich",
     });
     setup({ item: flight, day: flight.day });
     expect(screen.getByRole("dialog", { name: "Edit flight" })).toBeTruthy();
@@ -181,12 +207,13 @@ describe("LegPanel", () => {
     expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("Guarulhos Airport");
     expect((screen.getByLabelText("Leaves time") as HTMLInputElement).value).toBe("21:40");
     expect((screen.getByLabelText("Lands day") as HTMLSelectElement).value).toBe("2026-12-17");
+    expect(screen.getByText("Leaves (São Paulo time)")).toBeTruthy();
     expect(screen.getByText("Lands (Zürich time)")).toBeTruthy();
     await act(async () => { fireEvent.click(button("Save")); });
     expect(updateLegAction).toHaveBeenCalledWith("f1", {
       kind: "flight",
       from: { name: "Guarulhos Airport", placeId: "gru", lat: -23.4, lng: -46.5, town: "Guarulhos" },
-      to: { name: "Zürich Airport", placeId: "zrh", lat: 47.4, lng: 8.5, town: "Zürich" },
+      to: { name: "Zürich Airport", placeId: "zrh", lat: 47.4, lng: 8.5, town: "Kloten" },
       leaves: { day: "2026-12-16", min: 1300 },
       lands: { day: "2026-12-17", min: 425 },
       bookingRef: "LX 93",

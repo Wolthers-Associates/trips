@@ -5,8 +5,8 @@ import { clockLabel, legDurationMin, legLine, utcMinutes } from "./leg-time";
 const flight = item({
   kind: "flight", day: "2026-09-14", startMin: 21 * 60 + 40, endDay: "2026-09-15", endMin: 13 * 60 + 5,
   zone: "America/Sao_Paulo", toZone: "Europe/Zurich",
-  place: { label: "GRU", lat: -23.4, lng: -46.5, town: "São Paulo" },
-  toPlace: { label: "ZRH", lat: 47.4, lng: 8.5, town: "Zürich" },
+  place: { label: "GRU", lat: -23.4, lng: -46.5, town: "Guarulhos" },
+  toPlace: { label: "ZRH", lat: 47.4, lng: 8.5, town: "Kloten" },
 });
 
 describe("leg time", () => {
@@ -24,8 +24,11 @@ describe("leg time", () => {
     expect(sep % 1440).toBe(10 * 60);
     expect(dec % 1440).toBe(11 * 60);
   });
-  it("names the clock by town, else by zone", () => {
-    expect(clockLabel({ label: "ZRH", lat: 47.4, lng: 8.5, town: "Zürich" }, "Europe/Zurich")).toBe("Zürich time");
+  it("names the clock by the zone's city, else by town", () => {
+    expect(clockLabel({ label: "ZRH", lat: 47.4, lng: 8.5, town: "Kloten" }, "Europe/Zurich")).toBe("Zürich time");
+    expect(clockLabel({ label: "GRU", lat: -23.4, lng: -46.5, town: "Guarulhos" }, "America/Sao_Paulo")).toBe("São Paulo time");
+    expect(clockLabel({ label: "CPH", lat: 55.6, lng: 12.6, town: "Kastrup" }, "Europe/Copenhagen")).toBe("Copenhagen time");
+    expect(clockLabel({ label: "ZRH", lat: 47.4, lng: 8.5, town: "Kloten" }, null)).toBe("Kloten time");
     expect(clockLabel(null, "America/Sao_Paulo")).toBe("São Paulo time");
     expect(clockLabel(null, null)).toBe("");
   });

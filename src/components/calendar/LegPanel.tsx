@@ -20,13 +20,15 @@ const ADD_LABEL: Record<Mode, string> = { drive: "Add stop", train: "Add train",
 const draftOf = (leg: PlanItem): LegDraft => ({
   from: leg.place ? toBlockPlace(leg.place) : null,
   to: leg.toPlace ? toBlockPlace(leg.toPlace) : null,
+  fromZone: leg.zone ?? null,
+  toZone: leg.toZone ?? null,
   leavesDay: leg.day,
   leavesTime: toClock(leg.startMin),
   landsDay: leg.endDay ?? leg.day,
   landsTime: toClock(leg.endMin),
   bookingRef: leg.bookingRef ?? "",
 });
-const emptyDraft = (day: string): LegDraft => ({ from: null, to: null, leavesDay: day, leavesTime: "", landsDay: day, landsTime: "", bookingRef: "" });
+const emptyDraft = (day: string): LegDraft => ({ from: null, to: null, fromZone: null, toZone: null, leavesDay: day, leavesTime: "", landsDay: day, landsTime: "", bookingRef: "" });
 
 // The Add a leg sheet (spec 7.7): a flight or train with its own times, or a stop reached by car or on foot.
 // Opened from an empty slot (`startMin`) or after a block (`afterItemId`); with `item`, it edits that flight

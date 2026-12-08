@@ -11,6 +11,9 @@ import { asPlace, fieldClass, labelClass } from "./sheet-form";
 export type LegDraft = {
   from: BlockPlace | null;
   to: BlockPlace | null;
+  /** The clock each end is on, when known: from the search, or the saved leg. */
+  fromZone: string | null;
+  toZone: string | null;
   leavesDay: string;
   leavesTime: string;
   landsDay: string;
@@ -19,8 +22,8 @@ export type LegDraft = {
 };
 
 /** "Leaves (Zürich time)", or "Leaves" before a place is picked. */
-function timeLegend(word: string, place: BlockPlace | null): string {
-  const clock = place ? clockLabel(asPlace(place), null) : "";
+function timeLegend(word: string, place: BlockPlace | null, zone: string | null): string {
+  const clock = place ? clockLabel(asPlace(place), zone) : "";
   return clock ? `${word} (${clock})` : word;
 }
 
@@ -71,15 +74,15 @@ export default function LegFields({
     <>
       <div className="flex gap-2">
         <div className="min-w-0 flex-1">
-          <PlaceField tripKey={tripKey} label="From" day={draft.leavesDay} afterItemId={afterItemId} kind={transport} value={draft.from} onPick={(from) => onChange({ from })} onClear={() => onChange({ from: null })} />
+          <PlaceField tripKey={tripKey} label="From" day={draft.leavesDay} afterItemId={afterItemId} kind={transport} value={draft.from} onPick={(from, fromZone) => onChange({ from, fromZone })} onClear={() => onChange({ from: null, fromZone: null })} />
         </div>
         <div className="min-w-0 flex-1">
-          <PlaceField tripKey={tripKey} label="To" day={draft.landsDay} kind={transport} value={draft.to} onPick={(to) => onChange({ to })} onClear={() => onChange({ to: null })} />
+          <PlaceField tripKey={tripKey} label="To" day={draft.landsDay} kind={transport} value={draft.to} onPick={(to, toZone) => onChange({ to, toZone })} onClear={() => onChange({ to: null, toZone: null })} />
         </div>
       </div>
       <div className="mt-2 flex gap-2">
-        <DayTime word="Leaves" legend={timeLegend("Leaves", draft.from)} days={days} day={draft.leavesDay} time={draft.leavesTime} onDay={leavesOn} onTime={(leavesTime) => onChange({ leavesTime })} />
-        <DayTime word="Lands" legend={timeLegend("Lands", draft.to)} days={days} day={draft.landsDay} time={draft.landsTime} onDay={(landsDay) => onChange({ landsDay })} onTime={(landsTime) => onChange({ landsTime })} />
+        <DayTime word="Leaves" legend={timeLegend("Leaves", draft.from, draft.fromZone)} days={days} day={draft.leavesDay} time={draft.leavesTime} onDay={leavesOn} onTime={(leavesTime) => onChange({ leavesTime })} />
+        <DayTime word="Lands" legend={timeLegend("Lands", draft.to, draft.toZone)} days={days} day={draft.landsDay} time={draft.landsTime} onDay={(landsDay) => onChange({ landsDay })} onTime={(landsTime) => onChange({ landsTime })} />
       </div>
       <label className={`mt-2 ${labelClass}`}>
         {word} number, booking code (optional)

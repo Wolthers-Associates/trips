@@ -6,7 +6,8 @@ const TEXT_URL = "https://places.googleapis.com/v1/places:searchText";
 const FIELD_MASK =
   "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents,places.types";
 
-export type TextHit = PlaceHit & { town: string | null; types?: string[] };
+/** `zone`: the IANA zone where the place is, added by the server action (tz-lookup stays off the client). */
+export type TextHit = PlaceHit & { town: string | null; types?: string[]; zone?: string | null };
 
 /** A search for a flight's airports or a train's stations. */
 export type TransportKind = "airport" | "station";

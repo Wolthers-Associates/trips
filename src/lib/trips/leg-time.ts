@@ -39,9 +39,9 @@ export function zoneCity(zone: string): string {
   return ACCENTS[city] ?? city;
 }
 
-/** "Zürich time": the place's town, else the zone's city. */
+/** "Zürich time": the zone's city (an airport's town can be a suburb, "Kloten"), else the place's town. */
 export function clockLabel(place: Place | null | undefined, zone: string | null | undefined): string {
-  const name = place?.town || (zone ? zoneCity(zone) : "");
+  const name = (zone ? zoneCity(zone) : "") || place?.town || "";
   return name ? `${name} time` : "";
 }
 

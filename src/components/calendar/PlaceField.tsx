@@ -9,7 +9,8 @@ import { fieldClass, labelClass } from "./sheet-form";
 const toPlace = (h: TextHit): BlockPlace => ({ name: h.name, placeId: h.placeId, lat: h.lat, lng: h.lng, town: h.town, types: h.types ?? null });
 
 // One place search in a sheet: Google, after 300 ms and at least 3 letters, biased to where the day is and, for a
-// flight or train, to airports or stations. The picked place's name stays in the box; typing again searches again.
+// flight or train, to airports or stations. The picked place's name stays in the box; typing over it forgets the
+// place (onClear) and searches again. `onPick` also gets the place's zone, from the server.
 export default function PlaceField({
   tripKey,
   label,
@@ -28,8 +29,8 @@ export default function PlaceField({
   kind?: TransportKind;
   value: BlockPlace | null;
   placeholder?: string;
-  onPick: (place: BlockPlace) => void;
-  /** The box was emptied. */
+  onPick: (place: BlockPlace, zone: string | null) => void;
+  /** The picked place was typed over or the box emptied: nothing is picked any more. */
   onClear?: () => void;
 }) {
   const [query, setQuery] = useState(value?.name ?? "");
@@ -62,7 +63,7 @@ export default function PlaceField({
   function pick(h: TextHit) {
     setPicked(h.name);
     setQuery(h.name);
-    onPick(toPlace(h));
+    onPick(toPlace(h), h.zone ?? null);
   }
 
   const note = "mt-1 text-sm text-cal-ink-3 sm:text-[11px]";
@@ -73,8 +74,12 @@ export default function PlaceField({
         <input
           value={query}
           onChange={(e) => {
-            setQuery(e.target.value);
-            if (!e.target.value.trim()) onClear?.();
+            const text = e.target.value;
+            setQuery(text);
+            if (text !== picked && (picked !== null || !text.trim())) {
+              setPicked(null);
+              onClear?.();
+            }
           }}
           placeholder={placeholder}
           autoComplete="off"

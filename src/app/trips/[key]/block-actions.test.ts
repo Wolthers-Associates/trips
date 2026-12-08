@@ -289,6 +289,15 @@ describe("block actions", () => {
       expect(body.includedType).toBe("lodging");
     });
 
+    it("gives each hit the clock it is on, and asks for airports when told to", async () => {
+      const zrh = { id: "zrh", displayName: { text: "Zürich Airport" }, formattedAddress: "Kloten", location: { latitude: 47.46, longitude: 8.55 }, addressComponents: [{ longText: "Kloten", types: ["locality"] }], types: ["airport"] };
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ places: [zrh] }) } as Response);
+      seed();
+      const res = await searchPlacesTextAction("K", "zurich", { lodging: false, day: "2026-12-14", kind: "airport" });
+      expect(res).toMatchObject({ ok: true, value: [{ placeId: "zrh", town: "Kloten", zone: "Europe/Zurich" }] });
+      expect(JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string).includedType).toBe("airport");
+    });
+
     it("biases to the after-item's place first", async () => {
       const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(googleOk);
       seed([
