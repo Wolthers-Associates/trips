@@ -17,7 +17,7 @@ type Host = { name: string; role: string | null };
 
 type Row = { companyId: string; name: string; detail: string };
 
-/** A phone: 600px and under, where the list has the screen to itself and a tap anywhere on a row ticks it. */
+/** A phone: 600px and under, where the list is a sheet over the calendar and a tap anywhere on a row ticks it. */
 const isPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 600px)").matches;
 
 function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
@@ -40,14 +40,17 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
 
 // Staff only: suppliers ranked by bags shipped to this client (from sys
 // contracts), plus any supplier to introduce. Tick and plan, or drag into a day.
-// On a phone (600px and under) it has the screen to itself (PhoneViewSwitch):
-// no frame, the rows as one tight card, and Plan route pinned to the bottom.
+// On a phone (600px and under) it sits in a sheet over the calendar (SupplierSheet,
+// which names it): no frame, the rows as one tight card, and Plan route pinned to
+// the bottom of the sheet; at the sheet's peek, Plan route alone.
 export default function SupplierPanel({
   tripKey,
   suggestions,
   planned = [],
   hosts = {},
   onTicked,
+  peek = false,
+  onPlanned,
 }: {
   tripKey: string;
   suggestions: SupplierSuggestion[];
@@ -55,8 +58,12 @@ export default function SupplierPanel({
   planned?: { companyId: string; name: string }[];
   /** The host of each company's visit on this trip, for the hover card. */
   hosts?: Record<string, Host>;
-  /** Told how many suppliers are ticked, now and on every change (the phone's Suppliers badge). */
+  /** Told how many suppliers are ticked, now and on every change (counted on the phone's supplier sheet). */
   onTicked?: (count: number) => void;
+  /** On a phone, the sheet is at its peek: Plan route (and its report) only. */
+  peek?: boolean;
+  /** A route was planned. */
+  onPlanned?: () => void;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(() => [...new Set(planned.map((p) => p.companyId))]);
@@ -130,14 +137,15 @@ export default function SupplierPanel({
         ...planned.unscheduled.map((u) => `${u.name}: didn't fit in the trip's days`),
         ...(planned.skippedDays.length ? [skippedDaysNote(planned.skippedDays)] : []),
       ]);
+      onPlanned?.();
       router.refresh();
     });
   }
 
   return (
-    <div className="flex flex-col rounded-xl border border-cal-border bg-cal-panel lg:h-full lg:min-h-0 lg:rounded-none lg:border-0 max-[600px]:rounded-none max-[600px]:border-0 max-[600px]:bg-transparent">
-      <div data-scroll className="p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto max-[600px]:px-0 max-[600px]:pt-0">
-      <h3 className="text-xs font-semibold max-[600px]:mb-2 max-[600px]:text-[15px]">Suggested suppliers</h3>
+    <div className="flex flex-col rounded-xl border border-cal-border bg-cal-panel lg:h-full lg:min-h-0 lg:rounded-none lg:border-0 max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:rounded-none max-[600px]:border-0 max-[600px]:bg-transparent">
+      <div data-scroll className={`p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:overflow-y-auto max-[600px]:overscroll-contain max-[600px]:pt-0 ${peek ? "max-[600px]:hidden" : ""}`}>
+      <h3 className="text-xs font-semibold max-[600px]:hidden">Suggested suppliers</h3>
       <p className="text-[11px] text-cal-ink-3 max-[600px]:hidden">Ranked by bags shipped to this client, from sys contracts</p>
       {rows.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
       {rows.length > 0 && (
@@ -167,7 +175,7 @@ export default function SupplierPanel({
         </ul>
       )}
       </div>
-      <div className="flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:sticky max-[600px]:bottom-0 max-[600px]:z-10 max-[600px]:-mx-3 max-[600px]:border-t max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3 max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:pt-2.5">
+      <div data-plan-route="" className={`flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:border-t max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3 max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:pt-2.5 ${peek ? "max-[600px]:border-t-0" : ""}`}>
       <button
         onClick={plan}
         disabled={pending || selected.length === 0}

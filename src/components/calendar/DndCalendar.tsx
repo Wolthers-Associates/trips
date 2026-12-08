@@ -17,11 +17,11 @@ import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
 import LegPanel from "./LegPanel";
 import PhoneSheet from "./PhoneSheet";
-import PhoneViewSwitch, { flipScrollTop, type PhoneView } from "./PhoneViewSwitch";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
+import SupplierSheet from "./SupplierSheet";
 import VisitHostPicker from "./VisitHostPicker";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
@@ -283,21 +283,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     drawerRef.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   }
   const toSuppliers = () => setView({ kind: "suppliers" });
-  // On a phone the calendar and the supplier list take turns on the whole screen (PhoneViewSwitch).
-  const [phoneView, setPhoneView] = useState<PhoneView>("calendar");
+  // How many suppliers are ticked for Plan route: on a phone, counted on the supplier sheet's line.
   const [ticked, setTicked] = useState(0);
-  const body = useRef<HTMLDivElement>(null);
-  function flip(next: PhoneView) {
-    if (next === phoneView) return;
-    toSuppliers();
-    setPhoneView(next);
-    // Past the top of the views, the new one starts at its top, just under the pinned rows.
-    const el = body.current;
-    if (!el) return;
-    const pinned = parseFloat(getComputedStyle(el).getPropertyValue("--pin-days")) || 0;
-    const top = flipScrollTop(el.getBoundingClientRect().top, window.scrollY, pinned);
-    if (top !== null) window.scrollTo({ top });
-  }
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
     view.kind === "find" && view.purpose.kind === "hotel"
@@ -387,12 +374,11 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
 
   return (
     <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
-      <PhoneViewSwitch view={phoneView} onChange={flip} ticked={ticked} />
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
-      <div ref={body} className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div
           aria-busy={pending}
-          className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""} ${phoneView === "calendar" ? "" : "max-[600px]:hidden"}`}
+          className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}
         >
           {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
           <WeekGrid
@@ -473,17 +459,21 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               </FindPlacePanel>
             </PhoneSheet>
           )}
-          <div
-            hidden={drawer !== "suppliers"}
-            className={drawer === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
-          >
-            <SupplierPanel
-              onTicked={setTicked}
-              tripKey={trip.key}
-              suggestions={suggestions}
-              hosts={hosts}
-              planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
-            />
+          {/* On a phone the list is a sheet over the calendar, under the other sheets (z-40), which open over it. */}
+          <div hidden={drawer !== "suppliers"} className={drawer === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
+            <SupplierSheet ticked={ticked}>
+              {(sheet) => (
+                <SupplierPanel
+                  onTicked={setTicked}
+                  peek={sheet.peek}
+                  onPlanned={sheet.toPeek}
+                  tripKey={trip.key}
+                  suggestions={suggestions}
+                  hosts={hosts}
+                  planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
+                />
+              )}
+            </SupplierSheet>
             {side}
           </div>
         </SideDrawer>

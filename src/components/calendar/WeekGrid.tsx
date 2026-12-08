@@ -15,11 +15,13 @@ export type OvernightRenderer = (day: string, overnight: PlanItem | undefined) =
 
 // The day names and the hotel row never scroll; they only keep the gutter. On a
 // phone they're pinned, the day names under the trip's name (--pin-days, see
-// globals.css) and the hotels to the bottom of the screen, and they follow the
-// hours sideways (they don't scroll themselves).
+// globals.css) and the hotels to the bottom of the screen, or just above the staff's
+// supplier sheet at its peek (--peek-h; they run --peek-tuck further down behind its
+// rounded corners), and they follow the hours sideways (they don't scroll themselves).
 const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable] max-[600px]:sticky max-[600px]:z-10 max-[600px]:overflow-x-hidden max-[600px]:bg-cal-card";
 const DAY_NAMES = "max-[600px]:top-[var(--pin-days,0px)] max-[600px]:transition-[top] max-[600px]:duration-200 motion-reduce:transition-none";
-const HOTELS = "max-[600px]:bottom-0 max-[600px]:shadow-[0_-6px_12px_-8px_rgb(0_0_0/0.35)]";
+const HOTELS =
+  "max-[600px]:bottom-[calc(var(--peek-h,0px)_-_var(--peek-tuck,0px))] max-[600px]:pb-(--peek-tuck) max-[600px]:shadow-[0_-6px_12px_-8px_rgb(0_0_0/0.35)]";
 
 // How far into its lane a raised drive starts, so the block under it keeps its title.
 const RAISED_INSET = 0.45;
