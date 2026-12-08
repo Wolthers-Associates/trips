@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl, returnDriveFrom } from "./chain";
+import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl, nightTown, returnDriveFrom } from "./chain";
 
 const gru = { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" };
 const tivoli = { label: "Tivoli", lat: -21.3, lng: -46.7, town: "Guaxupé" };
@@ -173,5 +173,26 @@ describe("drives around flights and trains (spec 7.4)", () => {
   it("gives no return-drive stop on the day an overnight flight leaves", () => {
     const evening = item({ id: "e", day: "2026-09-14", kind: "drive", sort: 2 });
     expect(returnDriveFrom([...group, evening], evening, trip)).toBeNull();
+  });
+});
+
+describe("nightTown", () => {
+  const zurich = { label: "Hotel Zürich", lat: 47.37, lng: 8.54, town: "Zürich" };
+  const zrh = { label: "Zurich Airport", lat: 47.46, lng: 8.55, town: "Kloten" };
+  const cph = { label: "Copenhagen Airport", lat: 55.62, lng: 12.65, town: "Kastrup" };
+
+  it("is the town of the day's last place", () => {
+    expect(nightTown([visit("2026-12-14", 540, 660)], "2026-12-14")).toBe("Guaxupé");
+  });
+
+  it("is where a flight lands when the day ends with it", () => {
+    const meeting = item({ id: "m", day: "2026-12-17", kind: "visit", startMin: 540, endMin: 600, place: zurich });
+    const hop = item({ id: "f", day: "2026-12-17", kind: "flight", startMin: 1000, endMin: 1110, place: zrh, toPlace: cph });
+    expect(nightTown([meeting, hop], "2026-12-17")).toBe("Kastrup");
+  });
+
+  it("is where an overnight flight lands, on its landing day", () => {
+    const long = item({ id: "f", day: "2026-12-16", endDay: "2026-12-17", kind: "flight", startMin: 1300, endMin: 425, place: gru, toPlace: zrh });
+    expect(nightTown([long], "2026-12-17")).toBe("Kloten");
   });
 });

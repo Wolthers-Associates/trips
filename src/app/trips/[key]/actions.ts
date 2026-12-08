@@ -19,7 +19,7 @@ import { rankPlaces, type PlaceHit, type RankedPlace } from "@/lib/places/rank";
 import { searchPlaces } from "@/lib/places/search";
 import type { LatLng } from "@/lib/routing/google";
 import { formatClock } from "@/lib/trips/format";
-import type { TripStage, VisitStatus } from "@/lib/trips/types";
+import type { PlanItem, TripStage, VisitStatus } from "@/lib/trips/types";
 import { TRIP_KEY_PATTERN } from "@/app/trips/new/validate";
 import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,7 +27,10 @@ import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 import { blocksOfGroup } from "@/lib/planner/membership";
+import { nightTown } from "@/lib/planner/chain";
+import { exitPlace } from "@/lib/planner/drives";
 import { replanFor } from "@/lib/planner/replan-scope";
+import { itemsOnDay } from "@/lib/trips/segments";
 import type { BlockAt } from "@/lib/trips/blocks";
 
 export async function planTripAction(key: string, companyIds: string[], replace: boolean): Promise<ActionResult<PlanTripResult>> {
@@ -415,15 +418,18 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget): Pro
     await requireStaff();
     const { tripId } = await tripForKey(key);
     const trip = await loadTripView(tripId, { kind: "public" });
-    const day = trip.items
-      .filter((i) => i.day === target.day && i.place && i.kind !== "drive" && i.kind !== "overnight")
+    // A flight or train over midnight has a piece on each of its days (itemsOnDay).
+    const day = itemsOnDay(trip.items, target.day)
+      .filter((i) => i.place && i.kind !== "drive" && i.kind !== "overnight")
       .sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
+    // Where the group is after a block: a flight's or train's To, else its place.
+    const after = (b: PlanItem | undefined) => (b ? exitPlace(b) : undefined);
     let near: LatLng | null | undefined;
     if (target.kind === "hotel") {
-      near = blocksOfGroup(day, target.groupId).pop()?.place;
+      near = after(blocksOfGroup(day, target.groupId).pop());
     } else {
       const meal = trip.items.find((i) => i.id === target.itemId);
-      near = meal?.place ?? day.filter((i) => (i.startMin ?? 0) <= (meal?.startMin ?? 0) && i.id !== meal?.id).pop()?.place;
+      near = meal?.place ?? after(day.filter((i) => (i.startMin ?? 0) <= (meal?.startMin ?? 0) && i.id !== meal?.id).pop());
     }
     if (!near) return [];
 
@@ -444,7 +450,7 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
     const { tripId } = await tripForKey(key);
     const admin = createAdminClient();
     const trip = await loadTripView(tripId, { kind: "public" });
-    const town = hit.town ?? blocksOfGroup(trip.items, groupId).filter((i) => i.day === day && i.place?.town).pop()?.place?.town ?? null;
+    const town = hit.town ?? nightTown(blocksOfGroup(trip.items, groupId), day);
     await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
     await admin.from("trip_plan_items").insert({
       trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hotelName(hit.name, town)}`,

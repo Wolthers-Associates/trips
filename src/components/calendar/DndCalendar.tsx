@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
-import { driveWarnings } from "@/lib/planner/chain";
+import { driveWarnings, nightTown } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
@@ -301,7 +301,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
     view.kind === "find" && view.purpose.kind === "hotel"
-      ? (blocksOfGroup(trip.items, view.purpose.groupId).filter((i) => i.day === view.purpose.day && i.place?.town).pop()?.place?.town ?? null)
+      ? nightTown(blocksOfGroup(trip.items, view.purpose.groupId), view.purpose.day)
       : null;
   // Stable between renders, so PlacesPanel only searches again when the view changes.
   const placeTarget = useMemo<PlaceTarget | null>(() => {

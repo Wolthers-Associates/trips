@@ -53,6 +53,14 @@ export function dayEnds(
 }
 
 /**
+ * The town a hotel night after `day` is in: the town of the day's last place, where a flight or train lands
+ * when the day ends with one (its To, not where it left from).
+ */
+export function nightTown(groupItems: PlanItem[], day: string): string | null {
+  return itemsOnDay(groupItems, day).map(exitPlace).filter((p) => p?.town).pop()?.town ?? null;
+}
+
+/**
  * The last stop of the day, when `drive` is the day's evening drive back to the trip's end (or start): the one
  * a drop-off there would take away. Null for any other drive.
  */

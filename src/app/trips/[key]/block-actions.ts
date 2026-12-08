@@ -8,6 +8,7 @@ import { daysOf } from "@/lib/trips/legs";
 import { timeZoneAt } from "@/lib/trips/time-zone";
 import { timeToMin } from "@/lib/trips/load";
 import { isPlaceKind, type PlaceKind } from "@/lib/trips/types";
+import { itemsOnDay } from "@/lib/trips/segments";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadTripView } from "@/lib/trips/load";
 import { blocksOfGroup } from "@/lib/planner/membership";
@@ -147,10 +148,11 @@ export async function searchPlacesTextAction(
     const trip = await loadTripView(tripId, { kind: "public" });
     const mainGroup = trip.groups[0]?.id;
     const items = mainGroup ? blocksOfGroup(trip.items, mainGroup) : [];
-    const dayItems = items.filter((i) => i.day === opts.day);
+    // Where the day ends: after a flight or train, where it lands.
+    const last = placedBlocks(itemsOnDay(items, opts.day)).at(-1);
     const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
     const bias: LatLng | null =
-      (after ? exitPlace(after) : null) ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
+      (after ? exitPlace(after) : null) ?? (last ? exitPlace(last) : null) ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
     const hits = await searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind });
     // Each hit's clock, so a sheet can say "Leaves (Zürich time)" before anything is saved.
     return hits.map((h) => ({ ...h, zone: timeZoneAt(h) }));
