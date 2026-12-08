@@ -56,14 +56,14 @@ describe("VisitPopover", () => {
     expect(screen.queryByRole("combobox", { name: "Hosted by" })).toBeNull();
   });
 
-  it("Save status saves status and note only", async () => {
+  it("Save changes saves status and note only", async () => {
     hover(true);
     h.status.mockResolvedValue({ ok: true });
     const onClose = vi.fn();
     render(<VisitPopover item={item} tripKey="K" onClose={onClose} />);
     fireEvent.click(screen.getByRole("radio", { name: "Confirmed" }));
     fireEvent.change(screen.getByPlaceholderText(/Note, e.g./), { target: { value: "by phone" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save status" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(h.status).toHaveBeenCalledWith("i1", "confirmed", "by phone"));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(h.host).not.toHaveBeenCalled();

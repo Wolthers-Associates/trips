@@ -68,6 +68,7 @@ describe("calendar actions", () => {
     expect(await setVisitTimesAction("i1", 720, 600)).toEqual({ ok: false, error: "Ends before it starts." });
     expect(await setVisitTimesAction("i1", 600, 1500)).toEqual({ ok: false, error: "Ends before it starts." });
     expect(await setVisitTimesAction("i1", 600.5, 700)).toEqual({ ok: false, error: "Ends before it starts." });
+    expect(await setVisitTimesAction("i1", 1439, 1440)).toEqual({ ok: false, error: "Ends before it starts." });
     fake.tables.trip_plan_items[0].kind = "drive";
     expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: false, error: "Only meetings have their times set here." });
     fake.tables.trip_plan_items[0].kind = "visit";

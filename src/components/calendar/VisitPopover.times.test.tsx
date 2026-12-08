@@ -19,7 +19,7 @@ const visit = item({ id: "v1", kind: "visit", title: "Cooxupé", companyId: null
 const starts = () => screen.getByLabelText("Starts") as HTMLInputElement;
 const ends = () => screen.getByLabelText("Ends") as HTMLInputElement;
 const allDay = () => screen.getByRole("checkbox", { name: "All day" }) as HTMLInputElement;
-const save = () => fireEvent.click(screen.getByRole("button", { name: "Save status" }));
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
 beforeEach(() => {
   h.times.mockResolvedValue({ ok: true });
@@ -86,5 +86,14 @@ describe("VisitPopover times", () => {
     save();
     expect(await screen.findByText("Ends before it starts.")).toBeInTheDocument();
     expect(h.status).not.toHaveBeenCalled();
+  });
+
+  it("refreshes after the times save even when the status save then fails", async () => {
+    h.status.mockResolvedValue({ ok: false, error: "nope" });
+    render(<VisitPopover item={visit} tripKey="K" onClose={() => {}} />);
+    fireEvent.change(ends(), { target: { value: "12:00" } });
+    save();
+    expect(await screen.findByText("nope")).toBeInTheDocument();
+    expect(h.refresh).toHaveBeenCalled();
   });
 });

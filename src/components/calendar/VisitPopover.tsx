@@ -85,6 +85,8 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
       const timed = await setVisitTimesAction(item.id, startMin, endMin);
       if (!timed.ok) return setError(timed.error);
+      // The times are saved; show them even if the status save below fails.
+      router.refresh();
     }
     const result = await setVisitStatusAction(item.id, status, note);
     if (!result.ok) return setError(result.error);
@@ -146,8 +148,8 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
             onClick={() => start(saveAll)}
             className="w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
           >
-            {/* Not just "Save": a note's screen has its own. */}
-            {pending ? "Saving…" : "Save status"}
+            {/* Saves status, note and times. Not just "Save": a note's screen has its own. */}
+            {pending ? "Saving…" : "Save changes"}
           </button>
         </>
       }
