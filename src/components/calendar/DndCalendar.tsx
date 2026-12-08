@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings, nightTown } from "@/lib/planner/chain";
@@ -17,11 +17,11 @@ import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
 import LegPanel from "./LegPanel";
 import PhoneSheet from "./PhoneSheet";
-import PhoneViewSwitch, { flipScrollTop, type PhoneView } from "./PhoneViewSwitch";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
+import SupplierSheet from "./SupplierSheet";
 import VisitHostPicker from "./VisitHostPicker";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
@@ -71,6 +71,12 @@ export function dragPreview(item: { startMin: number | null; endMin: number | nu
   if (item.endMin == null) return formatClock(start);
   return `${formatClock(start)}–${formatClock(Math.min(1439, start + item.endMin - item.startMin))}`;
 }
+
+/**
+ * A carried block's layer: over the phone's supplier sheet (z-35, which slides away meanwhile) and the pinned
+ * rows, under the z-40 sheets.
+ */
+export const LIFTED_Z = 36;
 
 /** On a touch screen, how long a finger rests on a block before it lifts to be dragged; moving sooner scrolls. */
 export const HOLD_MS = 300;
@@ -138,7 +144,7 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
   const touching = useRef(false);
   const style: React.CSSProperties = {
     ...box,
-    ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 30 } : {}),
+    ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: LIFTED_Z } : {}),
     cursor: movable ? "grab" : "default",
   };
   const landing = isDragging && transform ? dragPreview(item, transform.y, pxPerHour) : null;
@@ -283,21 +289,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     drawerRef.current?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   }
   const toSuppliers = () => setView({ kind: "suppliers" });
-  // On a phone the calendar and the supplier list take turns on the whole screen (PhoneViewSwitch).
-  const [phoneView, setPhoneView] = useState<PhoneView>("calendar");
+  // How many suppliers are ticked for Plan route: on a phone, counted on the supplier sheet's line.
   const [ticked, setTicked] = useState(0);
-  const body = useRef<HTMLDivElement>(null);
-  function flip(next: PhoneView) {
-    if (next === phoneView) return;
-    toSuppliers();
-    setPhoneView(next);
-    // Past the top of the views, the new one starts at its top, just under the pinned rows.
-    const el = body.current;
-    if (!el) return;
-    const pinned = parseFloat(getComputedStyle(el).getPropertyValue("--pin-days")) || 0;
-    const top = flipScrollTop(el.getBoundingClientRect().top, window.scrollY, pinned);
-    if (top !== null) window.scrollTo({ top });
-  }
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
     view.kind === "find" && view.purpose.kind === "hotel"
@@ -328,9 +321,29 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
   const [panelDrag, setPanelDrag] = useState<string | null>(null);
+  // A block on the grid is being moved (not just held for its menu): on a phone the supplier sheet slides
+  // away meanwhile, so the bottom of the screen, where the page scrolls on its own, is calendar.
+  const [carrying, setCarrying] = useState(false);
+  function onDragMove({ active, delta }: DragMoveEvent) {
+    if (!carrying && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) >= STILL_PX) setCarrying(true);
+  }
+  function dragDone() {
+    setPanelDrag(null);
+    setCarrying(false);
+  }
   // Who hosts each company's visit on this trip, for the supplier hover card.
-  const hosts: Record<string, { name: string; role: string | null }> = {};
-  for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) hosts[i.companyId] = { name: i.hostName, role: i.hostRole };
+  // Both kept from render to render (memo): SupplierPanel is memoised, and the phone's supplier sheet asks
+  // for it again on every move of a finger on its handle.
+  const hosts = useMemo(() => {
+    const byCompany: Record<string, { name: string; role: string | null }> = {};
+    for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) byCompany[i.companyId] = { name: i.hostName, role: i.hostRole };
+    return byCompany;
+  }, [trip.items]);
+  // Companies already visited in the plan, ticked in the list.
+  const planned = useMemo(
+    () => trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : [])),
+    [trip.items],
+  );
 
   function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = String(active.id);
@@ -341,7 +354,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   }
 
   function onDragEnd({ active, over, delta, activatorEvent }: DragEndEvent) {
-    setPanelDrag(null);
+    dragDone();
     // Held and let go in place on a touch screen: the block's menu, as a long press gave before.
     const touch = touchPoint(activatorEvent);
     if (touch && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) < STILL_PX) {
@@ -386,13 +399,12 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   }
 
   return (
-    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
-      <PhoneViewSwitch view={phoneView} onChange={flip} ticked={ticked} />
+    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
-      <div ref={body} className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div
           aria-busy={pending}
-          className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""} ${phoneView === "calendar" ? "" : "max-[600px]:hidden"}`}
+          className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}
         >
           {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
           <WeekGrid
@@ -473,17 +485,21 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               </FindPlacePanel>
             </PhoneSheet>
           )}
-          <div
-            hidden={drawer !== "suppliers"}
-            className={drawer === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
-          >
-            <SupplierPanel
-              onTicked={setTicked}
-              tripKey={trip.key}
-              suggestions={suggestions}
-              hosts={hosts}
-              planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
-            />
+          {/* On a phone the list is a sheet over the calendar, under the other sheets (z-40), which open over it. */}
+          <div hidden={drawer !== "suppliers"} className={drawer === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
+            <SupplierSheet ticked={ticked} away={carrying}>
+              {(sheet) => (
+                <SupplierPanel
+                  onTicked={setTicked}
+                  peek={sheet.peek}
+                  onPlanned={sheet.toPeek}
+                  tripKey={trip.key}
+                  suggestions={suggestions}
+                  hosts={hosts}
+                  planned={planned}
+                />
+              )}
+            </SupplierSheet>
             {side}
           </div>
         </SideDrawer>

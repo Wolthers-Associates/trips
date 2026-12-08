@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SelectionPanel from "./SelectionPanel";
-import { CLOSE_DRAG_PX } from "./PhoneSheet";
+import { CLOSE_DRAG_PX, FULL_HEIGHT } from "./PhoneSheet";
 
 // jsdom has no PointerEvent: a MouseEvent carries clientY.
 class TestPointerEvent extends MouseEvent {
@@ -39,7 +39,9 @@ describe("SelectionPanel", () => {
   it("on a phone is a drawer up to 70% of the screen, not the whole of it", () => {
     const { panel } = setup();
     expect(panel.className).toMatch(/\bbottom-\(--kb\)/);
-    expect(panel.className).toMatch(/max-h-\[min\(70dvh/);
+    expect(panel.className).toMatch(/max-h-\[var\(--sheet-max,min\(70dvh/);
+    // The full height is for phones only: the corner panel from `sm` up keeps its own.
+    expect(panel.className).toContain("max-sm:h-(--sheet-h)");
     expect(panel.className).not.toMatch(/\btop-/);
   });
 
@@ -59,6 +61,39 @@ describe("SelectionPanel", () => {
     fireEvent.pointerUp(handle, { clientY: 430 });
     expect(onClose).not.toHaveBeenCalled();
     expect(panel.style.transform).toBe("");
+  });
+
+  it("goes full height when pulled up, back to normal when pulled down from there, and closes from normal", () => {
+    const { onClose, panel, handle } = setup();
+    const pull = (by: number) => {
+      fireEvent.pointerDown(handle, { clientY: 400 });
+      fireEvent.pointerMove(handle, { clientY: 400 + by });
+      fireEvent.pointerUp(handle, { clientY: 400 + by });
+    };
+    pull(-100);
+    expect(panel).toHaveAttribute("data-sheet-size", "full");
+    expect(panel.style.getPropertyValue("--sheet-h")).toBe(FULL_HEIGHT);
+    pull(100);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(panel).toHaveAttribute("data-sheet-size", "normal");
+    pull(100);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its actions pinned at the bottom at full height", () => {
+    render(
+      <SelectionPanel label="Visit" onClose={() => {}} actions={<button>Save status</button>}>
+        <p>Long content</p>
+      </SelectionPanel>,
+    );
+    const panel = screen.getByRole("dialog", { name: "Visit" });
+    const handle = panel.querySelector<HTMLElement>("[data-sheet-handle]")!;
+    fireEvent.pointerDown(handle, { clientY: 400 });
+    fireEvent.pointerMove(handle, { clientY: 300 });
+    fireEvent.pointerUp(handle, { clientY: 300 });
+    expect(panel).toHaveAttribute("data-sheet-size", "full");
+    expect(panel.lastElementChild).toHaveAttribute("data-panel-actions");
+    expect(screen.getByText("Long content").parentElement!.className).toContain("flex-1");
   });
 
   it("closes on a tap on the dimmed calendar above it", () => {

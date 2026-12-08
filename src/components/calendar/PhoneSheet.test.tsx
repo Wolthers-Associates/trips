@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
-import PhoneSheet, { CLOSE_DRAG_PX } from "./PhoneSheet";
+import PhoneSheet, { CLOSE_DRAG_PX, FULL_HEIGHT, GROW_DRAG_PX } from "./PhoneSheet";
 
 // jsdom has no PointerEvent: a MouseEvent carries clientY.
 class TestPointerEvent extends MouseEvent {
@@ -9,6 +9,13 @@ class TestPointerEvent extends MouseEvent {
     super(type, init);
     this.pointerId = init.pointerId ?? 1;
   }
+}
+
+// Down on the handle at 400, moved by `by` (up is negative), and let go there.
+function pull(handle: HTMLElement, by: number) {
+  fireEvent.pointerDown(handle, { clientY: 400 });
+  fireEvent.pointerMove(handle, { clientY: 400 + by });
+  fireEvent.pointerUp(handle, { clientY: 400 + by });
 }
 
 describe("PhoneSheet", () => {
@@ -43,15 +50,47 @@ describe("PhoneSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("springs back after a short pull, and never moves up", () => {
+  it("springs back after a short pull either way", () => {
     const { onClose, sheet, handle } = setup();
     fireEvent.pointerDown(handle, { clientY: 400 });
-    fireEvent.pointerMove(handle, { clientY: 300 });
-    expect(sheet.style.transform).toBe("");
     fireEvent.pointerMove(handle, { clientY: 430 });
     fireEvent.pointerUp(handle, { clientY: 430 });
+    fireEvent.pointerDown(handle, { clientY: 400 });
+    fireEvent.pointerMove(handle, { clientY: 400 - GROW_DRAG_PX + 10 });
+    fireEvent.pointerUp(handle, { clientY: 400 - GROW_DRAG_PX + 10 });
     expect(onClose).not.toHaveBeenCalled();
     expect(sheet.style.transform).toBe("");
+    expect(sheet).toHaveAttribute("data-sheet-size", "normal");
+    expect(sheet.style.getPropertyValue("--sheet-h")).toBe("");
+  });
+
+  it("grows with the finger going up, up to the full height", () => {
+    const { sheet, handle } = setup();
+    fireEvent.pointerDown(handle, { clientY: 400 });
+    fireEvent.pointerMove(handle, { clientY: 370 });
+    expect(sheet.style.transform).toBe("");
+    expect(sheet.style.getPropertyValue("--sheet-h")).toBe(`min(30px, ${FULL_HEIGHT})`);
+    expect(sheet.style.getPropertyValue("--sheet-max")).toBe(FULL_HEIGHT);
+  });
+
+  it("goes full height when pulled up far enough", () => {
+    const { onClose, sheet, handle } = setup();
+    pull(handle, -100);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(sheet).toHaveAttribute("data-sheet-size", "full");
+    expect(sheet.style.getPropertyValue("--sheet-h")).toBe(FULL_HEIGHT);
+    expect(sheet.style.getPropertyValue("--sheet-max")).toBe(FULL_HEIGHT);
+  });
+
+  it("from full height, a pull down goes back to the normal height and stays open", () => {
+    const { onClose, sheet, handle } = setup();
+    pull(handle, -100);
+    pull(handle, 100);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(sheet).toHaveAttribute("data-sheet-size", "normal");
+    expect(sheet.style.getPropertyValue("--sheet-h")).toBe("");
+    pull(handle, 100);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("closes on a tap on the dimmed calendar above it", () => {

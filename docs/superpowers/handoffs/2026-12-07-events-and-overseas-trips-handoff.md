@@ -57,16 +57,16 @@ The event/overseas work itself: **planning only, nothing committed but this hand
 - `src/app/trips/[key]/block-actions.ts:19`: `addBlockAction` (add-a-leg and add-meeting actions go beside it).
 - `src/components/calendar/PlanBlock.tsx:9`: block colours (flight/train: a blue grey with an icon; event: its own colour; meeting: like a visit).
 - `src/components/calendar/menu-entries.ts`: `slotEntries` gains "Add a meeting…", "Add a leg (drive, train, flight)…", "Event…".
-- `src/components/calendar/PhoneViewSwitch.tsx` + `DndCalendar.tsx`: the switch label becomes Clients on these trips; a `ClientPanel` beside `SupplierPanel.tsx`.
+- `DndCalendar.tsx`: a `ClientPanel` beside `SupplierPanel.tsx`. **Update (follow-up A, 2026-12-07):** the phone's Calendar | Suppliers switch is gone; the supplier list is now a pull-up sheet over the calendar (`SupplierSheet.tsx`), so the planned "Clients" label on the switch no longer has a home. Phase (b)'s Clients view needs a new one on phones, e.g. a second list in the supplier sheet (a Suppliers | Clients choice on its line): to be decided with Daniel.
 - `src/lib/suppliers/suggest.ts` → a `src/lib/clients/suggest.ts` for "Worth meeting".
 - The itinerary view and the email overview (`src/components/itinerary/`, `src/lib/email/overview`) must show trains, flights, meetings and events too.
 
 ## Codebase anchors
 
-- [`src/components/calendar/DndCalendar.tsx`](../../../src/components/calendar/DndCalendar.tsx): staff calendar; `flip()` + `PhoneViewSwitch` near the top of the component; `SideDrawer` with `SupplierPanel` at the bottom.
+- [`src/components/calendar/DndCalendar.tsx`](../../../src/components/calendar/DndCalendar.tsx): staff calendar; `SideDrawer` at the bottom with `SupplierSheet` (on phones: the supplier list as a pull-up sheet over the calendar; from 601px: `display: contents`) wrapping `SupplierPanel`. A carried block sets `carrying`, which slides the sheet away.
 - [`src/components/calendar/WeekGrid.tsx`](../../../src/components/calendar/WeekGrid.tsx): the grid; on phones `--days` / `--day-min` sit on the OUTER div (a custom property using `var()` resolves where it's declared: putting `--days` on the rows broke the layout once today).
 - [`src/components/calendar/SelectionPanel.tsx`](../../../src/components/calendar/SelectionPanel.tsx): phone drawer / desktop corner panel, with the `actions` slot for pinned buttons.
-- [`src/components/calendar/PhoneSheet.tsx`](../../../src/components/calendar/PhoneSheet.tsx): the phone sheet for search panels (`useKeyboardInset`, `usePullToClose`).
+- [`src/components/calendar/PhoneSheet.tsx`](../../../src/components/calendar/PhoneSheet.tsx): the phone sheet for search panels (`useKeyboardInset`, and `useSheetDrag`: the handle drags up to full height and down to normal or closed, shared by `SelectionPanel` and `SupplierSheet`).
 - [`src/components/calendar/usePlanMenus.tsx`](../../../src/components/calendar/usePlanMenus.tsx): `openSlot`, `openBlock`, `openNight`.
 - [`src/app/trips/[key]/calendar/page.tsx`](../../../src/app/trips/[key]/calendar/page.tsx): server page; `suggestSuppliers(clientIds, tripCountry(...))` at line ~52.
 - [`src/app/dev/calendar/page.tsx`](../../../src/app/dev/calendar/page.tsx): the calendar with sample data, no sign-in or DB (dev only): use it to check layouts (`npx next dev -p 3100`, then headless Chrome at 390×844).

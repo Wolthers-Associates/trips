@@ -111,7 +111,7 @@ describe("VisitPopover notes", () => {
 
   it("has no Notes section, and asks for none, on a free-text visit", async () => {
     show(freeTextVisit);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save status" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument());
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("Loading notes…")).toBeNull();
     expect(notesCalls()).toEqual([]);
@@ -126,7 +126,7 @@ describe("VisitPopover notes", () => {
     expect(await screen.findByText("Couldn't load notes.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Notes" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Confirmed" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save status" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(h.setStatus).toHaveBeenCalledWith("v1", "confirmed", ""));
   });
 
@@ -154,10 +154,10 @@ describe("VisitPopover notes", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("calls its own Save button Save status, so it isn't taken for a note's Save", async () => {
+  it("calls its own Save button Save changes, so it isn't taken for a note's Save", async () => {
     show();
     await screen.findByRole("region", { name: "Notes" });
-    expect(screen.getByRole("button", { name: "Save status" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
     // The composer's Save is the only one called Save.
     expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);

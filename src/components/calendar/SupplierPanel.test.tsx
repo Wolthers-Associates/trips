@@ -7,6 +7,7 @@ import { DndContext } from "@dnd-kit/core";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/trips/[key]/actions", () => ({ planTripAction: vi.fn() }));
 
+import { planTripAction } from "@/app/trips/[key]/actions";
 import SupplierPanel from "./SupplierPanel";
 
 describe("SupplierPanel", () => {
@@ -54,6 +55,26 @@ describe("SupplierPanel", () => {
       fireEvent.click(screen.getByText("Grano"));
       expect(screen.getByRole("checkbox", { name: "Include Grano" })).toBeChecked();
       expect(onTicked).toHaveBeenLastCalledWith(1);
+    });
+
+    it("at the sheet's peek shows Plan route only, the list and the search hidden", () => {
+      const { container, rerender } = render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} peek /></DndContext>);
+      const list = container.querySelector<HTMLElement>("[data-scroll]")!;
+      expect(list).toHaveClass("max-[600px]:hidden");
+      expect(list).toContainElement(screen.getByPlaceholderText("+ Add a supplier"));
+      expect(list).not.toContainElement(screen.getByRole("button", { name: /^Plan route/ }));
+      rerender(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
+      expect(list).not.toHaveClass("max-[600px]:hidden");
+      // The sheet names the list on a phone.
+      expect(screen.getByRole("heading", { name: "Suggested suppliers" })).toHaveClass("max-[600px]:hidden");
+    });
+
+    it("says when a route was planned, so the sheet can drop to its peek and show it", async () => {
+      vi.mocked(planTripAction).mockResolvedValue({ ok: true, value: { status: "planned", unlocated: [], unscheduled: [], skippedDays: [] } } as never);
+      const onPlanned = vi.fn();
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} planned={[{ companyId: "a", name: "Grano" }]} onPlanned={onPlanned} /></DndContext>);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Plan route/ })));
+      expect(onPlanned).toHaveBeenCalledTimes(1);
     });
 
     it("leaves a click on the name alone on a wider screen, where the name is for dragging", () => {

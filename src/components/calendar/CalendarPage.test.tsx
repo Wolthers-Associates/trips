@@ -44,7 +44,7 @@ vi.mock("@/app/trips/[key]/leg-actions", () => ({
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CalendarPage from "./CalendarPage";
-import { HOLD_MS } from "./DndCalendar";
+import { HOLD_MS, LIFTED_Z } from "./DndCalendar";
 
 const bar = <nav aria-label="Main">The bar</nav>;
 const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).closest<HTMLElement>("[data-trip-header]")!;
@@ -130,44 +130,33 @@ describe("CalendarPage", () => {
       expect(headerLine().parentElement!.className).toContain("max-[600px]:overflow-visible");
     });
 
-    it("has the switch's height in the pins for staff only", () => {
+    it("pins rows for everyone, with no Calendar | Suppliers switch", () => {
       const staff = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
-      expect(root()).toHaveAttribute("data-pins");
-      expect(root()).toHaveAttribute("data-switch");
-      staff.unmount();
-      render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
       expect(root()).toHaveAttribute("data-pins");
       expect(root()).not.toHaveAttribute("data-switch");
       expect(screen.queryByRole("group", { name: "View" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Calendar" })).toBeNull();
+      staff.unmount();
+      render(<CalendarPage trip={johJohTrip()} isStaff={false} bar={bar} />);
+      expect(root()).toHaveAttribute("data-pins");
     });
 
-    it("tucks the switch away while the page scrolls down and brings it back on a scroll up", () => {
-      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
-      Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 5000 });
-      const scrollTo = (y: number) => {
-        window.scrollY = y;
-        fireEvent.scroll(window);
-      };
-      scrollTo(200);
-      expect(root()).toHaveAttribute("data-down");
-      scrollTo(203); // a wobble
-      expect(root()).toHaveAttribute("data-down");
-      scrollTo(150);
-      expect(root()).not.toHaveAttribute("data-down");
-      scrollTo(-40); // Safari's bounce at the top
-      expect(root()).not.toHaveAttribute("data-down");
-      window.scrollY = 0;
-      delete (document.documentElement as { scrollHeight?: number }).scrollHeight;
-    });
-
-    it("pins the day names under the switch and the hotels to the bottom", () => {
+    it("pins the day names under the trip's name and the hotels just above the supplier sheet's peek", () => {
       const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       const days = container.querySelector<HTMLElement>("[data-day-names]")!;
       expect(days.className).toContain("max-[600px]:sticky");
       expect(days.className).toContain("max-[600px]:top-[var(--pin-days,0px)]");
       const hotels = container.querySelector<HTMLElement>("[data-hotels]")!;
       expect(hotels.className).toContain("max-[600px]:sticky");
-      expect(hotels.className).toContain("max-[600px]:bottom-0");
+      // At the bottom of the screen without a sheet (link visitors), above the peek with one, tucked behind its corners.
+      expect(hotels.className).toContain("max-[600px]:bottom-[calc((var(--peek-h,0px)_-_var(--peek-tuck,0px))_*_var(--peek-shown,1))]");
+      // The day names no longer move: nothing above them tucks away.
+      expect(days.className).not.toContain("transition-[top]");
+      expect(hotels.className).toContain("max-[600px]:pb-(--peek-tuck)");
+      // The sheet tells the page how tall its peek is; the page leaves that much room under the legend.
+      expect(root().style.getPropertyValue("--peek-tuck")).toBe("1rem");
+      expect(root().style.getPropertyValue("--peek-h")).toMatch(/px$/);
+      expect(root().className).toContain("max-[600px]:pb-(--peek-h)");
     });
 
     it("keeps the day names and the hotels over their days when the hours scroll sideways", () => {
@@ -181,32 +170,44 @@ describe("CalendarPage", () => {
       expect(hotels.scrollLeft).toBe(180);
     });
 
-    it("flips between the calendar and the suppliers, the badge counting the ticked ones", () => {
+    it("keeps the calendar on screen, with the supplier list in a sheet over it whose line counts the ticked ones", () => {
       const trip = johJohTrip();
       trip.items = [...trip.items, item({ id: "v-minasul", kind: "visit", title: "Minasul", companyId: "c-minasul", day: trip.startDate, startMin: 600, endMin: 660 })];
-      render(<CalendarPage trip={trip} isStaff bar={bar} suggestions={[supplierSuggestion("c-minasul", "Minasul"), supplierSuggestion("c-grano", "Grano")]} />);
-      const calendar = screen.getByRole("button", { name: "Calendar" });
-      const suppliers = screen.getByRole("button", { name: /^Suppliers/ });
+      const { container } = render(<CalendarPage trip={trip} isStaff bar={bar} suggestions={[supplierSuggestion("c-minasul", "Minasul"), supplierSuggestion("c-grano", "Grano")]} />);
       const grid = screen.getAllByLabelText(/: add to this day$/)[0].closest(".select-none")!;
-      const list = screen.getByText("Suggested suppliers").closest(".flex.flex-col.gap-3")!;
-      expect(calendar).toHaveAttribute("aria-pressed", "true");
       expect(grid.className).not.toContain("max-[600px]:hidden");
-      expect(list.className).toContain("max-[600px]:hidden");
-      expect(suppliers).toHaveAccessibleName("Suppliers 1 ticked");
+      const sheet = container.querySelector<HTMLElement>("[data-supplier-sheet]")!;
+      expect(sheet).toHaveAttribute("data-sheet-size", "peek");
+      const line = within(sheet).getByRole("button", { name: /^Suggested suppliers/ });
+      expect(line).toHaveAccessibleName("Suggested suppliers 1 ticked");
+      // At the peek: the line and Plan route, not the list.
+      expect(sheet.querySelector("[data-scroll]")!.className).toContain("max-[600px]:hidden");
+      expect(within(sheet).getByRole("button", { name: /^Plan route with 1 supplier/ })).toBeInTheDocument();
 
-      fireEvent.click(suppliers);
-      expect(suppliers).toHaveAttribute("aria-pressed", "true");
-      expect(grid.className).toContain("max-[600px]:hidden");
-      expect(list.className).not.toContain("max-[600px]:hidden");
-
+      fireEvent.click(line);
+      expect(sheet).toHaveAttribute("data-sheet-size", "normal");
+      expect(sheet.querySelector("[data-scroll]")!.className).not.toContain("max-[600px]:hidden");
       fireEvent.click(screen.getByRole("checkbox", { name: "Include Grano" }));
-      expect(suppliers).toHaveAccessibleName("Suppliers 2 ticked");
+      expect(line).toHaveAccessibleName("Suggested suppliers 2 ticked");
     });
 
-    it("drops the ranking line on a phone and pins Plan route to the bottom", () => {
-      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} suggestions={[supplierSuggestion("c-grano", "Grano")]} />);
+    it("drops the ranking line on a phone and pins Plan route to the bottom of the sheet", () => {
+      const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} suggestions={[supplierSuggestion("c-grano", "Grano")]} />);
       expect(screen.getByText("Ranked by bags shipped to this client, from sys contracts")).toHaveClass("max-[600px]:hidden");
-      expect(screen.getByRole("button", { name: /^Plan route/ }).parentElement!.className).toContain("max-[600px]:sticky");
+      const plan = screen.getByRole("button", { name: /^Plan route/ }).closest<HTMLElement>("[data-plan-route]")!;
+      expect(plan.className).toContain("flex-none");
+      expect(container.querySelector("[data-scroll]")).not.toContainElement(plan);
+      expect(plan.parentElement!.lastElementChild).toBe(plan);
+      expect(plan.className).toContain("max-[600px]:bg-cal-card");
+    });
+
+    it("opens the other sheets over the supplier sheet", () => {
+      const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.click(screen.getByRole("button", { name: "Overnight: Hotel Guaxupé" }));
+      expect(container.querySelector("[data-phone-sheet]")!.className).toContain("z-40");
+      expect(container.querySelector("[data-supplier-sheet]")!.className).toContain("max-[600px]:z-[35]");
+      expect(LIFTED_Z).toBeGreaterThan(35);
+      expect(LIFTED_Z).toBeLessThan(40);
     });
   });
 
@@ -297,12 +298,12 @@ describe("CalendarPage", () => {
     expect(screen.queryByRole("button", { name: "← Suppliers" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Overnight: Hotel Guaxupé" }));
     expect(screen.getByRole("heading", { name: "Hotel for this night · Tue 6 Jul" })).toBeInTheDocument();
-    const list = screen.getByText("Suggested suppliers");
+    const list = screen.getByRole("heading", { name: "Suggested suppliers", hidden: true });
     expect(list).toBeInTheDocument();
     expect(list.closest("[hidden]")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "← Suppliers" }));
     expect(screen.queryByRole("heading", { name: /Hotel for this night/ })).toBeNull();
-    expect(screen.getByText("Suggested suppliers").closest("[hidden]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Suggested suppliers" }).closest("[hidden]")).toBeNull();
   });
 
   describe("the right-click menu", () => {
@@ -486,7 +487,7 @@ describe("CalendarPage", () => {
         // a wrapper, the panel in the drawer.
         expect(sheet.className).toContain("inset-x-0");
         expect(sheet.className).toContain("bottom-0");
-        expect(sheet.className).toContain("max-h-[min(70dvh,");
+        expect(sheet.className).toContain("max-h-[var(--sheet-max,min(70dvh,");
         // 16px search field, so iOS doesn't zoom in when it takes focus.
         expect(screen.getByRole("textbox", { name: "Hotel" }).className).toMatch(/(^| )text-base( |$)/);
         expect(sheet.className).toContain("sm:contents");
@@ -620,10 +621,15 @@ describe("CalendarPage", () => {
           await act(async () => {});
           expect(el.style.transform).toBe("translate(0px, 120px)");
           expect(el.querySelector("[data-drag-time]")?.textContent).toMatch(/^\d\d:\d\d–\d\d:\d\d$/);
+          // Over the supplier sheet, which slides out of the way meanwhile, so the bottom of the screen
+          // (where the page scrolls on its own) is calendar.
+          expect(Number(el.style.zIndex)).toBe(LIFTED_Z);
+          expect(document.querySelector("[data-supplier-sheet]")).toHaveAttribute("data-away");
           fireEvent.touchEnd(el, touch(10, 130));
           await act(async () => {});
           // Moved, so no menu.
           expect(screen.queryByRole("menu")).toBeNull();
+          expect(document.querySelector("[data-supplier-sheet]")).not.toHaveAttribute("data-away");
         } finally {
           vi.useRealTimers();
         }

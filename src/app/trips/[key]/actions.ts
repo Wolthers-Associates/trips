@@ -114,6 +114,31 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
   });
 }
 
+/** A meeting's start and end, in the visit's own wall-clock minutes. Its drives are worked out again. */
+export async function setVisitTimesAction(itemId: string, startMin: number, endMin: number): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    const admin = createAdminClient();
+    const { data: item } = await admin
+      .from("trip_plan_items")
+      .select("id, trip_id, group_id, kind, day, end_day")
+      .eq("id", itemId)
+      .single();
+    if (!item) throw new Error("ITEM_NOT_FOUND");
+    if (item.kind !== "visit") throw new Error("NOT_A_VISIT");
+    if (item.end_day) throw new Error("MULTI_DAY_MOVES_IN_EDIT");
+    const whole = (n: number) => Number.isInteger(n) && n >= 0 && n <= 1440;
+    if (!whole(startMin) || !whole(endMin) || endMin <= startMin || startMin >= 1439) throw new Error("ENDS_BEFORE_START");
+    await admin
+      .from("trip_plan_items")
+      .update({ starts_at: formatClock(startMin), ends_at: formatClock(Math.min(1439, endMin)), updated_at: new Date().toISOString() })
+      .eq("id", itemId);
+    await replanFor(item.trip_id, item.group_id, [item.kind], [item.day]);
+    await touchPlan(item.trip_id);
+    await revalidateTrip(item.trip_id);
+  });
+}
+
 export async function addVisitAction(key: string, companyId: string, at: BlockAt): Promise<ActionResult> {
   const missing = await attempt(async () => addVisit(key, companyId, at));
   if (!missing.ok) return missing;

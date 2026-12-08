@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { makeDefaultIntro } from "@/lib/email/overview";
 import { gridHours } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
@@ -21,31 +21,6 @@ const LEGEND: { label: string; swatch: string }[] = [
   { label: "Pick up, stop, drop off", swatch: `${swatch} border-cal-swatch-line bg-cal-card` },
 ];
 
-/** Scrolls under this many pixels are ignored, so a finger's wobble doesn't flick the switch in and out. */
-const SCROLL_SLACK = 6;
-
-/**
- * Marks `ref`'s element data-down while the page scrolls down, and clears it on any scroll up, for the
- * phone's pinned rows (globals.css, [data-pins]). Safari's bounce past either end doesn't count.
- */
-export function useScrollingDown(ref: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let last = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      const end = document.documentElement.scrollHeight - window.innerHeight;
-      if (y < 0 || y > end) return;
-      if (Math.abs(y - last) < SCROLL_SLACK) return;
-      el.toggleAttribute("data-down", y > last && y > 0);
-      last = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [ref]);
-}
-
 // Clients and link visitors: the same calendar, read-only, without the side panel.
 function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
   const hours = gridHours(trip.items);
@@ -61,9 +36,11 @@ function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<
 // it: bar, header line, calendar (which takes what's left), legend. Each level
 // down to WeekGrid passes that height on (flex-1 / min-h-0 / h-full). Narrower,
 // the page scrolls as before. At 600px and under the bar scrolls away with the
-// page, and the trip's name, the staff's Calendar | Suppliers switch, the day
-// names and the hotel row stay pinned (data-pins); the card leaves its overflow
-// visible there, as anything that clips would hold the pinned rows in.
+// page, and the trip's name, the day names and the hotel row stay pinned
+// (data-pins); the card leaves its overflow visible there, as anything that clips
+// would hold the pinned rows in. Staff have the supplier list in a sheet at the
+// bottom (SupplierSheet): the page leaves room under the legend for its peek
+// (--peek-h, which the sheet sets here), so nothing ends up hidden behind it.
 export default function CalendarPage({
   trip,
   isStaff,
@@ -83,15 +60,10 @@ export default function CalendarPage({
   const [emailOpen, setEmailOpen] = useState(false);
   const travellerEmails = trip.travellers.flatMap((t) => (t.email ? [t.email] : []));
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
-  const pins = useRef<HTMLDivElement>(null);
-  useScrollingDown(pins);
-
   return (
     <div
-      ref={pins}
       data-pins=""
-      data-switch={isStaff ? "" : undefined}
-      className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden max-[600px]:[&>:is(nav,header)]:static"
+      className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden max-[600px]:pb-(--peek-h) max-[600px]:[&>:is(nav,header)]:static"
     >
       {/* Alone in a fragment: an element the server page made, rendered among these
           siblings, makes React warn for a missing key in development. */}
