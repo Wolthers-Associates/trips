@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 const h = vi.hoisted(() => ({ host: vi.fn(), status: vi.fn(), location: vi.fn(), add: vi.fn(), refresh: vi.fn() }));
+const site = vi.hoisted(() => vi.fn());
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: site }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   setVisitHostAction: h.host,
   setVisitStatusAction: h.status,
@@ -84,5 +86,21 @@ describe("VisitPopover address link", () => {
     fireEvent.click(screen.getByRole("button", { name: "stub close" }));
     expect(screen.queryByRole("dialog", { name: "Address of Cooxupé" })).toBeNull();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
+  });
+});
+
+describe("VisitPopover new site", () => {
+  it("makes a new site of the company in sys and moves the visit there, even with no other sites", async () => {
+    site.mockResolvedValue({ ok: true });
+    render(<VisitPopover item={visit()} tripKey="K" onClose={() => {}} />);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "__new-site" } });
+    const dialog = screen.getByRole("dialog", { name: "New site of Cooxupé" });
+    fireEvent.change(screen.getByLabelText("Site name, e.g. Fazenda Boa Vista"), { target: { value: "Fazenda Boa Vista" } });
+    fireEvent.change(screen.getByLabelText("Town"), { target: { value: "Guaxupé" } });
+    fireEvent.change(screen.getByLabelText(/Pin from Google Maps/), { target: { value: "-21.31, -46.73" } });
+    fireEvent.submit(dialog);
+    await waitFor(() => expect(site).toHaveBeenCalledWith("v1", expect.objectContaining({ name: "Fazenda Boa Vista", town: "Guaxupé", pin: "-21.31, -46.73" })));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New site of Cooxupé" })).toBeNull());
+    expect(h.refresh).toHaveBeenCalled();
   });
 });

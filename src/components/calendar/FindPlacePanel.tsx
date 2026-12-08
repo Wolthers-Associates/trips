@@ -7,6 +7,7 @@ import { addVisitAction, setOvernightAction } from "@/app/trips/[key]/actions";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 import CompanyGroupList from "./CompanyGroupList";
+import NewCompanyDialog from "./NewCompanyDialog";
 import { hotelsComUrl } from "@/lib/places/hotels-com";
 import type { TextHit } from "@/lib/places/text-search";
 import type { BlockAt, BlockPlace } from "@/lib/trips/blocks";
@@ -65,6 +66,7 @@ export default function FindPlacePanel({
   const [companies, setCompanies] = useState<CompanyGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [making, setMaking] = useState(false);
   const busy = useRef(false);
   const q = query.trim();
   const afterItemId = purpose.kind === "next" ? purpose.afterItemId : undefined;
@@ -191,6 +193,13 @@ export default function FindPlacePanel({
           <CompanyGroupList groups={companies} onPick={pickCompany} disabled={pending} />
         </div>
       )}
+      {/* Not in sys yet: made here and visited, without a trip to sys and back. */}
+      {q.length >= 3 && tab === "company" && companies !== null && (
+        <button type="button" disabled={pending} onClick={() => setMaking(true)} className="mt-2 text-sm text-accent hover:underline sm:text-[11px] [@media(hover:none)]:min-h-11">
+          + New company
+        </button>
+      )}
+      {making && <NewCompanyDialog kind="company" role="supplier" initialName={q} onCreated={(c) => pickCompany(c)} onClose={() => setMaking(false)} />}
     </div>
   );
 }

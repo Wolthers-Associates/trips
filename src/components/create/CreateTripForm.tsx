@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { createTripAction, geocodePlaceAction } from "@/app/trips/new/actions";
 import type { TravellerInput } from "@/app/trips/new/validate";
 import type { CompanyHit } from "@/lib/companies/search";
+import NewCompanyDialog from "@/components/calendar/NewCompanyDialog";
 import { makeTripKey } from "@/lib/trips/key-format";
 import type { Place } from "@/lib/trips/types";
 
@@ -82,6 +83,7 @@ export default function CreateTripForm({ viewerId }: { viewerId: string }) {
   const [clients, setClients] = useState<CompanyHit[]>([]);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CompanyHit[]>([]);
+  const [making, setMaking] = useState<string | null>(null);
   const [staff, setStaff] = useState<Person[]>([]);
   const [contacts, setContacts] = useState<Person[]>([]);
   const [staffIds, setStaffIds] = useState<string[]>([viewerId]);
@@ -181,6 +183,25 @@ export default function CreateTripForm({ viewerId }: { viewerId: string }) {
                 </li>
               ))}
           </ul>
+        )}
+        {/* A client not in sys yet: made here, saved to sys, and added. */}
+        {query.trim().length >= 2 && (
+          <button type="button" onClick={() => setMaking(query)} className="mt-1 text-sm text-[#7fc4a3] hover:underline">
+            + New buyer
+          </button>
+        )}
+        {making !== null && (
+          <NewCompanyDialog
+            kind="company"
+            role="buyer"
+            initialName={making}
+            onCreated={(c) => {
+              if (!clientIds.includes(c.id)) setClients([...clients, c]);
+              setQuery("");
+              setHits([]);
+            }}
+            onClose={() => setMaking(null)}
+          />
         )}
         {err("clientIds")}
       </section>

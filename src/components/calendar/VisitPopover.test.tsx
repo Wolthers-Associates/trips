@@ -5,6 +5,7 @@ import { item } from "@/test/trip-fixture";
 
 const h = vi.hoisted(() => ({ setStatus: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   setVisitStatusAction: h.setStatus,
   setVisitHostAction: vi.fn(),

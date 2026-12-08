@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { planTripAction } from "@/app/trips/[key]/actions";
 import { companyDisplayName, companyPlace } from "@/lib/companies/display";
-import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { skippedDaysNote } from "@/lib/trips/format";
 import CompanyGroupList from "./CompanyGroupList";
+import NewCompanyDialog from "./NewCompanyDialog";
 import SupplierHover from "./SupplierHover";
 
 type Host = { name: string; role: string | null };
@@ -84,6 +84,7 @@ function SupplierPanel({
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
   const [report, setReport] = useState<string[]>([]);
+  const [making, setMaking] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -191,13 +192,16 @@ function SupplierPanel({
         <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
           <li><CompanyGroupList groups={hits} onPick={pickSearched} listedIds={rows.map((r) => r.companyId)} /></li>
           <li>
-            <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-accent hover:bg-cal-chip">
-              + New company in sys ↗
-            </a>
+            <button type="button" onClick={() => setMaking(query)} className="block w-full px-2 py-1.5 text-left text-accent hover:bg-cal-chip">
+              + New supplier
+            </button>
           </li>
         </ul>
       )}
       </div>
+      {making !== null && (
+        <NewCompanyDialog kind="company" role="supplier" initialName={making} onCreated={(c) => pickSearched(c)} onClose={() => setMaking(null)} />
+      )}
       <div data-plan-route="" className={`flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:border-t max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3 max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:pt-2.5 ${peek ? "max-[600px]:border-t-0" : ""}`}>
       <button
         onClick={plan}

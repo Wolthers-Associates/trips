@@ -13,6 +13,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   updateBlockAction: (...a: unknown[]) => updateBlockAction(...a),
   searchPlacesTextAction: (...a: unknown[]) => searchPlacesTextAction(...a),
 }));
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitAction: (...a: unknown[]) => addVisitAction(...a),
   setOvernightAction: (...a: unknown[]) => setOvernightAction(...a),

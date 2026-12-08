@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
-import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import { DndContext } from "@dnd-kit/core";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/trips/[key]/actions", () => ({ planTripAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 
 import { planTripAction } from "@/app/trips/[key]/actions";
+import { createCompanyAction } from "@/app/trips/[key]/company-actions";
 import SupplierPanel from "./SupplierPanel";
 
 describe("SupplierPanel", () => {
@@ -134,7 +135,7 @@ describe("SupplierPanel", () => {
       fireEvent.change(screen.getByPlaceholderText("+ Add a supplier"), { target: { value: q } });
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     }
-    const hit = (o: object) => ({ id: "a", name: "Cooperativa Agropecuária X", fantasyName: "CARPEC", city: null, state: null, country: null, address: null, lat: null, lng: null, ...o });
+    const hit = (o: object) => ({ id: "a", name: "Cooperativa Agropecuária X", fantasyName: "CARPEC", city: null, state: null, country: null, address: null, lat: null, lng: null, individual: false, ...o });
 
     it("shows a match that is already in the list, and takes you to it", async () => {
       await search([hit({})], "carp");
@@ -184,11 +185,21 @@ describe("SupplierPanel", () => {
       expect(screen.getByText("Santos, SP · to introduce")).toBeInTheDocument();
       expect(screen.getByLabelText("Include COOXUPE")).toBeChecked();
     });
-    it("offers a new company in sys, also when nothing matches", async () => {
-      await search([], "zzz");
-      const link = screen.getByRole("link", { name: "+ New company in sys ↗" });
-      expect(link).toHaveAttribute("href", SYS_COMPANIES_URL);
-      expect(link).toHaveAttribute("target", "_blank");
+    it("makes a new supplier here, also when nothing matches, and ticks it", async () => {
+      vi.mocked(createCompanyAction).mockResolvedValue({
+        ok: true,
+        value: { existed: false, company: hit({ id: "new", name: "Sítio Novo Ltda", fantasyName: "Sítio Novo", city: "Cabo Verde", state: "MG" }) },
+      });
+      await search([], "Sitio Novo");
+      fireEvent.click(screen.getByRole("button", { name: "+ New supplier" }));
+      const dialog = screen.getByRole("dialog", { name: "New supplier in sys" });
+      expect(screen.getByLabelText("Name (legal name)")).toHaveValue("Sitio Novo");
+      fireEvent.change(screen.getByLabelText("Town"), { target: { value: "Cabo Verde" } });
+      await act(async () => { fireEvent.submit(dialog); });
+      expect(createCompanyAction).toHaveBeenCalledWith(expect.objectContaining({ name: "Sitio Novo", town: "Cabo Verde", role: "supplier" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByLabelText("Include Sítio Novo")).toBeChecked();
+      expect(screen.getByText("Cabo Verde, MG · to introduce")).toBeInTheDocument();
     });
   });
 });
