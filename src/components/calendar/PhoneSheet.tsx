@@ -177,7 +177,7 @@ export function SheetHandle({ className = "", ...props }: React.HTMLAttributes<H
   );
 }
 
-// The drawer's search and lunch panels (Start here, Add a stop, Add a company visit, Lunch, Hotel for this night,
+// The drawer's search and meal panels (Start here, Add a stop, Add a company visit, a meal, Hotel for this night,
 // Change place) on a phone: the same drawer as a tapped visit (SelectionPanel), up from the bottom, as tall as
 // it needs up to 70% of the screen, above the keyboard when it's up, with a handle to pull it up to the full
 // height or down and away (useSheetDrag); a tap on the dimmed calendar above closes it too. From `sm` up the wrapper is display: contents, and the panel

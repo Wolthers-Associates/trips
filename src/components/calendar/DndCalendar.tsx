@@ -298,7 +298,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
       : null;
   // Stable between renders, so PlacesPanel only searches again when the view changes.
   const placeTarget = useMemo<PlaceTarget | null>(() => {
-    if (view.kind === "lunch") return view;
+    if (view.kind === "meal") return view;
     if (view.kind === "find" && view.purpose.kind === "hotel") return { kind: "hotel", day: view.purpose.day, groupId: view.purpose.groupId };
     return null;
   }, [view]);
@@ -424,7 +424,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() =>
                     item.kind === "meal"
-                      ? show({ kind: "lunch", day: item.day, itemId: item.id })
+                      ? show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 })
                       : isPlaceKind(item.kind)
                         ? menus.edit(item)
                         : isLegKind(item.kind) || item.kind === "event"
@@ -464,7 +464,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
           />
         </div>
         <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={drawer === "suppliers" ? null : toSuppliers}>
-          {view.kind === "lunch" && placeTarget && (
+          {view.kind === "meal" && placeTarget && (
             <PhoneSheet onClose={toSuppliers}>
               <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
             </PhoneSheet>

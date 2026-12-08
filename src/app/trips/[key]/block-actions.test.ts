@@ -22,8 +22,8 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
-import { addVisitAction, moveItemAction, setOvernightAction, suggestPlacesAction } from "./actions";
+import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
+import { addVisitAction, moveItemAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
@@ -87,9 +87,22 @@ describe("block actions", () => {
     expect(await addBlockAction("K", "stop", tivoli, { day: "2026-12-30", startMin: 600 })).toEqual({ ok: false, error: "That day is outside the trip." });
   });
 
+  it("names the meal by its time: dinner from 18:00, breakfast in the morning", async () => {
+    const fake = seed();
+    await addMealAction("K", "2026-12-14", 19 * 60);
+    await addMealAction("K", "2026-12-15", 7 * 60);
+    expect(fake.tables.trip_plan_items.map((i) => i.title)).toEqual(["Dinner", "Breakfast"]);
+  });
+
+  it("renames a lunch dragged into the evening to dinner, keeping its restaurant", async () => {
+    const fake = seed([prev({ id: "m", kind: "meal", starts_at: "12:00", ends_at: "13:00", title: "Lunch · Fazenda" })]);
+    expect(await moveItemAction("m", "2026-12-14", 19 * 60)).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ title: "Dinner · Fazenda", starts_at: "19:00" });
+  });
+
   it("adds a lunch with no place and no replan", async () => {
     const fake = seed();
-    const res = await addLunchAction("K", "2026-12-14", 12 * 60 + 5);
+    const res = await addMealAction("K", "2026-12-14", 12 * 60 + 5);
     expect(res.ok).toBe(true);
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ kind: "meal", title: "Lunch", starts_at: "12:00", ends_at: "13:00" });
     expect(h.replanDay).not.toHaveBeenCalled();
@@ -171,7 +184,7 @@ describe("block actions", () => {
   it("is staff only", async () => {
     seed();
     h.staff = false;
-    expect(await addLunchAction("K", "2026-12-14", 720)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
+    expect(await addMealAction("K", "2026-12-14", 720)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
   });
 
   it("refuses a kind that is not a pickup, stop or drop-off", async () => {
@@ -375,6 +388,31 @@ describe("block actions", () => {
       const hit = { placeId: "h1", name: "Hotel Ottilia", address: "a", lat: 55.67, lng: 12.55, rating: null, ratingCount: 0, town: null };
       expect(await setOvernightAction("K", "g1", "2026-12-14", hit)).toEqual({ ok: true });
       expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ town: "Kastrup" });
+    });
+  });
+
+  describe("a meal after a drive", () => {
+    const row = (over: Record<string, unknown>) => ({ trip_id: "t1", group_id: "g1", day: "2026-12-14", ...over });
+    // Picked up at GRU at 14:00, driven to the hotel in Guaxupé 15:00–18:00, dinner at 18:30 with no place yet.
+    const day = () => [
+      row({ id: "s", kind: "start", starts_at: "14:00", ends_at: "15:00", title: "Pick up · GRU", place_name: "GRU", town: "Guarulhos", lat: -23.43, lng: -46.47 }),
+      row({ id: "d", kind: "drive", starts_at: "15:00", ends_at: "18:00", title: "Drive", sort: 1 }),
+      row({ id: "n", kind: "overnight", title: "Overnight · Hotel", place_id: "hotel", place_name: "Hotel Guaxupé", town: "Guaxupé", lat: -21.3, lng: -46.7, sort: 99 }),
+      row({ id: "m", kind: "meal", starts_at: "18:30", ends_at: "19:30", title: "Dinner" }),
+    ];
+    beforeEach(() => h.searchPlaces.mockClear());
+
+    it("looks for dinner where the drive went, not at the airport it left", async () => {
+      seed(day());
+      await suggestPlacesAction("K", { kind: "meal", day: "2026-12-14", itemId: "m", startMin: 1110 });
+      expect(h.searchPlaces).toHaveBeenCalledWith("dinner", expect.objectContaining({ lat: -21.3, lng: -46.7 }));
+    });
+
+    it("names the meal by its time when the restaurant is picked", async () => {
+      const fake = seed(day());
+      const hit = { placeId: "r1", name: "Cantina", address: "a", lat: -21.3, lng: -46.7, rating: null, ratingCount: 0 };
+      expect(await setMealPlaceAction("m", hit)).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.find((i) => i.id === "m")).toMatchObject({ title: "Dinner · Cantina" });
     });
   });
 });

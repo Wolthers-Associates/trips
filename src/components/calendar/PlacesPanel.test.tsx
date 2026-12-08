@@ -58,7 +58,8 @@ describe("PlacesPanel", () => {
   });
 
   it("shows no Hotels.com link for lunch", async () => {
-    renderPanel({ kind: "lunch", day: "2026-12-13", itemId: "i1" });
+    renderPanel({ kind: "meal", day: "2026-12-13", itemId: "i1", startMin: 19 * 60 });
+    expect(screen.getByRole("heading").textContent).toBe("Dinner · Sun 13 Dec");
     await screen.findByText("Hotel Dona Beja");
     expect(screen.queryByRole("link", { name: /Hotels\.com/ })).toBeNull();
   });

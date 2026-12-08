@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl, nightTown, returnDriveFrom } from "./chain";
+import { dayEnds, driveEnds, driveWarnings, joins, mapsUrl, nightTown, placeAt, returnDriveFrom } from "./chain";
 
 const gru = { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" };
 const tivoli = { label: "Tivoli", lat: -21.3, lng: -46.7, town: "Guaxupé" };
@@ -225,5 +225,32 @@ describe("nightTown", () => {
   it("is where an overnight flight lands, on its landing day", () => {
     const long = item({ id: "f", day: "2026-12-16", endDay: "2026-12-17", kind: "flight", startMin: 1300, endMin: 425, place: gru, toPlace: zrh });
     expect(nightTown([long], "2026-12-17")).toBe("Kloten");
+  });
+});
+
+describe("placeAt (where to look for a meal)", () => {
+  const trip = { startPlace: gru, endPlace: null };
+  const day = "2026-12-14";
+  // Picked up at the airport at 14:00, then the evening drive to the hotel in Guaxupé (15:00–18:00).
+  const pickup = item({ day, kind: "start", startMin: 840, endMin: 900, place: gru });
+  const night = item({ day, kind: "overnight", place: tivoliHotel });
+  const evening = item({ day, kind: "drive", startMin: 900, endMin: 1080, sort: 1 });
+
+  it("is where the drive goes once it has left, not the airport it left from", () => {
+    expect(placeAt([pickup, night, evening], day, 1110, trip)).toEqual(tivoliHotel);
+  });
+
+  it("is the last block's place before the drive leaves", () => {
+    expect(placeAt([pickup, night, evening], day, 870, trip)).toEqual(gru);
+  });
+
+  it("is where the day starts before the first block: breakfast at last night's hotel", () => {
+    const lastNight = item({ day: "2026-12-13", kind: "overnight", place: tivoli });
+    expect(placeAt([lastNight, visit(day, 540, 660)], day, 420, trip)).toEqual(tivoli);
+  });
+
+  it("is a visit's place after it, with no drive since", () => {
+    const coox = visit(day, 540, 660);
+    expect(placeAt([coox], day, 720, trip)).toEqual(guaxupe);
   });
 });

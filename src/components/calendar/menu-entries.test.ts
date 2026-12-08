@@ -18,6 +18,13 @@ describe("menu entries", () => {
     ]);
   });
 
+  it("names the meal by the time clicked: breakfast, lunch, dinner from 18:00", () => {
+    const meal = (min: number) => slotEntries([], min).find((e) => e.action === "add-meal")?.label;
+    expect(meal(7 * 60)).toBe("Breakfast here");
+    expect(meal(12 * 60)).toBe("Lunch here");
+    expect(meal(18 * 60 + 30)).toBe("Dinner here");
+  });
+
   it("drops Start here once the trip has a start, and Finish here once it has a finish", () => {
     expect(labels(slotEntries([item({ kind: "start" })]))).not.toContain("Start here (pick up)…");
     expect(labels(slotEntries([item({ kind: "start" })]))).toContain("Finish here (drop off)…");
@@ -59,7 +66,7 @@ describe("menu entries", () => {
   });
 
   it("offers Add a leg and Add an event on an empty slot", () => {
-    expect(slotEntries([]).map((e) => e.action)).toEqual(["add-start", "add-stop", "add-leg", "add-visit", "add-event", "add-lunch", "add-finish", "hotel-night"]);
+    expect(slotEntries([]).map((e) => e.action)).toEqual(["add-start", "add-stop", "add-leg", "add-visit", "add-event", "add-meal", "add-finish", "hotel-night"]);
   });
 
   it("gives a flight or train Edit, Add next destination and Delete, and an event Edit and Delete", () => {

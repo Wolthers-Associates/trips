@@ -131,3 +131,31 @@ export function driveEnds(
 
 export const mapsUrl = (from: LatLng, to: LatLng): string =>
   `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=driving`;
+
+/**
+ * Where the group is at `min` on `day`, to look for a meal near: where a drive under way or just done goes (the
+ * restaurant after the drive to Guaxupé is in Guaxupé, not at the airport it left), else where the last block
+ * before then ends, else where the day starts (breakfast at the hotel).
+ */
+export function placeAt(
+  groupItems: PlanItem[],
+  day: string,
+  min: number,
+  trip: { startPlace: Place | null; endPlace: Place | null },
+): Place | null {
+  const dayItems = itemsOnDay(groupItems, day);
+  const last = placedBlocks(dayItems)
+    .filter((b) => b.startMin! <= min)
+    .pop();
+  const drive = dayItems
+    .filter((d) => d.kind === "drive" && d.startMin != null && d.startMin < min)
+    .sort((a, b) => a.startMin! - b.startMin!)
+    .pop();
+  const lastEnd = last ? (last.endMin ?? last.startMin!) : -1;
+  if (drive && drive.startMin! >= lastEnd) {
+    const to = driveEnds(groupItems, drive, trip)?.to;
+    if (to) return to;
+  }
+  if (last) return exitPlace(last);
+  return dayEnds(groupItems, day, trip).morningFrom;
+}

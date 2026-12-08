@@ -5,7 +5,10 @@ import type { PlaceHit } from "./rank";
 const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
 const KINDS = {
   hotel: { includedTypes: ["lodging"], radius: 15_000 },
+  // A padaria or a café: Brazil's breakfast places.
+  breakfast: { includedTypes: ["bakery", "cafe", "breakfast_restaurant", "coffee_shop"], radius: 8_000 },
   lunch: { includedTypes: ["restaurant"], radius: 8_000 },
+  dinner: { includedTypes: ["restaurant"], radius: 8_000 },
 } as const;
 
 // Google Places (New) nearby search. Server-only: uses GOOGLE_MAPS_SERVER_KEY.

@@ -1,10 +1,11 @@
+import { mealName } from "@/lib/trips/meals";
 import { isLegKind, isPlaceKind, type PlanItem } from "@/lib/trips/types";
 
 export type MenuAction =
   | "add-start"
   | "add-stop"
   | "add-visit"
-  | "add-lunch"
+  | "add-meal"
   | "add-finish"
   | "hotel-night"
   | "edit-visit"
@@ -25,10 +26,10 @@ export type MenuAction =
 
 export type Entry = { action: MenuAction; label: string };
 
-// An empty part of a day.
+// An empty part of a day, clicked at `startMin`.
 // A trip starts once and finishes once: Start here and Finish here go once the plan has one (move or edit that
-// block instead).
-export function slotEntries(items: PlanItem[] = []): Entry[] {
+// block instead). The meal is named by the time: Breakfast here, Lunch here, Dinner here from 18:00.
+export function slotEntries(items: PlanItem[] = [], startMin = 720): Entry[] {
   const has = (kind: PlanItem["kind"]) => items.some((i) => i.kind === kind);
   const entries: (Entry | false)[] = [
     !has("start") && { action: "add-start", label: "Start here (pick up)…" },
@@ -36,7 +37,7 @@ export function slotEntries(items: PlanItem[] = []): Entry[] {
     { action: "add-leg", label: "Add a leg (train, flight, walk)…" },
     { action: "add-visit", label: "Add a company visit…" },
     { action: "add-event", label: "Add an event…" },
-    { action: "add-lunch", label: "Lunch here" },
+    { action: "add-meal", label: `${mealName(startMin)} here` },
     !has("finish") && { action: "add-finish", label: "Finish here (drop off)…" },
     { action: "hotel-night", label: "Hotel for this night…" },
   ];
