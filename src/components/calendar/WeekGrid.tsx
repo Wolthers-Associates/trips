@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { blockBox, GRID, gridHours, laneBox } from "@/lib/planner/layout";
-import { itemsOnDay } from "@/lib/trips/segments";
+import { itemsOnDay, nightOnBoard, onBoardText } from "@/lib/trips/segments";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { formatRain, formatTemps, formatWeather, type DayWeather } from "@/lib/weather/format";
@@ -183,10 +183,11 @@ export default function WeekGrid({
             <BedIcon />
           </div>
           {days.map((day) => {
+            const onBoard = nightOnBoard(trip.items, day);
             const overnight = trip.items.find((i) => i.day === day && i.kind === "overnight");
             return (
               <div key={day} className="border-l border-t border-cal-line px-2 py-2 text-[11px] text-cal-ink-2">
-                {renderOvernight ? renderOvernight(day, overnight) : overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : ""}
+                {renderOvernight ? renderOvernight(day, overnight) : onBoard ? onBoardText(onBoard) : overnight ? overnight.title.replace("Overnight · ", "Overnight: ") : ""}
               </div>
             );
           })}

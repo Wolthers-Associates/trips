@@ -29,3 +29,13 @@ export function itemsOnDay(items: PlanItem[], day: string): PlanItem[] {
   }
   return out;
 }
+
+/** The flight or train the group is on through the night after `day` (day <= d < endDay), if any. */
+export function nightOnBoard(items: PlanItem[], day: string): PlanItem | undefined {
+  return items.find((i) => isLegKind(i.kind) && i.endDay != null && i.day <= day && day < i.endDay);
+}
+
+/** "On the flight GRU → ZRH": the hotel row's text for a night spent on a leg. */
+export function onBoardText(leg: PlanItem): string {
+  return `On the ${leg.kind} ${leg.title.replace(/^(flight|train)\s+/i, "")}`;
+}

@@ -10,6 +10,7 @@ import { blocksOfGroup } from "@/lib/planner/membership";
 import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { formatClock, formatShortDate } from "@/lib/trips/format";
+import { nightOnBoard, onBoardText } from "@/lib/trips/segments";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
@@ -88,9 +89,11 @@ function touchPoint(e: Event | null): At | null {
 // Shift+F10 or the ContextMenu key.
 const isMenuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
 
-function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; overnight: PlanItem | undefined; onChoose: () => void; onMenu: (at: At) => void }) {
+function OvernightSlot({ day, overnight, onBoard, onChoose, onMenu }: { day: string; overnight: PlanItem | undefined; onBoard?: PlanItem; onChoose: () => void; onMenu: (at: At) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
   const lp = useLongPress(onMenu);
+  // A night in the air or on a train has no hotel to choose.
+  if (onBoard) return <div>{onBoardText(onBoard)}</div>;
   return (
     <div
       ref={setNodeRef}
@@ -124,7 +127,8 @@ function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; over
 // still scrolls the page); held and let go without moving, it opens its menu (DndCalendar's onDragEnd). A
 // drive can't move, so a long press opens its menu.
 function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { item: PlanItem; box: React.CSSProperties; warning?: string; pxPerHour: number; onOpen: () => void; onMenu: (at: At) => void }) {
-  const movable = item.kind === "visit" || item.kind === "meal" || isPlaceKind(item.kind);
+  // Pieces of multi-day rows never move; flights and trains open their edit sheet instead.
+  const movable = !item.endDay && (item.kind === "visit" || item.kind === "meal" || item.kind === "event" || isPlaceKind(item.kind));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `item:${item.id}`, disabled: !movable });
   const lp = useLongPress(onMenu);
   const press = movable ? {} : lp.handlers;
@@ -400,7 +404,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() =>
-                    item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) ? menus.edit(item) : setOpen(item)
+                    item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) || item.kind === "flight" || item.kind === "train" || item.kind === "event" ? menus.edit(item) : setOpen(item)
                   }
                 />
               );
@@ -427,6 +431,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               <OvernightSlot
                 day={day}
                 overnight={overnight}
+                onBoard={nightOnBoard(trip.items, day)}
                 onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })}
                 onMenu={(at) => menus.openNight(day, overnight, at)}
               />

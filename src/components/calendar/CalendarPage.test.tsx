@@ -234,6 +234,13 @@ describe("CalendarPage", () => {
     expect(document.getElementById("trip-calendar")).not.toBeNull();
   });
 
+  it("says 'On the flight GRU → ZRH' under a day a flight runs through, with no hotel choice", () => {
+    const trip = johJohTrip();
+    trip.items = [...trip.items.filter((i) => i.kind !== "overnight"), item({ kind: "flight", day: "2027-07-06", endDay: "2027-07-07", startMin: 1300, endMin: 425, title: "Flight GRU → ZRH" })];
+    const { container } = render(<CalendarPage trip={trip} isStaff={false} bar={bar} />);
+    expect(container.querySelector("[data-hotels]")).toHaveTextContent("On the flight GRU → ZRH");
+  });
+
   it("renders the bar it's given", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("The bar");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { itemsOnDay, runsPastDay } from "./segments";
+import { itemsOnDay, nightOnBoard, runsPastDay } from "./segments";
 
 describe("itemsOnDay", () => {
   it("cuts an overnight flight into a leaving piece and a landing piece", () => {
@@ -38,5 +38,19 @@ describe("itemsOnDay", () => {
     expect(runsPastDay(item({ day: "2026-09-14", endDay: "2026-09-15" }))).toBe(true);
     expect(runsPastDay(item({ day: "2026-09-14", endDay: null }))).toBe(false);
     expect(runsPastDay(item({ day: "2026-09-14", endDay: "2026-09-14" }))).toBe(false);
+  });
+});
+
+describe("nightOnBoard", () => {
+  const f = item({ kind: "flight", day: "2027-07-06", endDay: "2027-07-07", title: "Flight GRU → ZRH" });
+  it("finds the leg running through the night after `day`", () => {
+    expect(nightOnBoard([f], "2027-07-06")).toBe(f);
+    expect(nightOnBoard([f], "2027-07-07")).toBeUndefined();
+    expect(nightOnBoard([f], "2027-07-05")).toBeUndefined();
+  });
+  it("ignores events and same-day legs", () => {
+    const ev = item({ kind: "event", day: "2027-07-06", endDay: "2027-07-08" });
+    const same = item({ kind: "train", day: "2027-07-06", endDay: "2027-07-06" });
+    expect(nightOnBoard([ev, same], "2027-07-06")).toBeUndefined();
   });
 });
