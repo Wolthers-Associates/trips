@@ -1,6 +1,7 @@
-import { driveDetail, driveHeadline, visitDuration } from "@/lib/trips/describe";
+import { driveDetail, driveHeadline, eventRange, isWalk, legDayText, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayHeading, formatKm, formatShortDate, tripDays } from "@/lib/trips/format";
 import { formatWeather, WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
+import { itemsOnDay } from "@/lib/trips/segments";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 
 // The client overview email agreed with Daniel (mockup email-overview-v2 plus
@@ -35,7 +36,7 @@ function byTime(a: PlanItem, b: PlanItem) {
 
 type Line = { time: string; text: string; strong?: string; muted?: boolean };
 
-function lines(item: PlanItem): Line[] {
+function lines(item: PlanItem, whole: PlanItem = item): Line[] {
   const time = item.startMin != null ? formatClock(item.startMin) : "";
   switch (item.kind) {
     case "drive":
@@ -48,6 +49,17 @@ function lines(item: PlanItem): Line[] {
       const detail = [[item.subtitle, duration && `(${duration})`].filter(Boolean).join(" "), item.hostName && `Hosted by ${item.hostName}`]
         .filter(Boolean)
         .join(" · ");
+      return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
+    }
+    case "flight":
+    case "train": {
+      const { title, detail } = legDayText(item, whole);
+      const first = item.piece !== "last" && item.piece !== "middle";
+      const t = item.piece === "last" ? (item.endMin != null ? formatClock(item.endMin) : "") : item.piece === "middle" ? "" : time;
+      return first && detail ? [{ time: t, strong: title, text: ` · ${detail}` }] : [{ time: t, text: title }];
+    }
+    case "event": {
+      const detail = [item.subtitle, eventRange(item)].filter(Boolean).join(" · ");
       return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
     }
     case "start":
@@ -67,14 +79,16 @@ export function renderOverviewEmail(
   opts: { intro: string; onlineUrl: string; mapUrl: string; weather?: Record<string, DayWeather> },
 ): { subject: string; html: string; text: string } {
   const items = sendable(trip.items);
-  const drives = items.filter((i) => i.kind === "drive");
+  const drives = items.filter((i) => i.kind === "drive" && !isWalk(i));
+  const flights = items.filter((i) => i.kind === "flight").length;
+  const trains = items.filter((i) => i.kind === "train").length;
   const totalM = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
   const totalH = drives.reduce((s, i) => s + (i.durationS ?? 0), 0) / 3600;
   const visits = items.filter((i) => i.kind === "visit").length;
   const days = tripDays(trip.startDate, trip.endDate);
-  const summary = `${dateRange(trip.startDate, trip.endDate)} · ${days.length} ${days.length === 1 ? "day" : "days"} · ${visits} ${visits === 1 ? "visit" : "visits"} · ~${formatKm(totalM)} by road`;
+  const summary = `${dateRange(trip.startDate, trip.endDate)} · ${days.length} ${days.length === 1 ? "day" : "days"} · ${visits} ${visits === 1 ? "visit" : "visits"} · ~${formatKm(totalM)} by road${flights ? ` · ${flights} ${flights === 1 ? "flight" : "flights"}` : ""}${trains ? ` · ${trains} ${trains === 1 ? "train" : "trains"}` : ""}`;
   const subject = `${trip.title} · draft itinerary`;
-  const planDays = [...new Set(items.map((i) => i.day))].sort();
+  const planDays = [...new Set(items.flatMap((i) => (i.endDay ? tripDays(i.day, i.endDay) : [i.day])))].sort();
   const split = trip.groups.length > 1;
 
   const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
@@ -91,10 +105,10 @@ export function renderOverviewEmail(
     html.push(
       `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}${forecastHtml}</td></tr>`,
     );
-    const dayItems = items.filter((i) => i.day === day).sort(byTime);
+    const dayItems = itemsOnDay(items, day).sort(byTime);
     const groups = split ? trip.groups.filter((g) => dayItems.some((i) => i.groupId === g.id)) : [null];
     for (const group of groups) {
-      const rows = dayItems.filter((i) => !group || i.groupId === group.id).flatMap(lines);
+      const rows = dayItems.filter((i) => !group || i.groupId === group.id).flatMap((i) => lines(i, items.find((x) => x.id === i.id) ?? i));
       if (group && groups.length > 1) {
         text.push(`  ${group.name}`);
         html.push(`<tr><td style="padding:6px 0 2px;font-size:12px;font-weight:600;color:${GREEN}">${esc(group.name)}</td></tr>`);

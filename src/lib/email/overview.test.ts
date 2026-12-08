@@ -3,6 +3,15 @@ import { item, johJohTrip } from "@/test/trip-fixture";
 import type { DayWeather } from "@/lib/weather/format";
 import { makeDefaultIntro, renderOverviewEmail } from "./overview";
 
+
+const gruZrh = () => item({
+  id: "fl1", kind: "flight", day: "2026-09-14", startMin: 21 * 60 + 40, endDay: "2026-09-15", endMin: 13 * 60 + 5,
+  title: "Flight GRU → ZRH", subtitle: "LX 93", bookingRef: "XK4P2L", zone: "America/Sao_Paulo", toZone: "Europe/Zurich",
+  place: { label: "GRU", lat: -23.4356, lng: -46.4731, town: "Guarulhos" }, toPlace: { label: "ZRH", lat: 47.4582, lng: 8.5555, town: "Kloten" },
+});
+const LINE = "Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 10h 25";
+const overseas = (over = {}) => johJohTrip({ startDate: "2026-09-14", endDate: "2026-09-15", items: [gruZrh()], ...over });
+
 const opts = { intro: "Hi", onlineUrl: "https://trips.wolthers.com/trips/JOH-JUL27", mapUrl: "https://trips.wolthers.com/trips/JOH-JUL27/map.png" };
 
 describe("makeDefaultIntro", () => {
@@ -117,5 +126,25 @@ describe("renderOverviewEmail", () => {
       expect(base.html).not.toContain(credit);
       expect(base.text).not.toContain(credit);
     });
+  });
+});
+
+describe("renderOverviewEmail with a flight", () => {
+  it("lists the flight on both days, counts it, and shows the booking ref", () => {
+    const { text, html } = renderOverviewEmail(overseas(), opts);
+    expect(text).toContain("1 flight");
+    expect(text).not.toContain("1 flights");
+        expect(text).toContain(LINE);
+    expect(text).toContain("XK4P2L");
+    expect(html).toContain("<b>Flight GRU → ZRH</b>");
+    expect(text.match(/Flight GRU → ZRH/g)).toHaveLength(1);
+    expect(text).toContain("Lands 13:05 at ZRH (flight from GRU)");
+  });
+
+  it("writes an event as title, organiser and range, and leaves walks out of the drive time", () => {
+    const ev = item({ kind: "event", day: "2026-09-14", startMin: 540, endMin: 1020, title: "Expo", subtitle: "SCA" });
+    const { text } = renderOverviewEmail(overseas({ items: [ev] }), opts);
+    expect(text).toContain("Expo · SCA · 09:00–17:00");
+    expect(text).not.toContain("flight");
   });
 });

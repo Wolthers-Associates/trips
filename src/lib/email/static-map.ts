@@ -7,6 +7,8 @@ const MAX_URL = 15_000;
 // when that would exceed Google's URL limit, straight lines between stops.
 export function buildStaticMapUrl(trip: TripView, apiKey: string): string {
   const stops = trip.items.filter((i) => i.kind === "visit" && i.place).map((i) => i.place!);
+  // A flight or train has no line (its far end is often another continent), only its two ends.
+  const legEnds = trip.items.filter((i) => i.kind === "flight" || i.kind === "train").flatMap((i) => [i.place, i.toPlace].filter((p) => p != null));
   const points = trip.startPlace ? [trip.startPlace, ...stops] : stops;
   const coord = (p: { lat: number; lng: number }) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 
@@ -14,6 +16,7 @@ export function buildStaticMapUrl(trip: TripView, apiKey: string): string {
     const q = new URLSearchParams({ size: "640x360", scale: "2", maptype: "roadmap" });
     if (trip.startPlace) q.append("markers", `color:0xB3261E|label:S|${coord(trip.startPlace)}`);
     if (stops.length) q.append("markers", `color:0x2D5A47|${stops.map(coord).join("|")}`);
+    if (legEnds.length) q.append("markers", `color:0x2D5A47|${legEnds.map(coord).join("|")}`);
     paths.forEach((p) => q.append("path", p));
     q.append("key", apiKey);
     return `${BASE}?${q.toString()}`;

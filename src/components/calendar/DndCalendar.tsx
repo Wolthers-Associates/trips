@@ -489,7 +489,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         </SideDrawer>
       </div>
       {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
-      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={timeZone} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={currentItem(trip.items, open).zone ?? timeZone} onClose={() => setOpen(null)} />}
       {sheet?.kind === "leg" && (
         <LegPanel
           key={sheet.item?.id ?? `${sheet.day}:${sheet.startMin}:${sheet.afterItemId}`}

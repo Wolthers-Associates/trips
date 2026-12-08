@@ -45,3 +45,14 @@ describe("dayCountLine", () => {
     expect(dayCountLine([drive({})])).toBe("No visits · 5h 30 drive");
   });
 });
+
+describe("dayCountLine with walks and legs", () => {
+  const mk = (p: Partial<PlanItem>) => drive(p);
+  it("leaves walks out of the drive time and counts flights and trains", () => {
+    const walk = mk({ title: "Walk to Zürich", durationS: 480 });
+    expect(dayCountLine([mk({}), walk])).toBe("No visits · 5h 30 drive");
+    expect(dayCountLine([mk({ kind: "flight" })])).toBe("No visits · 1 flight");
+    expect(dayCountLine([mk({ kind: "flight" }), mk({ kind: "flight" }), mk({ kind: "train" })])).toBe("No visits · 2 flights · 1 train");
+    expect(dayCountLine([walk])).toBe("No visits");
+  });
+});
