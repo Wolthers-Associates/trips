@@ -17,6 +17,32 @@ describe("checkLeg", () => {
     expect(checkLeg({ ...gruZrh, leaves: { day: "2026-09-10", min: 600 } }, zones, trip)).toBe("Pick days within the trip.");
     expect(checkLeg({ ...gruZrh, lands: { day: "2026-09-25", min: 600 } }, zones, trip)).toBe("Pick days within the trip.");
   });
+
+  const LANDS_BEFORE = "Lands before it leaves: check the days and times.";
+  it("refuses a same-day leg whose landing clock reads before its leaving clock, though UTC is in order", () => {
+    const helArn: LegInput = { ...gruZrh, leaves: { day: "2026-09-16", min: 8 * 60 }, lands: { day: "2026-09-16", min: 7 * 60 + 55 } };
+    expect(checkLeg(helArn, { from: "Europe/Helsinki", to: "Europe/Stockholm" }, trip)).toBe(LANDS_BEFORE);
+    const nrtLax: LegInput = { ...gruZrh, leaves: { day: "2026-09-16", min: 17 * 60 }, lands: { day: "2026-09-16", min: 10 * 60 } };
+    expect(checkLeg(nrtLax, { from: "Asia/Tokyo", to: "America/Los_Angeles" }, trip)).toBe(LANDS_BEFORE);
+  });
+  it("refuses a landing date before the leaving date, though UTC is in order", () => {
+    const sydLax: LegInput = { ...gruZrh, leaves: { day: "2026-09-16", min: 60 }, lands: { day: "2026-09-15", min: 20 * 60 } };
+    expect(checkLeg(sydLax, { from: "Australia/Sydney", to: "America/Los_Angeles" }, trip)).toBe(LANDS_BEFORE);
+  });
+  it("refuses times that aren't whole minutes of the day", () => {
+    for (const min of [-1, 1440, 90.5, Number.NaN]) {
+      expect(checkLeg({ ...gruZrh, leaves: { ...gruZrh.leaves, min } }, zones, trip)).toBe("Pick a time from 00:00 to 23:59.");
+      expect(checkLeg({ ...gruZrh, lands: { ...gruZrh.lands, min } }, zones, trip)).toBe("Pick a time from 00:00 to 23:59.");
+    }
+  });
+  it("refuses a place without a real position", () => {
+    expect(checkLeg({ ...gruZrh, from: { ...gru, lat: Number.NaN } }, zones, trip)).toBe("Pick the places again.");
+    expect(checkLeg({ ...gruZrh, to: { ...zrh, lng: Number.POSITIVE_INFINITY } }, zones, trip)).toBe("Pick the places again.");
+  });
+  it("caps the booking reference at 200 characters", () => {
+    expect(checkLeg({ ...gruZrh, bookingRef: "x".repeat(200) }, zones, trip)).toBeNull();
+    expect(checkLeg({ ...gruZrh, bookingRef: "x".repeat(201) }, zones, trip)).toBe("Keep the booking reference to 200 characters.");
+  });
 });
 
 describe("checkEvent", () => {
@@ -25,6 +51,21 @@ describe("checkEvent", () => {
   it("refuses a last day before the first", () => expect(checkEvent({ ...ev, lastDay: "2026-09-15" }, trip)).toBe("The last day can't be before the first."));
   it("refuses an end before the start", () => expect(checkEvent({ ...ev, toMin: 500 }, trip)).toBe("Ends before it starts."));
   it("refuses days outside the trip", () => expect(checkEvent({ ...ev, lastDay: "2026-09-30" }, trip)).toBe("Pick days within the trip."));
+  it("refuses a blank name", () => expect(checkEvent({ ...ev, title: "   " }, trip)).toBe("Give the event a name."));
+  it("caps the name at 200 characters", () => {
+    expect(checkEvent({ ...ev, title: "x".repeat(200) }, trip)).toBeNull();
+    expect(checkEvent({ ...ev, title: "x".repeat(201) }, trip)).toBe("Keep the name to 200 characters.");
+  });
+  it("refuses times that aren't whole minutes of the day", () => {
+    for (const min of [-1, 1440, 90.5, Number.NaN]) {
+      expect(checkEvent({ ...ev, fromMin: min }, trip)).toBe("Pick a time from 00:00 to 23:59.");
+      expect(checkEvent({ ...ev, toMin: min }, trip)).toBe("Pick a time from 00:00 to 23:59.");
+    }
+  });
+  it("refuses a venue without a real position", () => {
+    expect(checkEvent({ ...ev, venue: { ...zrh, lat: Number.NaN } }, trip)).toBe("Pick the venue again.");
+    expect(checkEvent({ ...ev, venue: zrh }, trip)).toBeNull();
+  });
 });
 
 describe("daysOf", () => {
