@@ -56,9 +56,12 @@ export function dayEnds(
   return { morningFrom, eveningTo };
 }
 
-/** The hotel the group sleeps in after `day`, when one is chosen. */
+/**
+ * The hotel the group sleeps in after `day`, when one is chosen (it has a Google place). Plan route's own nights
+ * sit at the day's last stop, with no hotel yet: those don't count.
+ */
 export function nightHotel(groupItems: PlanItem[], day: string): PlanItem | undefined {
-  return itemsOnDay(groupItems, day).find((i) => i.kind === "overnight" && i.place);
+  return itemsOnDay(groupItems, day).find((i) => i.kind === "overnight" && i.place?.placeId);
 }
 
 /**

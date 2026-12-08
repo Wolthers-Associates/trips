@@ -38,6 +38,7 @@ language sql stable security definer set search_path = public as $$
     and c.is_active
     and (c.trading_roles ? 'seller' or c.trading_roles ? 'exporter')
     and c.name not ilike '%wolthers%'
+    and c.id <> all(p_client_ids)
     and not exists (
       select 1 from public.contracts k, t
       where k.seller_id = c.id

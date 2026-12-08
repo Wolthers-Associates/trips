@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import SelectionPanel from "./SelectionPanel";
 import { besidePointer, clearOf } from "./useOpenAtPointer";
 
@@ -64,6 +64,30 @@ describe("SelectionPanel beside the click", () => {
     expect(panel.style.left).toBe("512px");
     expect(panel.style.top).toBe("276px");
     expect(panel.style.bottom).toBe("auto");
+  });
+
+  it("steps around the open visit's pinned card, not a supplier row's hidden details button", () => {
+    screenIs(true);
+    const row = document.body.appendChild(Object.assign(document.createElement("button"), { hidden: true }));
+    row.setAttribute("data-supplier-info", "");
+    const card = document.body.appendChild(document.createElement("div"));
+    card.setAttribute("data-supplier-info", "");
+    card.setAttribute("data-pinned-card", "");
+    card.getBoundingClientRect = () => ({ left: 500, top: 250, right: 720, bottom: 600, width: 220, height: 350, x: 500, y: 250, toJSON() {} });
+    clickAt(500, 300);
+    expect(open().style.left).toBe("732px");
+    row.remove();
+    card.remove();
+  });
+
+  it("goes back to the bottom sheet when the window narrows to a phone's width", () => {
+    screenIs(true);
+    clickAt(500, 300);
+    const panel = open();
+    expect(panel.style.left).toBe("512px");
+    screenIs(false);
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(panel.style.left).toBe("");
   });
 
   it("on a phone stays the bottom sheet", () => {

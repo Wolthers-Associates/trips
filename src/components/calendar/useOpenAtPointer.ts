@@ -59,10 +59,13 @@ export function useOpenAtPointer(ref: RefObject<HTMLElement | null>): React.CSSP
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => place()) : null;
     let watched: Element | null = null;
     const place = () => {
+      // Narrowed to a phone's width (a window resized, a tablet turned): back to the bottom sheet.
+      if (!window.matchMedia(FLOATS).matches) return setPos(null);
       const r = el.getBoundingClientRect();
       let next = besidePointer(anchor.x, anchor.y, r.width, r.height, window.innerWidth, window.innerHeight);
-      // An open visit pins its supplier card beside it, a layer above: keep clear of it.
-      const card = document.querySelector("[data-supplier-info]");
+      // An open visit pins its supplier card beside it, a layer above: keep clear of it. Only the pinned card:
+      // every supplier row has a (hidden) details button with data-supplier-info too.
+      const card = document.querySelector("[data-pinned-card]");
       if (card) {
         if (card !== watched) watch?.observe((watched = card));
         next = clearOf(next, r.width, r.height, card.getBoundingClientRect(), anchor.x, window.innerWidth);
