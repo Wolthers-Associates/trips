@@ -97,6 +97,22 @@ export function neededLegs(dayItems: PlanItem[], morningFrom: Place | null, even
   return pairs;
 }
 
+/** Under half an hour to a meal: the itinerary leaves the drive out (Daniel, 2026-12-08). */
+export const SHORT_MEAL_DRIVE_S = 30 * 60;
+
+/**
+ * The short drives to a meal among a day's items (every group's, unfiltered: a drive's `sort` is the index, in
+ * its group's placedBlocks, of the block it drives into).
+ */
+export function shortMealDriveIds(dayItems: PlanItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const d of dayItems) {
+    if (d.kind !== "drive" || d.durationS == null || d.durationS >= SHORT_MEAL_DRIVE_S) continue;
+    if (placedBlocks(dayItems.filter((i) => i.groupId === d.groupId))[d.sort]?.kind === "meal") ids.add(d.id);
+  }
+  return ids;
+}
+
 /**
  * Non-drive, non-overnight blocks with a place and a start, in time order: visits, meals, stops, flights, trains
  * and events with a venue (an event without one is left out, like a meal without a place).
@@ -143,7 +159,10 @@ export function layoutDrives(
     const leg = legFor(exitPlace(prev)!, entryPlace(next)!, mode);
     if (long(leg, mode)) {
       const title = mode === "walk" ? walkTitle(next) : titleInto(next, `Depart for ${townOf(next.place!)}`);
-      drives.push(drive(next, prev.endMin ?? prev.startMin!, leg, title, i, mode === "walk"));
+      // To a meal you leave so as to sit down when it starts, not when the visit before ends (Daniel, 2026-12-08).
+      const left = prev.endMin ?? prev.startMin!;
+      const depart = next.kind === "meal" ? Math.max(left, arriveByMin(next) - leg.durationS / 60) : left;
+      drives.push(drive(next, depart, leg, title, i, mode === "walk"));
     }
   }
   if (eveningTo) {

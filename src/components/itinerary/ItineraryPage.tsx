@@ -4,6 +4,8 @@ import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays 
 import { tripTimeZone } from "@/lib/trips/time-zone";
 import { tripToday } from "@/lib/trips/day-zone";
 import { itemsOnDay } from "@/lib/trips/segments";
+import { shortMealDriveIds } from "@/lib/planner/drives";
+
 import { programmeRows } from "@/lib/trips/programme";
 import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
@@ -15,6 +17,12 @@ import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import RouteMap from "./RouteMap";
 import ScrollToToday from "./ScrollToToday";
 import TripHeader, { type TripAccount } from "./TripHeader";
+
+// A drive of under half an hour to a meal goes without saying.
+function withoutShortMealDrives(dayItems: PlanItem[]): PlanItem[] {
+  const quiet = shortMealDriveIds(dayItems);
+  return dayItems.filter((i) => !quiet.has(i.id));
+}
 
 // Ported from wolthers-travel-app's trip page (TripInterface, TripActivities), reshaped since: the header
 // (green bar, dates and title) scrolls away with the page and a 44px bar takes over at the top; then
@@ -291,7 +299,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               trip={trip}
               day={day}
               index={dayNumber(day, i)}
-              items={itemsOnDay(trip.items, day).sort(byTime)}
+              items={withoutShortMealDrives(itemsOnDay(trip.items, day)).sort(byTime)}
               isStaff={isStaff}
               today={today}
               first={i === 0}
