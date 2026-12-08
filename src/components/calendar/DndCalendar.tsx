@@ -180,7 +180,7 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
         if (movable || isLegKind(item.kind) || item.kind === "event") onOpen();
       }}
     >
-      <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-90 shadow-lg ring-2 ring-accent" : ""} />
+      <PlanBlock item={item} warning={warning} pxPerHour={pxPerHour} className={isDragging ? "opacity-90 shadow-lg ring-2 ring-accent" : ""} />
       {landing && (
         <span data-drag-time className="pointer-events-none absolute -top-6 left-0 whitespace-nowrap rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white shadow">
           {landing}

@@ -2,12 +2,13 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setVisitLocationAction, setVisitStatusAction, setVisitTimesAction } from "@/app/trips/[key]/actions";
+import { setVisitLocationAction, setVisitProgrammeAction, setVisitStatusAction, setVisitTimesAction } from "@/app/trips/[key]/actions";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
 import { formatClock, formatShortWhen, formatWhen } from "@/lib/trips/format";
 import AddressDialog from "./AddressDialog";
 import NewCompanyDialog from "./NewCompanyDialog";
+import ProgrammeEditor, { draftChanged, draftRows, draftToParts, shiftDraft, type DraftRow } from "./ProgrammeEditor";
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
 import VisitHostPicker from "./VisitHostPicker";
@@ -20,7 +21,8 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-const WORKDAY = { start: 8 * 60, end: 18 * 60 };
+// All day: 09:00 to 18:00 (Daniel, 2026-12-08), and the times can still be changed by hand.
+const WORKDAY = { start: 9 * 60, end: 18 * 60 };
 const toClock = (min: number | null) => (min == null ? "" : formatClock(min));
 function toMin(value: string): number | undefined {
   const m = /^(\d{1,2}):(\d{2})$/.exec(value);
@@ -74,26 +76,50 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const length = item.startMin != null && item.endMin != null ? item.endMin - item.startMin : null;
   // What All day replaced, to put back when it is unticked.
   const [beforeAllDay, setBeforeAllDay] = useState<{ starts: string; ends: string } | null>(null);
-  const allDay = starts === formatClock(WORKDAY.start) && ends === formatClock(WORKDAY.end);
+  // Ticked for a visit that is 09:00 to 18:00, and stays ticked while its hours are fine-tuned.
+  const [allDay, setAllDay] = useState(toClock(item.startMin) === formatClock(WORKDAY.start) && toClock(item.endMin) === formatClock(WORKDAY.end));
+
+  // The programme as typed, on the clock. It moves with Starts.
+  const [programme, setProgramme] = useState<DraftRow[]>(() => draftRows(item));
+  function moveStart(from: string, to: string) {
+    const a = toMin(from);
+    const b = toMin(to);
+    if (a !== undefined && b !== undefined) setProgramme((rows) => shiftDraft(rows, b - a));
+  }
 
   function changeStarts(value: string) {
+    moveStart(starts, value);
     setStarts(value);
     const min = toMin(value);
     if (!endsByHand && min !== undefined && length != null) setEnds(formatClock(Math.min(1439, min + length)));
   }
   function toggleAllDay(on: boolean) {
+    setAllDay(on);
     if (on) {
       setBeforeAllDay({ starts, ends });
+      moveStart(starts, formatClock(WORKDAY.start));
       setStarts(formatClock(WORKDAY.start));
       setEnds(formatClock(WORKDAY.end));
     } else if (beforeAllDay) {
+      moveStart(starts, beforeAllDay.starts);
       setStarts(beforeAllDay.starts);
       setEnds(beforeAllDay.ends);
       setBeforeAllDay(null);
     }
   }
   const timesChanged = hasTimes && (toMin(starts) !== item.startMin || toMin(ends) !== item.endMin);
+  const programmeChanged = hasTimes && draftChanged(programme, item);
   async function saveAll() {
+    // Checked before anything is saved, so a bad programme time saves nothing.
+    let parts = null;
+    if (programmeChanged && programme.length) {
+      const startMin = toMin(starts);
+      const endMin = toMin(ends);
+      if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
+      const checked = draftToParts(programme, startMin, endMin);
+      if ("error" in checked) return setError(checked.error);
+      parts = checked.parts;
+    }
     if (timesChanged) {
       const startMin = toMin(starts);
       const endMin = toMin(ends);
@@ -101,6 +127,11 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       const timed = await setVisitTimesAction(item.id, startMin, endMin);
       if (!timed.ok) return setError(timed.error);
       // The times are saved; show them even if the status save below fails.
+      router.refresh();
+    }
+    if (programmeChanged) {
+      const saved = await setVisitProgrammeAction(item.id, parts ?? []);
+      if (!saved.ok) return setError(saved.error);
       router.refresh();
     }
     const result = await setVisitStatusAction(item.id, status, note);
@@ -163,7 +194,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
             onClick={() => start(saveAll)}
             className="w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
           >
-            {/* Saves status, note and times. Not just "Save": a note's screen has its own. */}
+            {/* Saves status, note, times and programme. Not just "Save": a note's screen has its own. */}
             {pending ? "Saving…" : "Save changes"}
           </button>
         </>
@@ -185,11 +216,11 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       </div>
       {hasTimes && (
         <div className="mt-3">
-          <div className="flex gap-2">
-            <label className={`flex-1 ${label}`}>Starts
+          <div className="flex items-end gap-2">
+            <label className={`min-w-0 flex-1 ${label}`}>Starts
               <input type="time" value={starts} onChange={(e) => changeStarts(e.target.value)} className={field} />
             </label>
-            <label className={`flex-1 ${label}`}>Ends
+            <label className={`min-w-0 flex-1 ${label}`}>Ends
               <input
                 type="time"
                 value={ends}
@@ -200,11 +231,11 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
                 className={field}
               />
             </label>
+            <label className="flex flex-none items-center gap-2 whitespace-nowrap pb-2 text-sm text-cal-ink-2 sm:pb-1.5 sm:text-xs [@media(hover:none)]:min-h-11 [@media(hover:none)]:pb-0">
+              <input type="checkbox" checked={allDay} onChange={(e) => toggleAllDay(e.target.checked)} className="size-4" />
+              All day
+            </label>
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm text-cal-ink-2 sm:text-xs [@media(hover:none)]:min-h-11">
-            <input type="checkbox" checked={allDay} onChange={(e) => toggleAllDay(e.target.checked)} className="size-4" />
-            All day
-          </label>
         </div>
       )}
       {item.companyId && (
@@ -248,6 +279,9 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
           ))}
           <option value={NEW_SITE}>+ New site…</option>
         </select>
+      )}
+      {hasTimes && (
+        <ProgrammeEditor rows={programme} onChange={setProgramme} companyId={item.companyId} visitStart={starts} visitEnd={ends} />
       )}
       {siteOpen && item.companyId && <NewCompanyDialog kind="site" itemId={item.id} companyName={item.title} onClose={() => setSiteOpen(false)} />}
       {companyVisit && (

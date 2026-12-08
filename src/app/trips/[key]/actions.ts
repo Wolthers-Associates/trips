@@ -29,6 +29,7 @@ import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, 
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { nightTown, placeAt } from "@/lib/planner/chain";
 import { mealName, retitleMeal } from "@/lib/trips/meals";
+import { PROGRAMME_LIMITS, type ProgrammePart } from "@/lib/trips/programme";
 import { exitPlace } from "@/lib/planner/drives";
 import { replanFor } from "@/lib/planner/replan-scope";
 import { itemsOnDay } from "@/lib/trips/segments";
@@ -193,6 +194,33 @@ export async function setVisitStatusAction(itemId: string, status: VisitStatus, 
       .from("trip_plan_items")
       .update({ status, status_note: note?.trim() || null, updated_at: new Date().toISOString() })
       .eq("id", itemId);
+    await touchPlan(item.trip_id);
+    await revalidateTrip(item.trip_id);
+  });
+}
+
+/** A visit's programme, as minutes after it starts. Blank rows go; an empty programme clears the column. */
+export async function setVisitProgrammeAction(itemId: string, parts: ProgrammePart[]): Promise<ActionResult> {
+  return attempt(async () => {
+    await requireStaff();
+    if (!Array.isArray(parts) || parts.length > PROGRAMME_LIMITS.rows) throw new Error("BAD_PROGRAMME");
+    const clean = parts
+      .map((p) => ({ at: p?.at, label: typeof p?.label === "string" ? p.label.trim() : "", person: typeof p?.person === "string" ? p.person.trim() || null : null }))
+      .filter((p) => p.label);
+    for (const p of clean) {
+      if (!Number.isInteger(p.at) || p.at < 0 || p.at >= 1440) throw new Error("BAD_PROGRAMME");
+      if (p.label.length > PROGRAMME_LIMITS.label || (p.person?.length ?? 0) > PROGRAMME_LIMITS.person) throw new Error("BAD_PROGRAMME");
+    }
+    clean.sort((a, b) => a.at - b.at);
+    const admin = createAdminClient();
+    const { data: item } = await admin.from("trip_plan_items").select("trip_id, kind").eq("id", itemId).single();
+    if (!item) throw new Error("ITEM_NOT_FOUND");
+    if (item.kind !== "visit") throw new Error("NOT_A_VISIT");
+    const { error } = await admin
+      .from("trip_plan_items")
+      .update({ programme: clean.length ? clean : null, updated_at: new Date().toISOString() })
+      .eq("id", itemId);
+    if (error) throw new Error(error.message);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });

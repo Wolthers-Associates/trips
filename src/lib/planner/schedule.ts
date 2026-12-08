@@ -10,6 +10,8 @@ export interface Stop {
   lng: number;
   visitMin: number;
   companyId: string | null;
+  /** Its programme has lunch: the day gets no Lunch of its own. */
+  lunchIncluded?: boolean;
 }
 
 export interface ScheduledItem {
@@ -106,7 +108,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
     const leg = legs[i];
     let arrive = t + leg.durationS / 60;
     let visitStart = roundUp15(arrive);
-    const lunchFirst = !lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
+    const lunchFirst = !lunch && !s.lunchIncluded && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
 
     if (visitStart + (lunchFirst ? LUNCH_MIN : 0) + s.visitMin > latestVisitEnd) {
       if (d + 1 >= days.length) {
@@ -118,7 +120,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
       visitStart = roundUp15(arrive);
     }
 
-    const lunchNow = !lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
+    const lunchNow = !lunch && !s.lunchIncluded && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
     const visitEnd = visitStart + (lunchNow ? LUNCH_MIN : 0) + s.visitMin;
     if (endsTrip && d === days.length - 1 && visitEnd + toEnd(i) > (input.lastDayHomeByMin ?? LAST_DAY_HOME_BY)) {
       unscheduled.push(...stops.slice(i));
@@ -126,7 +128,8 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
     }
 
     drive(leg, pos, s, arrive);
-    if (!lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL) {
+    if (s.lunchIncluded) lunch = true;
+    else if (!lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL) {
       items.push({ day: days[d], kind: "meal", startMin: visitStart, endMin: visitStart + LUNCH_MIN, title: "Lunch", place: asPlace(s) });
       visitStart += LUNCH_MIN;
       lunch = true;

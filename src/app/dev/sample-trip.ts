@@ -8,7 +8,8 @@ export function sampleTrip(): TripView {
   const base = johJohTrip({ stage: "sent", changedSinceSent: true });
   const items = [
     ...base.items.map((i) =>
-      i.title === "Cooxupé" ? { ...i, companyId: "co-cooxupe", hostContactId: "h1", hostName: "João Silva", hostRole: "Quality" }
+      i.title === "Cooxupé" ? { ...i, companyId: "co-cooxupe", hostContactId: "h1", hostName: "João Silva", hostRole: "Quality",
+          programme: [{ at: 0, label: "Cupping", person: "João Silva · Quality" }, { at: 75, label: "Warehouse and dry mill", person: null }] }
         // The new pickup is block 0 on this day, so the drive now arrives for block 2.
         : i.title === "Depart for Varginha" ? { ...i, sort: 2 } : i,
     ),

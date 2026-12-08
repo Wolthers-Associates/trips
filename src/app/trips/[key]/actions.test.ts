@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { deleteTripAction, moveItemAction, setVisitTimesAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction, saveVisitAddressAction } from "./actions";
+import { deleteTripAction, moveItemAction, setVisitProgrammeAction, setVisitTimesAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction, saveVisitAddressAction } from "./actions";
 import type { AddressForm } from "@/lib/companies/address";
 
 function seed(failures: Record<string, string> = {}) {
@@ -57,6 +57,8 @@ describe("calendar actions", () => {
   });
 
   it("sets a visit's times and replans that day and the next", async () => {
+    // (see below for the programme)
+
     const fake = seed();
     expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: true });
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-07", starts_at: "10:00", ends_at: "12:00" });

@@ -165,6 +165,17 @@ describe("planTrip", () => {
     expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")?.host_contact_id ?? null).toBeNull();
   });
 
+  it("keeps a company's programme when replacing", async () => {
+    const programme = [{ at: 0, label: "Cupping", person: "Ana" }];
+    const fake = seed([
+      { id: "v-old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06", company_id: "a", status: "proposed", programme },
+    ]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    const rows = fake.tables.trip_plan_items;
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "a")).toMatchObject({ programme });
+    expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")?.programme ?? null).toBeNull();
+  });
+
   const pickup = { id: "start-1", trip_id: "t1", group_id: "g1", kind: "start", day: "2027-07-07", starts_at: "06:00", ends_at: "06:15", title: "Pick up · Tivoli", lat: -22.9, lng: -47.0 };
 
   it("keeps a pickup and plans from it", async () => {

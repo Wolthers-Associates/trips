@@ -6,6 +6,18 @@ import PlanBlock, { blockClass } from "./PlanBlock";
 const trip = johJohTrip();
 
 describe("PlanBlock", () => {
+  it("shows a visit's programme at its times, with who and the end of each part implied", () => {
+    const visit = item({ kind: "visit", title: "COOXUPE", status: "confirmed", startMin: 540, endMin: 1080,
+      programme: [{ at: 0, label: "Quality department", person: "Paulo Souza" }, { at: 180, label: "Lunch", person: null }, { at: 270, label: "Presentations", person: null }] });
+    render(<PlanBlock item={visit} pxPerHour={48} />);
+    expect(screen.getByText("Quality department")).toBeInTheDocument();
+    expect(screen.getByText("with Paulo Souza")).toBeInTheDocument();
+    // Each part is as tall as its time: the first gives the heading its room, Lunch is 1h 30 at 48 px an hour.
+    expect(screen.getByText("Quality department").closest("p")).toHaveStyle({ minHeight: "88px" });
+    expect(screen.getByText("Lunch").closest("p")).toHaveStyle({ minHeight: "72px" });
+    expect(screen.getByText("Presentations").closest("p")!.className).toContain("border-dashed");
+  });
+
   it("outlines proposed visits with a dashed border", () => {
     const { container } = render(<PlanBlock item={trip.items[4]} />);
     expect(container.firstElementChild!.className).toContain("border-dashed");

@@ -76,6 +76,15 @@ describe("renderOverviewEmail", () => {
     expect(html).toContain("Patrocínio (2h) · Hosted by João Silva");
   });
 
+  it("lists a visit's suggested programme under it", () => {
+    const trip = johJohTrip();
+    Object.assign(trip.items[2], { startMin: 540, endMin: 1080, programme: [{ at: 0, label: "Quality department", person: "Paulo Souza" }, { at: 180, label: "Lunch", person: null }, { at: 270, label: "Presentations", person: null }] });
+    const { html, text } = renderOverviewEmail(trip, opts);
+    expect(text).toContain("09:00–12:00 Quality department, with Paulo Souza");
+    expect(text).toContain("12:00–13:30 Lunch");
+    expect(html).toContain("13:30–18:00 Presentations");
+  });
+
   it("lists a pickup with its town unless the title already has it", () => {
     const place = (town: string) => ({ label: town, lat: 0, lng: 0, town });
     const a = johJohTrip({ items: [item({ kind: "start", startMin: 300, endMin: 315, title: "Pick up · Hotel Unique", place: place("São Paulo") })] });

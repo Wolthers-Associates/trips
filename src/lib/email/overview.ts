@@ -2,6 +2,7 @@ import { driveDetail, driveHeadline, eventRange, isWalk, legDayText, visitDurati
 import { formatClock, formatDayHeading, formatKm, formatShortDate, tripDays } from "@/lib/trips/format";
 import { formatWeather, WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import { itemsOnDay } from "@/lib/trips/segments";
+import { programmeRows } from "@/lib/trips/programme";
 import type { PlanItem, TripView } from "@/lib/trips/types";
 
 // The client overview email agreed with Daniel (mockup email-overview-v2 plus
@@ -49,7 +50,13 @@ function lines(item: PlanItem, whole: PlanItem = item): Line[] {
       const detail = [[item.subtitle, duration && `(${duration})`].filter(Boolean).join(" "), item.hostName && `Hosted by ${item.hostName}`]
         .filter(Boolean)
         .join(" · ");
-      return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }];
+      // The suggested programme, one muted line a part.
+      const parts = programmeRows(item.programme, item.startMin, item.endMin).map((r) => ({
+        time: "",
+        text: `${formatClock(r.startMin)}–${formatClock(r.endMin)} ${r.label}${r.person ? `, with ${r.person}` : ""}`,
+        muted: true,
+      }));
+      return [{ time, strong: item.title, text: detail ? ` · ${detail}` : "" }, ...parts];
     }
     case "flight":
     case "train": {
