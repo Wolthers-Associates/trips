@@ -332,8 +332,18 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     setCarrying(false);
   }
   // Who hosts each company's visit on this trip, for the supplier hover card.
-  const hosts: Record<string, { name: string; role: string | null }> = {};
-  for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) hosts[i.companyId] = { name: i.hostName, role: i.hostRole };
+  // Both kept from render to render (memo): SupplierPanel is memoised, and the phone's supplier sheet asks
+  // for it again on every move of a finger on its handle.
+  const hosts = useMemo(() => {
+    const byCompany: Record<string, { name: string; role: string | null }> = {};
+    for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) byCompany[i.companyId] = { name: i.hostName, role: i.hostRole };
+    return byCompany;
+  }, [trip.items]);
+  // Companies already visited in the plan, ticked in the list.
+  const planned = useMemo(
+    () => trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : [])),
+    [trip.items],
+  );
 
   function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = String(active.id);
@@ -486,7 +496,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   tripKey={trip.key}
                   suggestions={suggestions}
                   hosts={hosts}
-                  planned={trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : []))}
+                  planned={planned}
                 />
               )}
             </SupplierSheet>

@@ -177,6 +177,25 @@ describe("SupplierSheet", () => {
     }
   });
 
+  it("lets the keyboard go when the control that had focus goes away, which fires no blur", async () => {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight - 300, offsetTop: 0 });
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    try {
+      const ui = (withInput: boolean) => (
+        <SupplierSheet ticked={0}>{() => (withInput ? <input aria-label="Search" /> : <p>No search</p>)}</SupplierSheet>
+      );
+      const { container, rerender } = render(ui(true));
+      const sheet = container.querySelector<HTMLElement>("[data-supplier-sheet]")!;
+      act(() => screen.getByRole("textbox", { name: "Search" }).focus());
+      expect(sheet.style.getPropertyValue("--kb")).toBe("300px");
+      rerender(ui(false));
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+      expect(sheet.style.getPropertyValue("--kb")).toBe("0px");
+    } finally {
+      Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+    }
+  });
+
   it("slides out of the way while a block is carried, and the hotels drop to the bottom of the screen", () => {
     const { sheet, container } = setup(0, true);
     expect(sheet).toHaveAttribute("data-away");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SheetHandle, useKeyboardInset, useSheetDrag } from "./PhoneSheet";
 
 // The rounded top corners' radius: the pinned hotel row runs this far down behind the sheet (WeekGrid reads
@@ -32,6 +32,14 @@ export default function SupplierSheet({
   const [focused, setFocused] = useState(false);
   const keyboard = useKeyboardInset(focused);
   const drag = useSheetDrag({ sizes: ["peek", "normal", "full"] });
+  // A focused control that goes away (a search hit picked) fires no blur: checked again after each render.
+  useEffect(() => {
+    if (!focused) return;
+    const t = setTimeout(() => {
+      if (!drag.ref.current?.contains(document.activeElement)) setFocused(false);
+    }, 0);
+    return () => clearTimeout(t);
+  });
   const { setSize, justDragged } = drag;
   const toPeek = useCallback(() => setSize("peek"), [setSize]);
   // The whole list shows while the sheet is pulled up from the peek, so it comes up with the finger.
