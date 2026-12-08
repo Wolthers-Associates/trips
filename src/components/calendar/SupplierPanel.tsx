@@ -43,8 +43,9 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
 // Staff only: suppliers ranked by bags shipped to this client (from sys
 // contracts), plus any supplier to introduce. Tick and plan, or drag into a day.
 // On a phone (600px and under) it sits in a sheet over the calendar (SupplierSheet,
-// which names it): no frame, the rows as one tight card, and Plan route pinned to
-// the bottom of the sheet; at the sheet's peek, Plan route alone.
+// which names it): no frame, the rows as one tight card, and Plan route floating
+// over the sheet (beside its line at the peek), gone while the ticked ones are just
+// what's in the plan already.
 // Memoised: the phone's supplier sheet renders on every move of a finger on its handle, the list needn't.
 export default memo(SupplierPanel);
 
@@ -139,6 +140,11 @@ function SupplierPanel({
     setQuery("");
   }
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // The ticked ones are just what's in the plan already: nothing to plan, so a phone doesn't show the button.
+  const plannedIds = new Set(planned.map((p) => p.companyId));
+  const upToDate = plannedIds.size > 0 && selected.length === plannedIds.size && selected.every((id) => plannedIds.has(id));
+  const offPhone = upToDate || selected.length === 0;
+  const planLabel = pending ? "Planning route…" : `Plan route with ${selected.length} supplier${selected.length === 1 ? "" : "s"}`;
 
   function plan() {
     start(async () => {
@@ -161,7 +167,7 @@ function SupplierPanel({
 
   return (
     <div className="flex flex-col rounded-xl border border-cal-border bg-cal-panel lg:h-full lg:min-h-0 lg:rounded-none lg:border-0 max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:rounded-none max-[600px]:border-0 max-[600px]:bg-transparent">
-      <div data-scroll className={`p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:overflow-y-auto max-[600px]:overscroll-contain max-[600px]:pt-0 ${peek ? "max-[600px]:hidden" : ""}`}>
+      <div data-scroll className={`p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:overflow-y-auto max-[600px]:overscroll-contain max-[600px]:pt-0 ${peek ? "max-[600px]:hidden" : ""} ${offPhone ? "max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-[600px]:pb-[calc(3.5rem+max(0.75rem,env(safe-area-inset-bottom)))]"}`}>
       <h3 className="text-xs font-semibold max-[600px]:hidden">Suggested suppliers</h3>
       <p className="text-[11px] text-cal-ink-3 max-[600px]:hidden">Ranked by bags shipped to this client, from sys contracts</p>
       {main.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
@@ -202,16 +208,25 @@ function SupplierPanel({
       {making !== null && (
         <NewCompanyDialog kind="company" role="supplier" initialName={making} onCreated={(c) => pickSearched(c)} onClose={() => setMaking(null)} />
       )}
-      <div data-plan-route="" className={`flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:border-t max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3 max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:pt-2.5 ${peek ? "max-[600px]:border-t-0" : ""}`}>
+      {/* Wider screens: pinned under the list. Phone: the button floats against the sheet (SupplierSheet is
+          its containing block), at the right end of the line at the peek and at the bottom right once pulled
+          up; the report sits under the line. */}
+      <div data-plan-route="" className="flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:contents">
       <button
         onClick={plan}
         disabled={pending || selected.length === 0}
-        className="w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-50 max-[600px]:h-11 max-[600px]:rounded-lg max-[600px]:py-0 max-[600px]:text-sm"
+        aria-label={planLabel}
+        className={`w-full rounded-md bg-brand py-1.5 text-xs font-semibold text-white disabled:opacity-50 max-[600px]:absolute max-[600px]:right-3 max-[600px]:z-10 max-[600px]:w-auto max-[600px]:rounded-full max-[600px]:py-0 ${
+          peek
+            ? "max-[600px]:top-[1.125rem] max-[600px]:h-8 max-[600px]:px-3.5 max-[600px]:text-[13px]"
+            : "max-[600px]:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:h-11 max-[600px]:px-5 max-[600px]:text-sm max-[600px]:shadow-[0_6px_20px_-6px_rgb(0_0_0/0.55)]"
+        } ${offPhone ? "max-[600px]:hidden" : ""}`}
       >
-        {pending ? "Planning route…" : `Plan route with ${selected.length} supplier${selected.length === 1 ? "" : "s"}`}
+        <span className="max-[600px]:hidden">{planLabel}</span>
+        <span className="hidden max-[600px]:inline">{pending ? "Planning…" : "Plan route"}</span>
       </button>
       {report.length > 0 && (
-        <ul className="mt-2 space-y-1 text-[11px] text-cal-error-ink">
+        <ul className="mt-2 space-y-1 text-[11px] text-cal-error-ink max-[600px]:order-first max-[600px]:mt-0 max-[600px]:px-4 max-[600px]:pb-2">
           {report.map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}

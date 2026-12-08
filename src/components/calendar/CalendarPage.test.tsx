@@ -181,25 +181,31 @@ describe("CalendarPage", () => {
       expect(sheet).toHaveAttribute("data-sheet-size", "peek");
       const line = within(sheet).getByRole("button", { name: /^Suggested suppliers/ });
       expect(line).toHaveAccessibleName("Suggested suppliers 1 ticked");
-      // At the peek: the line and Plan route, not the list.
+      // At the peek: the line, not the list; Plan route gone while the ticked one is already the plan.
       expect(sheet.querySelector("[data-scroll]")!.className).toContain("max-[600px]:hidden");
-      expect(within(sheet).getByRole("button", { name: /^Plan route with 1 supplier/ })).toBeInTheDocument();
+      const plan = within(sheet).getByRole("button", { name: /^Plan route with 1 supplier/ });
+      expect(plan).toHaveClass("max-[600px]:hidden", "max-[600px]:top-[1.125rem]");
 
       fireEvent.click(line);
       expect(sheet).toHaveAttribute("data-sheet-size", "normal");
       expect(sheet.querySelector("[data-scroll]")!.className).not.toContain("max-[600px]:hidden");
       fireEvent.click(screen.getByRole("checkbox", { name: "Include Grano" }));
       expect(line).toHaveAccessibleName("Suggested suppliers 2 ticked");
+      // One more ticked than the plan has: Plan route floats at the bottom of the open sheet.
+      const replan = within(sheet).getByRole("button", { name: /^Plan route with 2 suppliers/ });
+      expect(replan).not.toHaveClass("max-[600px]:hidden");
+      expect(replan).toHaveClass("max-[600px]:absolute", "max-[600px]:bottom-[max(0.75rem,env(safe-area-inset-bottom))]");
     });
 
-    it("drops the ranking line on a phone and pins Plan route to the bottom of the sheet", () => {
+    it("drops the ranking line on a phone and floats Plan route over the sheet, out of the list", () => {
       const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} suggestions={[supplierSuggestion("c-grano", "Grano")]} />);
       expect(screen.getByText("Ranked by bags shipped to this client, from sys contracts")).toHaveClass("max-[600px]:hidden");
       const plan = screen.getByRole("button", { name: /^Plan route/ }).closest<HTMLElement>("[data-plan-route]")!;
-      expect(plan.className).toContain("flex-none");
+      expect(plan.className).toContain("max-[600px]:contents");
       expect(container.querySelector("[data-scroll]")).not.toContainElement(plan);
       expect(plan.parentElement!.lastElementChild).toBe(plan);
-      expect(plan.className).toContain("max-[600px]:bg-cal-card");
+      // Nothing ticked: no button on a phone.
+      expect(within(plan).getByRole("button")).toHaveClass("max-[600px]:absolute", "max-[600px]:hidden");
     });
 
     it("opens the other sheets over the supplier sheet", () => {
