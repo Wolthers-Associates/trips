@@ -38,6 +38,36 @@ describe("SupplierPanel", () => {
     expect(screen.getByRole("button", { name: /Plan route with 2 suppliers/ })).toBeInTheDocument();
   });
 
+  it("shows the other suppliers greyed under the ranked ones, as usual once ticked", () => {
+    render(
+      <DndContext>
+        <SupplierPanel
+          tripKey="K"
+          suggestions={[
+            { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé", state: "MG", bags: 8200, contracts: 3, lastVisit: null },
+            { companyId: "o", name: "DaTerra", legalName: "DaTerra Coffee", town: "Patrocínio", state: "MG", bags: 0, contracts: 0, lastVisit: null, other: { bagsYear: 12800, visits: 2 } },
+          ]}
+        />
+      </DndContext>,
+    );
+    const heading = screen.getByText(/Not selling to this client yet/);
+    const name = screen.getByText("DaTerra");
+    // After the ranked rows, under its own line.
+    expect(screen.getByText("Cooxupé").compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(heading.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Patrocínio, MG · 12,800 bags in 12 months · visited 2×")).toBeInTheDocument();
+    expect(name).toHaveClass("text-cal-ink-3");
+    expect(screen.getByText("Cooxupé")).not.toHaveClass("text-cal-ink-3");
+    fireEvent.click(screen.getByLabelText("Include DaTerra"));
+    expect(name).not.toHaveClass("text-cal-ink-3");
+    expect(screen.getByRole("button", { name: /Plan route with 1 supplier/ })).toBeInTheDocument();
+  });
+
+  it("has no line for others when there are none", () => {
+    render(<DndContext><SupplierPanel tripKey="K" suggestions={[{ companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: null, state: null, bags: 1, contracts: 1, lastVisit: null }]} /></DndContext>);
+    expect(screen.queryByText(/Not selling to this client yet/)).toBeNull();
+  });
+
   describe("on a phone", () => {
     const sug = [{ companyId: "a", name: "Grano", legalName: "Grano Ltda", town: "Patos de Minas", state: "MG", bags: 10, contracts: 1, lastVisit: null }];
     const screenWidth = (phone: boolean) => {
