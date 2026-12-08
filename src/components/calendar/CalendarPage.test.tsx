@@ -486,7 +486,7 @@ describe("CalendarPage", () => {
         // a wrapper, the panel in the drawer.
         expect(sheet.className).toContain("inset-x-0");
         expect(sheet.className).toContain("bottom-0");
-        expect(sheet.className).toContain("max-h-[min(70dvh,");
+        expect(sheet.className).toContain("max-h-[var(--sheet-max,min(70dvh,");
         // 16px search field, so iOS doesn't zoom in when it takes focus.
         expect(screen.getByRole("textbox", { name: "Hotel" }).className).toMatch(/(^| )text-base( |$)/);
         expect(sheet.className).toContain("sm:contents");
