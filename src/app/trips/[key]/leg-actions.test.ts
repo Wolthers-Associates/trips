@@ -130,6 +130,12 @@ describe("leg actions", () => {
     expect(fake.tables.trip_plan_items[0].arrive_by).toBeNull();
   });
 
+  it("setArriveByAction on a three-day event replans each of its days and the one after", async () => {
+    seed([{ id: "e", trip_id: "t1", group_id: "g1", day: "2026-09-16", end_day: "2026-09-18", kind: "event", title: "SCA Expo" }]);
+    expect(await setArriveByAction("e", "walk")).toEqual({ ok: true });
+    expect(replanned()).toEqual(["2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"]);
+  });
+
   it("addStopByAction sets arrive_by for a walk only", async () => {
     const fake = seed();
     const at = { day: "2026-09-16", startMin: 600 };

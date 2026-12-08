@@ -243,6 +243,13 @@ describe("block actions", () => {
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-15", "2026-12-16"]);
   });
 
+  it("deleting a three-day event rebuilds each of its days and the one after", async () => {
+    const fake = seed([{ id: "e1", trip_id: "t1", group_id: "g1", kind: "event", day: "2026-12-14", end_day: "2026-12-16", starts_at: "09:00", ends_at: "17:00", title: "World of Coffee", lat: -23.5, lng: -46.6 }]);
+    expect(await deleteItemAction("e1")).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items).toHaveLength(0);
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]);
+  });
+
   it("refuses to delete a drive", async () => {
     const fake = seed([stop({ kind: "drive" })]);
     expect(await deleteItemAction("s1")).toEqual({ ok: false, error: "Drives are calculated from the plan and can't be deleted." });

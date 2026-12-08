@@ -141,11 +141,12 @@ export async function setArriveByAction(itemId: string, mode: "walk" | null): Pr
   return attempt(async () => {
     await requireStaff();
     const admin = createAdminClient();
-    const { data: row } = await admin.from("trip_plan_items").select("id, trip_id, group_id, day, kind").eq("id", itemId).single();
+    const { data: row } = await admin.from("trip_plan_items").select("id, trip_id, group_id, day, end_day, kind").eq("id", itemId).single();
     if (!row) throw new Error("ITEM_NOT_FOUND");
     const { error } = await admin.from("trip_plan_items").update({ arrive_by: mode, updated_at: new Date().toISOString() }).eq("id", itemId);
     if (error) throw new Error(error.message);
-    await replanFor(row.trip_id, row.group_id, [row.kind], [row.day]);
+    // An event over several days is walked or driven to on each of them.
+    await replanFor(row.trip_id, row.group_id, [row.kind], daysOf(row.day, row.end_day));
     await touchPlan(row.trip_id);
     await revalidateTrip(row.trip_id);
   });

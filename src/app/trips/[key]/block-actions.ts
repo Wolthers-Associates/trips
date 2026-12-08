@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth/viewer";
 import { replanFor } from "@/lib/planner/replan-scope";
 import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPatch, type BlockPlace } from "@/lib/trips/blocks";
 import { formatClock } from "@/lib/trips/format";
+import { daysOf } from "@/lib/trips/legs";
 import { timeZoneAt } from "@/lib/trips/time-zone";
 import { timeToMin } from "@/lib/trips/load";
 import { isPlaceKind, type PlaceKind } from "@/lib/trips/types";
@@ -120,13 +121,13 @@ export async function deleteItemAction(itemId: string): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
     const admin = createAdminClient();
-    const { data: row } = await admin.from("trip_plan_items").select("id, trip_id, group_id, day, kind").eq("id", itemId).single();
+    const { data: row } = await admin.from("trip_plan_items").select("id, trip_id, group_id, day, end_day, kind").eq("id", itemId).single();
     if (!row) throw new Error("ITEM_NOT_FOUND");
     if (row.kind === "drive") throw new Error("DRIVE_IS_CALCULATED");
     const { error } = await admin.from("trip_plan_items").delete().eq("id", itemId);
     if (error) throw new Error(error.message);
-    // No mirroring: the trip's start and finish stay as they were.
-    await replanFor(row.trip_id, row.group_id, [row.kind], [row.day]);
+    // No mirroring: the trip's start and finish stay as they were. A row over several days frees each of them.
+    await replanFor(row.trip_id, row.group_id, [row.kind], daysOf(row.day, row.end_day));
     await touchPlan(row.trip_id);
     await revalidateTrip(row.trip_id);
   });
