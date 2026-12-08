@@ -48,4 +48,18 @@ describe("buildDayIcs", () => {
     expect(ics).toContain("DTEND:20260915T170000");
     expect(ics).toContain("UID:ev1-2026-09-15@trips.wolthers.com");
   });
+
+  it("keeps a multi-day event's own id on its last day", () => {
+    const ev = item({ id: "ev1", kind: "event", day: "2026-09-14", endDay: "2026-09-16", startMin: 540, endMin: 1020, title: "Expo" });
+    const ics = buildDayIcs(overseas({ items: [ev] }), "2026-09-16");
+    expect(ics).toContain("UID:ev1-2026-09-16@trips.wolthers.com");
+    expect(ics).toContain("DTSTART:20260916T090000");
+  });
+
+  it("stamps a leg without zones floating, ending on its end day", () => {
+    const leg = { ...gruZrh(), zone: null, toZone: null };
+    const ics = buildDayIcs(overseas({ items: [leg] }), "2026-09-14");
+    expect(ics).toContain("DTSTART:20260914T214000");
+    expect(ics).toContain("DTEND:20260915T130500");
+  });
 });
