@@ -288,6 +288,15 @@ describe("ItineraryPage", () => {
       expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
     });
 
+    it("prints a note's time on its visit's own clock", () => {
+      const trip = companyTrip();
+      const coox = trip.items[2];
+      coox.zone = "Europe/Zurich";
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [coox.id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      // 13:05 UTC is 15:05 in Zürich in July (10:05 on the trip's Brazil clock).
+      expect(within(sections()[0]).getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+    });
+
     it("opens a note on the note screen, named for its visit, with the visit's day and time", async () => {
       const trip = companyTrip();
       render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);

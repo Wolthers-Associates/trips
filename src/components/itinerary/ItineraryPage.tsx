@@ -172,7 +172,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           initial={notes.notes[i.id] ?? []}
                           canWrite={notes.writer}
                           surface="trip"
-                          timeZone={notes.timeZone}
+                          timeZone={i.zone ?? notes.timeZone}
                           crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
                           headingLevel={5}
                           draftOwner={notes.draftOwner}
