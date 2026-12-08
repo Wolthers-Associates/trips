@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { blockBox, GRID, laneBox } from "@/lib/planner/layout";
+import { blockBox, GRID, gridHours, laneBox } from "@/lib/planner/layout";
+import { itemsOnDay } from "@/lib/trips/segments";
 import { formatShortDate, tripDays } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { formatRain, formatTemps, formatWeather, type DayWeather } from "@/lib/weather/format";
@@ -19,8 +20,6 @@ export type OvernightRenderer = (day: string, overnight: PlanItem | undefined) =
 const FIXED_PART = "lg:overflow-hidden lg:[scrollbar-gutter:stable] max-[600px]:sticky max-[600px]:z-10 max-[600px]:overflow-x-hidden max-[600px]:bg-cal-card";
 const DAY_NAMES = "max-[600px]:top-[var(--pin-days,0px)] max-[600px]:transition-[top] max-[600px]:duration-200 motion-reduce:transition-none";
 const HOTELS = "max-[600px]:bottom-0 max-[600px]:shadow-[0_-6px_12px_-8px_rgb(0_0_0/0.35)]";
-
-const HOURS = Array.from({ length: GRID.toHour - GRID.fromHour }, (_, i) => GRID.fromHour + i);
 
 // How far into its lane a raised drive starts, so the block under it keeps its title.
 const RAISED_INSET = 0.45;
@@ -84,6 +83,7 @@ const BedIcon = () => (
 export default function WeekGrid({
   trip,
   pxPerHour = GRID.pxPerHour,
+  hours,
   bodyRef,
   raised = () => false,
   renderBlock,
@@ -93,6 +93,8 @@ export default function WeekGrid({
 }: {
   trip: TripView;
   pxPerHour?: number;
+  /** The hours drawn; when the caller has worked them out already (the editor needs the same ones). */
+  hours?: { fromHour: number; toHour: number };
   bodyRef?: React.Ref<HTMLDivElement>;
   raised?: (item: PlanItem) => boolean;
   renderBlock?: BlockRenderer;
@@ -103,7 +105,9 @@ export default function WeekGrid({
   const days = tripDays(trip.startDate, trip.endDate);
   const groupIndex = new Map(trip.groups.map((g, i) => [g.id, i]));
   const lanes = trip.groups.length;
-  const height = (GRID.toHour - GRID.fromHour) * pxPerHour;
+  const { fromHour, toHour } = hours ?? gridHours(trip.items);
+  const hourLabels = Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i);
+  const height = (toHour - fromHour) * pxPerHour;
   // The hours' column: 44px, and 28px on a phone, where every pixel goes to the days.
   const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(var(--day-min), 1fr))` };
   const head = useRef<HTMLDivElement>(null);
@@ -136,7 +140,7 @@ export default function WeekGrid({
         <div ref={setBody} onScroll={follow} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:[scrollbar-gutter:stable] max-[600px]:overflow-x-auto">
           <div className="grid" style={template}>
             <div className="relative" style={{ height }}>
-              {HOURS.map((h) => (
+              {hourLabels.map((h) => (
                 <div key={h} className="-translate-y-1.5 pr-1 text-right text-[10px] text-cal-faint sm:pr-1.5 lg:first:translate-y-0" style={{ height: pxPerHour }}>
                   {String(h).padStart(2, "0")}
                 </div>
@@ -144,9 +148,9 @@ export default function WeekGrid({
             </div>
 
             {days.map((day) => {
-              const dayItems = trip.items.filter((i) => i.day === day && i.kind !== "overnight" && i.startMin != null);
+              const dayItems = itemsOnDay(trip.items, day).filter((i) => i.kind !== "overnight" && i.startMin != null);
               const blocks = paintOrder(dayItems, raised).map((item) => {
-                const { top, height: h } = blockBox(item.startMin!, item.endMin ?? item.startMin! + 30, { pxPerHour });
+                const { top, height: h } = blockBox(item.startMin!, item.endMin ?? item.startMin! + 30, { fromHour, toHour, pxPerHour });
                 const lane = laneBox(groupIndex.get(item.groupId) ?? 0, lanes);
                 const inset = item.kind === "drive" && raised(item) ? lane.widthPct * RAISED_INSET : 0;
                 const box: React.CSSProperties = {

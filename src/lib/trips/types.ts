@@ -1,3 +1,5 @@
+import type { Piece } from "./segments";
+
 export type TripStage = "draft" | "sent" | "approved" | "confirmed";
 export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other" | "start" | "finish" | "stop" | "flight" | "train" | "event";
 export const LEG_KINDS = ["flight", "train"] as const;
@@ -61,6 +63,8 @@ export interface PlanItem {
   /** IANA zone of `place` and `toPlace`, worked out on the server. */
   zone?: string | null;
   toZone?: string | null;
+  /** Only on the per-day copies of a multi-day row: which part of it this is. */
+  piece?: Piece;
 }
 
 export interface TripView {

@@ -7,7 +7,7 @@ import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } 
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
-import { minutesAt } from "@/lib/planner/layout";
+import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { formatClock, formatShortDate } from "@/lib/trips/format";
 import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
@@ -39,9 +39,10 @@ export function dropMinutes(
   kind: "item" | "supplier",
   args: { startMin?: number; deltaY?: number; offsetTop?: number },
   pxPerHour: number,
+  fromHour: number = GRID.fromHour,
 ): number {
   if (kind === "item") return (args.startMin ?? 0) + ((args.deltaY ?? 0) * 60) / pxPerHour;
-  return minutesAt(args.offsetTop ?? 0, { pxPerHour });
+  return minutesAt(args.offsetTop ?? 0, { pxPerHour, fromHour });
 }
 
 /** Where a dragged block lands, snapped to 15 minutes as the server does. */
@@ -180,11 +181,13 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
 function DroppableColumn({
   day,
   pxPerHour,
+  fromHour,
   onMenu,
   children,
 }: {
   day: string;
   pxPerHour: number;
+  fromHour: number;
   onMenu: (day: string, startMin: number, at: At) => void;
   children: React.ReactNode;
 }) {
@@ -193,7 +196,7 @@ function DroppableColumn({
   // Where a point lands in the day, snapped to 15 minutes and kept on the day.
   const minuteAt = (clientY: number) => {
     const top = el.current?.getBoundingClientRect().top ?? 0;
-    return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour }) / 15) * 15));
+    return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour, fromHour }) / 15) * 15));
   };
   const lp = useLongPress((at) => onMenu(day, minuteAt(at.y), at));
   const inBlock = (e: React.SyntheticEvent) => e.target instanceof Element && e.target.closest("[data-block], [data-supplier-info]") !== null;
@@ -309,7 +312,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     setJustAdded(null);
     menus.edit(item);
   }, [justAdded, trip.items, menus]);
-  const [bodyRef, pxPerHour] = useHourScale();
+  const hours = gridHours(items);
+  const [bodyRef, pxPerHour] = useHourScale(hours);
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
   const [panelDrag, setPanelDrag] = useState<string | null>(null);
@@ -363,7 +367,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         }
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
-        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour) });
+        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour, hours.fromHour) });
         if (!result.ok) setError(result.error);
       }
       router.refresh();
@@ -384,6 +388,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             trip={shown}
             weather={weather}
             pxPerHour={pxPerHour}
+            hours={hours}
             bodyRef={bodyRef}
             raised={(i) => warnings.has(i.id)}
             renderBlock={(item, box) => {
@@ -414,7 +419,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               );
             }}
             renderColumn={(day, column) => (
-              <DroppableColumn day={day} pxPerHour={pxPerHour} onMenu={menus.openSlot}>
+              <DroppableColumn day={day} pxPerHour={pxPerHour} fromHour={hours.fromHour} onMenu={menus.openSlot}>
                 {column}
               </DroppableColumn>
             )}
