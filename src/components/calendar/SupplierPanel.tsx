@@ -27,7 +27,7 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
     <div
       id={`supplier-row-${row.companyId}`}
       ref={setNodeRef}
-      className={`mt-1.5 flex items-start gap-2 rounded-md border border-cal-line ${highlighted ? "bg-brand-tint" : "bg-cal-card"} px-2 py-1.5 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""} max-[600px]:mt-0 max-[600px]:min-h-[46px] max-[600px]:items-center max-[600px]:gap-2.5 max-[600px]:rounded-none max-[600px]:border-0 max-[600px]:px-2.5 ${checked ? "max-[600px]:bg-brand-tint" : ""}`}
+      className={`flex items-start gap-2 border-b border-cal-line ${highlighted ? "bg-brand-tint" : "bg-cal-card"} px-3 py-2 [@media(hover:none)]:pr-8 ${isDragging ? "opacity-40" : ""} max-[600px]:min-h-[46px] max-[600px]:items-center max-[600px]:gap-2.5 max-[600px]:border-0 max-[600px]:px-2.5 max-[600px]:py-1.5 ${checked ? "max-[600px]:bg-brand-tint" : ""}`}
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5 max-[600px]:mt-0 max-[600px]:size-[18px] max-[600px]:flex-none max-[600px]:accent-brand" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} onClick={() => isPhone() && onToggle()} className="min-w-0 flex-1 cursor-grab">
@@ -141,7 +141,8 @@ export default function SupplierPanel({
       <p className="text-[11px] text-cal-ink-3 max-[600px]:hidden">Ranked by bags shipped to this client, from sys contracts</p>
       {rows.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
       {rows.length > 0 && (
-        <div data-supplier-list="" className="max-[600px]:divide-y max-[600px]:divide-cal-line max-[600px]:overflow-hidden max-[600px]:rounded-xl max-[600px]:border max-[600px]:border-cal-line max-[600px]:bg-cal-card">
+        // Wider screens: the rows run edge to edge across the panel, joined by their lines. Phone: one rounded card.
+        <div data-supplier-list="" className="-mx-3 mt-2 border-t border-cal-line max-[600px]:mx-0 max-[600px]:mt-0 max-[600px]:divide-y max-[600px]:divide-cal-line max-[600px]:overflow-hidden max-[600px]:rounded-xl max-[600px]:border max-[600px]:border-cal-line max-[600px]:bg-cal-card">
           {rows.map((r) => (
             <SupplierHover key={r.companyId} companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
               <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />

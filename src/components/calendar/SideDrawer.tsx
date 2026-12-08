@@ -46,13 +46,14 @@ export default function SideDrawer({
   back: (() => void) | null;
   children: React.ReactNode;
 }) {
+  // The fold button: folded, a thin strip to open it again; open, a round handle on the panel's border, so the rows run edge to edge.
   return (
     <aside ref={ref} className={`flex w-full flex-col px-3 sm:px-0 lg:relative lg:h-full lg:flex-none lg:flex-row lg:border-l lg:border-cal-border lg:bg-cal-panel ${folded ? "lg:w-8" : "lg:w-[300px]"}`}>
       <button
         onClick={() => onFold(!folded)}
         aria-expanded={!folded}
         aria-label={folded ? "Open the side panel" : "Fold the side panel"}
-        className="hidden min-h-11 w-8 flex-none items-center justify-center text-cal-ink-3 hover:text-accent lg:flex"
+        className={`hidden flex-none items-center justify-center text-cal-ink-3 hover:text-accent lg:flex ${folded ? "min-h-11 w-8" : "lg:absolute lg:left-0 lg:top-1/2 lg:z-10 lg:size-7 lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-full lg:border lg:border-cal-border lg:bg-cal-panel"}`}
       >
         {folded ? "‹" : "›"}
       </button>
