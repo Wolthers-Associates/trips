@@ -17,6 +17,8 @@ import { replanDay } from "@/lib/planner/replan";
 import { daysAround } from "@/lib/planner/days-around";
 import { rankPlaces, type PlaceHit, type RankedPlace } from "@/lib/places/rank";
 import { searchPlaces } from "@/lib/places/search";
+import { searchPlacesText } from "@/lib/places/text-search";
+import { haversineKm } from "@/lib/routing/point-key";
 import type { LatLng } from "@/lib/routing/google";
 import { formatClock } from "@/lib/trips/format";
 import type { PlanItem, TripStage, VisitStatus } from "@/lib/trips/types";
@@ -479,7 +481,8 @@ export async function saveVisitAddressAction(itemId: string, form: AddressForm):
 export type PlaceTarget = { kind: "hotel"; day: string; groupId: string } | { kind: "meal"; day: string; itemId: string; startMin: number };
 
 // Hotels near where the day ends; a meal near where the group is when it starts (after a drive, where it went).
-export async function suggestPlacesAction(key: string, target: PlaceTarget): Promise<ActionResult<RankedPlace[]>> {
+// With `query` (a meal's restaurant by name), Google's text search near the same spot, in Google's order.
+export async function suggestPlacesAction(key: string, target: PlaceTarget, query?: string): Promise<ActionResult<RankedPlace[]>> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
@@ -499,6 +502,12 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget): Pro
       if (!meal || meal.startMin == null) return [];
       search = mealName(meal.startMin).toLowerCase() as typeof search;
       near = meal.place ?? placeAt(blocksOfGroup(trip.items, meal.groupId), meal.day, meal.startMin, trip);
+    }
+    const text = query?.trim() ?? "";
+    if (target.kind === "meal" && text.length >= 3) {
+      const hits = await searchPlacesText(text, { lodging: false, bias: near ?? null });
+      // No spot to measure from: no distance (-1).
+      return hits.map((h) => ({ ...h, usedCount: 0, distanceKm: near ? haversineKm(near, h) : -1 }));
     }
     if (!near) return [];
 

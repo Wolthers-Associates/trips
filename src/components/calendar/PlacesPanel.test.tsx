@@ -6,8 +6,9 @@ const setOvernightAction = vi.fn();
 const setMealPlaceAction = vi.fn();
 const place = { placeId: "p1", name: "Hotel Dona Beja", address: "x", lat: 0, lng: 0, rating: 4.5, ratingCount: 10, usedCount: 0, distanceKm: 3 };
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const suggestPlacesAction = vi.fn(async (..._a: unknown[]) => ({ ok: true, value: [place] }));
 vi.mock("@/app/trips/[key]/actions", () => ({
-  suggestPlacesAction: vi.fn(async () => ({ ok: true, value: [place] })),
+  suggestPlacesAction: (...a: unknown[]) => suggestPlacesAction(...a),
   setOvernightAction: (...a: unknown[]) => setOvernightAction(...a),
   setMealPlaceAction: (...a: unknown[]) => setMealPlaceAction(...a),
 }));
@@ -62,5 +63,25 @@ describe("PlacesPanel", () => {
     expect(screen.getByRole("heading").textContent).toBe("Dinner · Sun 13 Dec");
     await screen.findByText("Hotel Dona Beja");
     expect(screen.queryByRole("link", { name: /Hotels\.com/ })).toBeNull();
+  });
+
+  it("searches a meal's restaurant by name, and picks it as the meal's place", async () => {
+    const meal = { kind: "meal", day: "2026-12-15", itemId: "m1", startMin: 1155 } as const;
+    const cantina = { ...place, placeId: "r9", name: "Cantina da Nona", address: "Rua A, Guaxupé", usedCount: 0, distanceKm: 1.4 };
+    renderPanel(meal);
+    await screen.findByText("Hotel Dona Beja");
+    expect(suggestPlacesAction).toHaveBeenLastCalledWith("K", meal, undefined);
+    suggestPlacesAction.mockResolvedValueOnce({ ok: true, value: [cantina] });
+    fireEvent.change(screen.getByLabelText("Restaurant name"), { target: { value: "cantina" } });
+    fireEvent.click(await screen.findByText("Cantina da Nona"));
+    expect(suggestPlacesAction).toHaveBeenLastCalledWith("K", meal, "cantina");
+    expect(screen.getByText("4.5 rating · 1 km · Rua A, Guaxupé")).toBeInTheDocument();
+    expect(setMealPlaceAction).toHaveBeenCalledWith("m1", cantina);
+  });
+
+  it("has no name search for hotels here: the hotel search has its own", async () => {
+    renderPanel(hotel);
+    await screen.findByText("Hotel Dona Beja");
+    expect(screen.queryByLabelText("Restaurant name")).toBeNull();
   });
 });

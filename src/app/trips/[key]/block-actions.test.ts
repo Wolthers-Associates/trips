@@ -408,6 +408,21 @@ describe("block actions", () => {
       expect(h.searchPlaces).toHaveBeenCalledWith("dinner", expect.objectContaining({ lat: -21.3, lng: -46.7 }));
     });
 
+    it("searches a restaurant by name near where the drive went", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        json: async () => ({ places: [{ id: "r1", displayName: { text: "Cantina" }, formattedAddress: "Rua A", location: { latitude: -21.31, longitude: -46.7 } }] }),
+      } as Response);
+      seed(day());
+      const res = await suggestPlacesAction("K", { kind: "meal", day: "2026-12-14", itemId: "m", startMin: 1110 }, "cantina");
+      const body = JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.textQuery).toBe("cantina");
+      expect(body.locationBias.circle.center).toEqual({ latitude: -21.3, longitude: -46.7 });
+      expect(res).toMatchObject({ ok: true, value: [{ placeId: "r1", name: "Cantina", usedCount: 0 }] });
+      expect(h.searchPlaces).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
     it("names the meal by its time when the restaurant is picked", async () => {
       const fake = seed(day());
       const hit = { placeId: "r1", name: "Cantina", address: "a", lat: -21.3, lng: -46.7, rating: null, ratingCount: 0 };
