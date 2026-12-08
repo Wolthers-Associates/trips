@@ -26,7 +26,7 @@
 ## Review Focus
 
 1. **A Brazil trip with no legs** (RIC-DEC26) must give exactly the same drives, warnings, grid hours (05–21) and Plan route result as before. Pinned in Tasks 2, 3 and 9.
-2. **An overnight flight** (GRU Mon 21:40 → ZRH Tue 13:05): no evening drive Mon, no morning drive Tue, night row "On the flight GRU → ZRH", the grid runs to 24:00, and 11 h 25 min. Pinned in Tasks 1, 2, 3 and 6.
+2. **An overnight flight** (GRU Mon 21:40 → ZRH Tue 13:05): no evening drive Mon, no morning drive Tue, night row "On the flight GRU → ZRH", the grid runs to 24:00, and 10 h 25 min. Pinned in Tasks 1, 2, 3 and 6.
 3. **Plan route with replace on a trip that holds a flight or event** must not delete it. Pinned in Task 9.
 4. **A public-link visitor** never receives `bookingRef`. Pinned in Task 1.
 5. **A leg saved with the arrival before the departure, or outside the trip's days**, is refused with the spec's message. Pinned in Task 5.
@@ -64,7 +64,7 @@
 // leg-time.test.ts
 it("works out an overnight flight across zones", () => {
   const f = item({ kind: "flight", day: "2026-09-14", startMin: 21 * 60 + 40, endDay: "2026-09-15", endMin: 13 * 60 + 5, zone: "America/Sao_Paulo", toZone: "Europe/Zurich" });
-  expect(legDurationMin(f)).toBe(11 * 60 + 25);
+  expect(legDurationMin(f)).toBe(10 * 60 + 25);
 });
 it("is null without zones or times", () => expect(legDurationMin(item({ kind: "flight", startMin: null }))).toBeNull());
 it("names the clock by town, else by zone", () => {
@@ -73,7 +73,7 @@ it("names the clock by town, else by zone", () => {
 });
 it("writes the leg line", () => {
   // the flight above, place town São Paulo, toPlace town Zürich
-  expect(legLine(f)).toBe("Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 11 h 25 min");
+  expect(legLine(f)).toBe("Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 10 h 25 min");
 });
 // time-zone.test.ts
 it("a day's zone is where its first block is, else where the day before ended", () => { /* Tue: first block in Zürich → Europe/Zurich; an empty Wed after Tue → Europe/Zurich; nothing → fallback */ });
@@ -365,7 +365,7 @@ it("offers Walk instead on a drive between two blocks", () => { /* blockEntries(
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-it("lists an overnight flight on the day it leaves and the day it lands", () => { /* Mon: "Flight GRU → ZRH" + "Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 11 h 25 min"; Tue: "Lands 13:05 at ZRH (flight from GRU)" */ });
+it("lists an overnight flight on the day it leaves and the day it lands", () => { /* Mon: "Flight GRU → ZRH" + "Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 10 h 25 min"; Tue: "Lands 13:05 at ZRH (flight from GRU)" */ });
 it("doesn't show the booking code to a public viewer", () => { /* bookingRef null → no "LX 93" */ });
 it("writes a flight in UTC in the calendar file", () => {
   const ics = buildDayIcs(tripWith(gruZrh), "2026-09-14");

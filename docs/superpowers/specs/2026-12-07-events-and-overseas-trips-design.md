@@ -102,7 +102,7 @@ Organiser of an event → `subtitle` (the column exists). Event name → `title`
 
 - Storage doesn't change. `day` + `starts_at` was already the wall clock where the block is. It stays that way, and nothing is converted.
 - A leg's departure is local at its From, and its arrival is local at its To. Its real duration is worked out with both zones: `legDurationMin(item)` in a new `src/lib/trips/leg-time.ts`, using `timeZoneAt()` from `time-zone.ts`. Saving refuses a leg whose arrival is not after its departure: "Lands before it leaves: check the days and times."
-- A leg is labelled with the town and zone: "Leaves 21:40 São Paulo time · lands Wed 13:05 Zürich time · 11 h 25 min". The town comes from the place; failing that, the zone's city (`America/Sao_Paulo` → "São Paulo").
+- A leg is labelled with the town and zone: "Leaves 21:40 São Paulo time · lands Wed 13:05 Zürich time · 10 h 25 min". The town comes from the place; failing that, the zone's city (`America/Sao_Paulo` → "São Paulo").
 - **Where the trip is on a day** (`dayZone(groupItems, day, trip)`): the zone of the day's first placed block. Failing that, the zone where the previous day ended (its hotel, or a leg's To). Failing that, `tripTimeZone(trip)`.
 - **Today** on the calendar and the trip page: the trip day D for which `todayIn(dayZone(D)) === D`. On a day you fly from São Paulo to Zürich, "today" flips at Zürich midnight once you've landed.
 - The visit notes (recording times) use the zone of the visit's own place, not the trip's.
@@ -245,7 +245,7 @@ No backfill: old trips need none.
 
 ## 9. Testing
 
-- **Pure helpers, with vitest:** `daySegments`, `gridHours`, `legDurationMin` across zones (GRU 21:40 → ZRH 13:05 next day = 11 h 25 min; DST weeks), `dayZone`, `entryPlace` / `exitPlace` in `layoutDrives`, the check-in buffer, no evening or morning drive around an overnight leg, and walks under 2 km still being laid.
+- **Pure helpers, with vitest:** `daySegments`, `gridHours`, `legDurationMin` across zones (GRU 21:40 → ZRH 13:05 next day = 10 h 25 min; DST weeks), `dayZone`, `entryPlace` / `exitPlace` in `layoutDrives`, the check-in buffer, no evening or morning drive around an overnight leg, and walks under 2 km still being laid.
 - **Brazil regression:** the existing `drives`, `chain`, `plan-trip` and `schedule` tests pass unchanged. A RIC-DEC26-shaped fixture gives the same drives as before.
 - **Components:** the new blocks in `PlanBlock`, the Add a leg and Add an event sheets with their buttons pinned, and the menu entries.
 - **Readers:** itinerary rows, email lines, ICS with TZID.
