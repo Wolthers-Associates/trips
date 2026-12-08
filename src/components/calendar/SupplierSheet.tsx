@@ -9,8 +9,9 @@ const TUCK = "1rem";
 
 /**
  * The supplier list on a phone (600px and under): a sheet over the calendar, always there, with the same
- * handle as the other sheets (useSheetDrag). At the peek it shows the handle, a line naming the list (with
- * the ticked count) and what the list keeps at its peek (Plan route); pulled up, the whole list at 70% of
+ * handle as the other sheets (useSheetDrag). At the peek it is a slim strip: a short handle and, right under
+ * it, a small line naming the list (with the ticked count), Plan route floating at its right end
+ * (SupplierPanel places it, against this sheet); pulled up, the whole list at 70% of
  * the screen, then the full height; pulled down, back toward the peek, never away. A tap on the line opens
  * it, and another takes it back to the peek. It sits over the pinned title row (z-30) and under the
  * carried block (LIFTED_Z) and the other sheets (z-40); while a block is carried it slides away. It tells the page
@@ -98,7 +99,8 @@ export default function SupplierSheet({
       }}
       className="min-[601px]:contents max-[600px]:fixed max-[600px]:inset-x-0 max-[600px]:bottom-(--kb) max-[600px]:z-[35] max-[600px]:flex max-[600px]:h-(--sheet-h) max-[600px]:max-h-[var(--sheet-max,min(70dvh,calc(100dvh_-_var(--kb)_-_0.75rem)))] max-[600px]:flex-col max-[600px]:rounded-t-2xl max-[600px]:border max-[600px]:border-b-0 max-[600px]:border-cal-border max-[600px]:bg-cal-card max-[600px]:text-base max-[600px]:shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.45)]"
     >
-      <SheetHandle {...drag.handle} className="min-[601px]:hidden" />
+      {/* A short handle, the line right under it: the peek stays a slim strip over the calendar. */}
+      <SheetHandle {...drag.handle} className="min-[601px]:hidden max-[600px]:h-4 max-[600px]:items-end" />
       {/* The line drags like the handle, so a swipe up on it opens the sheet; a tap toggles. */}
       <button
         type="button"
@@ -107,11 +109,11 @@ export default function SupplierSheet({
         onClick={() => {
           if (!justDragged()) setSize(drag.size === "peek" ? "normal" : "peek");
         }}
-        className="hidden min-h-10 flex-none touch-none items-center gap-2 px-4 pb-1.5 text-left text-[15px] font-semibold focus-visible:outline-2 focus-visible:outline-accent max-[600px]:flex"
+        className={`hidden min-h-9 flex-none touch-none items-center gap-1.5 px-4 text-left text-[13px] font-semibold text-cal-ink-2 focus-visible:outline-2 focus-visible:outline-accent max-[600px]:flex ${peek ? "pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "pb-1"}`}
       >
         Suggested suppliers
         {ticked > 0 && (
-          <span aria-label={`${ticked} ticked`} className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11px] text-white">
+          <span aria-label={`${ticked} ticked`} className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[10.5px] text-white">
             {ticked}
           </span>
         )}

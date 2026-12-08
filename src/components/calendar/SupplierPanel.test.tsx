@@ -100,6 +100,18 @@ describe("SupplierPanel", () => {
       expect(screen.getByRole("heading", { name: "Suggested suppliers" })).toHaveClass("max-[600px]:hidden");
     });
 
+    it("hides Plan route while the ticked ones are just the plan, and brings it back on a change", () => {
+      render(<DndContext><SupplierPanel tripKey="K" suggestions={[...sug, { ...sug[0], companyId: "b", name: "Coop" }]} planned={[{ companyId: "a", name: "Grano" }]} /></DndContext>);
+      const plan = () => screen.getByRole("button", { name: /^Plan route/ });
+      expect(plan()).toHaveClass("max-[600px]:hidden");
+      fireEvent.click(screen.getByLabelText("Include Coop"));
+      expect(plan()).not.toHaveClass("max-[600px]:hidden");
+      fireEvent.click(screen.getByLabelText("Include Coop"));
+      fireEvent.click(screen.getByLabelText("Include Grano"));
+      // Nothing ticked: nothing to plan either.
+      expect(plan()).toHaveClass("max-[600px]:hidden");
+    });
+
     it("says when a route was planned, so the sheet can drop to its peek and show it", async () => {
       vi.mocked(planTripAction).mockResolvedValue({ ok: true, value: { status: "planned", unlocated: [], unscheduled: [], skippedDays: [] } } as never);
       const onPlanned = vi.fn();
