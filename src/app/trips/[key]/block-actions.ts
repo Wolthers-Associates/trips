@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth/viewer";
 import { replanFor } from "@/lib/planner/replan-scope";
 import { BLOCK_MINUTES, LUNCH_BLOCK_MIN, blockTitle, type BlockAt, type BlockPatch, type BlockPlace } from "@/lib/trips/blocks";
 import { formatClock } from "@/lib/trips/format";
+import { mealName } from "@/lib/trips/meals";
 import { daysOf } from "@/lib/trips/legs";
 import { timeZoneAt } from "@/lib/trips/time-zone";
 import { timeToMin } from "@/lib/trips/load";
@@ -47,8 +48,8 @@ export async function addBlockAction(key: string, kind: PlaceKind, place: BlockP
   });
 }
 
-// No place, so no drive changes: nothing to replan.
-export async function addLunchAction(key: string, day: string, startMin: number): Promise<ActionResult<{ id: string }>> {
+// No place, so no drive changes: nothing to replan. Breakfast, lunch or dinner by when it starts.
+export async function addMealAction(key: string, day: string, startMin: number): Promise<ActionResult<{ id: string }>> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
@@ -56,12 +57,12 @@ export async function addLunchAction(key: string, day: string, startMin: number)
     const { data, error } = await createAdminClient()
       .from("trip_plan_items")
       .insert({
-        trip_id: tripId, group_id: when.groupId, day: when.day, kind: "meal", title: "Lunch",
+        trip_id: tripId, group_id: when.groupId, day: when.day, kind: "meal", title: mealName(when.start),
         starts_at: formatClock(when.start), ends_at: formatClock(when.end), sort: 0,
       })
       .select("id")
       .single();
-    if (error || !data) throw new Error(error?.message ?? "Could not add lunch");
+    if (error || !data) throw new Error(error?.message ?? "Could not add the meal");
     await touchPlan(tripId);
     await revalidateTrip(tripId);
     return { id: data.id as string };

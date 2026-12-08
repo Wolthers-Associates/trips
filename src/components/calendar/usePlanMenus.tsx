@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { addBlockAction, addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
+import { addBlockAction, addMealAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
 import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
 import { driveEnds, mapsUrl, returnDriveFrom } from "@/lib/planner/chain";
 import { exitPlace, placedBlocks } from "@/lib/planner/drives";
@@ -67,7 +67,7 @@ export function usePlanMenus({
   }
 
   function openSlot(day: string, startMin: number, at: At) {
-    open("Add to this day", at, slotEntries(trip.items), (action) => {
+    open("Add to this day", at, slotEntries(trip.items, startMin), (action) => {
       if (action === "add-start") show({ kind: "find", purpose: { kind: "add", block: "start", day, startMin } });
       else if (action === "add-stop") show({ kind: "find", purpose: { kind: "add", block: "stop", day, startMin } });
       else if (action === "add-finish") show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin } });
@@ -75,10 +75,10 @@ export function usePlanMenus({
       else if (action === "hotel-night") show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
       else if (action === "add-leg") show({ kind: "leg", day, startMin });
       else if (action === "add-event") show({ kind: "event", day, startMin });
-      else if (action === "add-lunch")
+      else if (action === "add-meal")
         run(
-          () => addLunchAction(trip.key, day, startMin),
-          (added) => added && show({ kind: "lunch", day, itemId: added.id }),
+          () => addMealAction(trip.key, day, startMin),
+          (added) => added && show({ kind: "meal", day, itemId: added.id, startMin }),
         );
     });
   }
@@ -108,7 +108,7 @@ export function usePlanMenus({
       else if (action === "drive-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, null));
       else if (action === "next") show({ kind: "find", purpose: { kind: "next", afterItemId: item.id, afterTitle: item.title, day: item.day } });
       else if (action === "delete") setConfirm(item);
-      else if (action === "change-restaurant") show({ kind: "lunch", day: item.day, itemId: item.id });
+      else if (action === "change-restaurant") show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 });
       else if (action === "open-maps" && ends) window.open(mapsUrl(ends.from, ends.to), "_blank", "noopener");
       // A drop-off at the last stop: the trip ends there, and the drive home goes.
       else if (action === "end-here" && last && lastPlace && lastName) {

@@ -7,6 +7,7 @@ import { setMealPlaceAction, setOvernightAction, suggestPlacesAction, type Place
 import type { RankedPlace } from "@/lib/places/rank";
 import { hotelsComUrl } from "@/lib/places/hotels-com";
 import { formatShortDate } from "@/lib/trips/format";
+import { mealName } from "@/lib/trips/meals";
 
 function detail(p: RankedPlace): string {
   if (p.usedCount > 0) return `Used ${p.usedCount} ${p.usedCount === 1 ? "time" : "times"} by Wolthers · ${p.distanceKm.toFixed(0)} km`;
@@ -75,7 +76,7 @@ export default function PlacesPanel({ tripKey, target, town, adults, onClose }: 
     <div className={`rounded-xl border border-cal-border bg-cal-panel p-3 max-sm:rounded-none max-sm:border-0 max-sm:p-0 ${pending ? "opacity-60" : ""}`}>
       <div className="flex items-start max-sm:items-center">
         <h3 className="text-lg font-semibold leading-snug sm:text-xs">
-          {target.kind === "hotel" ? "Hotels" : "Lunch"} · {formatShortDate(target.day)}
+          {target.kind === "hotel" ? "Hotels" : mealName(target.startMin)} · {formatShortDate(target.day)}
         </h3>
         <button onClick={onClose} className="ml-auto flex-none pl-3 text-sm text-cal-ink-3 sm:text-[11px] [@media(hover:none)]:min-h-11">Close</button>
       </div>

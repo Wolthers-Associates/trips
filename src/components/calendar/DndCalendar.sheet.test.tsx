@@ -23,7 +23,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   updateBlockAction: vi.fn(),
   searchPlacesTextAction: vi.fn(),
   deleteItemAction: vi.fn().mockResolvedValue({ ok: true }),
-  addLunchAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
+  addMealAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
 }));
 // The visit popover's Notes section imports the note actions ("use server"); nothing here saves a note.
 vi.mock("@/app/trips/[key]/note-actions", () => ({

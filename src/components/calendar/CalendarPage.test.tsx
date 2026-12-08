@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { moveItemAction } from "@/app/trips/[key]/actions";
-import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
+import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
 import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
@@ -24,7 +24,7 @@ vi.mock("@/app/trips/[key]/block-actions", () => ({
   updateBlockAction: vi.fn(),
   searchPlacesTextAction: vi.fn(),
   deleteItemAction: vi.fn().mockResolvedValue({ ok: true }),
-  addLunchAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
+  addMealAction: vi.fn().mockResolvedValue({ ok: true, value: { id: "new-lunch" } }),
 }));
 // The visit popover's Notes section imports the note actions ("use server"); nothing here saves a note.
 vi.mock("@/app/trips/[key]/note-actions", () => ({
@@ -326,7 +326,7 @@ describe("CalendarPage", () => {
         "Add a leg (train, flight, walk)…",
         "Add a company visit…",
         "Add an event…",
-        "Lunch here",
+        "Breakfast here",
         "Finish here (drop off)…",
         "Hotel for this night…",
       ]);
@@ -432,7 +432,7 @@ describe("CalendarPage", () => {
 
     it("shows a message when a menu action throws", async () => {
       vi.mocked(deleteItemAction).mockRejectedValueOnce(new Error("network"));
-      vi.mocked(addLunchAction).mockRejectedValueOnce(new Error("network"));
+      vi.mocked(addMealAction).mockRejectedValueOnce(new Error("network"));
       render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       fireEvent.contextMenu(block("Farm visit"));
       fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -442,9 +442,9 @@ describe("CalendarPage", () => {
       expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
       fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[1]);
       await act(async () => {
-        fireEvent.click(screen.getByRole("menuitem", { name: "Lunch here" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Breakfast here" }));
       });
-      expect(addLunchAction).toHaveBeenCalled();
+      expect(addMealAction).toHaveBeenCalled();
       expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
     });
 
