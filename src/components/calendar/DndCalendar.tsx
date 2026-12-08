@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings, nightTown } from "@/lib/planner/chain";
@@ -72,6 +72,12 @@ export function dragPreview(item: { startMin: number | null; endMin: number | nu
   return `${formatClock(start)}–${formatClock(Math.min(1439, start + item.endMin - item.startMin))}`;
 }
 
+/**
+ * A carried block's layer: over the phone's supplier sheet (z-35, which slides away meanwhile) and the pinned
+ * rows, under the z-40 sheets.
+ */
+export const LIFTED_Z = 36;
+
 /** On a touch screen, how long a finger rests on a block before it lifts to be dragged; moving sooner scrolls. */
 export const HOLD_MS = 300;
 // The page scrolls on its own only when a dragged block nears the top or bottom tenth of the screen: on a phone
@@ -138,7 +144,7 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
   const touching = useRef(false);
   const style: React.CSSProperties = {
     ...box,
-    ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: 30 } : {}),
+    ...(transform ? { transform: `translate(${transform.x}px, ${transform.y}px)`, zIndex: LIFTED_Z } : {}),
     cursor: movable ? "grab" : "default",
   };
   const landing = isDragging && transform ? dragPreview(item, transform.y, pxPerHour) : null;
@@ -315,6 +321,16 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
   const [panelDrag, setPanelDrag] = useState<string | null>(null);
+  // A block on the grid is being moved (not just held for its menu): on a phone the supplier sheet slides
+  // away meanwhile, so the bottom of the screen, where the page scrolls on its own, is calendar.
+  const [carrying, setCarrying] = useState(false);
+  function onDragMove({ active, delta }: DragMoveEvent) {
+    if (!carrying && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) >= STILL_PX) setCarrying(true);
+  }
+  function dragDone() {
+    setPanelDrag(null);
+    setCarrying(false);
+  }
   // Who hosts each company's visit on this trip, for the supplier hover card.
   const hosts: Record<string, { name: string; role: string | null }> = {};
   for (const i of trip.items) if (i.kind === "visit" && i.companyId && i.hostName) hosts[i.companyId] = { name: i.hostName, role: i.hostRole };
@@ -328,7 +344,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   }
 
   function onDragEnd({ active, over, delta, activatorEvent }: DragEndEvent) {
-    setPanelDrag(null);
+    dragDone();
     // Held and let go in place on a touch screen: the block's menu, as a long press gave before.
     const touch = touchPoint(activatorEvent);
     if (touch && String(active.id).startsWith("item:") && Math.hypot(delta.x, delta.y) < STILL_PX) {
@@ -373,7 +389,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   }
 
   return (
-    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setPanelDrag(null)}>
+    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
       <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div
@@ -461,7 +477,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
           )}
           {/* On a phone the list is a sheet over the calendar, under the other sheets (z-40), which open over it. */}
           <div hidden={drawer !== "suppliers"} className={drawer === "suppliers" ? "flex flex-col gap-3 lg:min-h-0 lg:flex-1" : "hidden"}>
-            <SupplierSheet ticked={ticked}>
+            <SupplierSheet ticked={ticked} away={carrying}>
               {(sheet) => (
                 <SupplierPanel
                   onTicked={setTicked}

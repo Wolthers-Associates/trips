@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { memo, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { planTripAction } from "@/app/trips/[key]/actions";
@@ -43,7 +43,10 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
 // On a phone (600px and under) it sits in a sheet over the calendar (SupplierSheet,
 // which names it): no frame, the rows as one tight card, and Plan route pinned to
 // the bottom of the sheet; at the sheet's peek, Plan route alone.
-export default function SupplierPanel({
+// Memoised: the phone's supplier sheet renders on every move of a finger on its handle, the list needn't.
+export default memo(SupplierPanel);
+
+function SupplierPanel({
   tripKey,
   suggestions,
   planned = [],

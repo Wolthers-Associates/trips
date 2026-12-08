@@ -44,7 +44,7 @@ vi.mock("@/app/trips/[key]/leg-actions", () => ({
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CalendarPage from "./CalendarPage";
-import { HOLD_MS } from "./DndCalendar";
+import { HOLD_MS, LIFTED_Z } from "./DndCalendar";
 
 const bar = <nav aria-label="Main">The bar</nav>;
 const headerLine = () => screen.getByRole("heading", { level: 1, name: "Joh Joh origin trip" }).closest<HTMLElement>("[data-trip-header]")!;
@@ -149,7 +149,9 @@ describe("CalendarPage", () => {
       const hotels = container.querySelector<HTMLElement>("[data-hotels]")!;
       expect(hotels.className).toContain("max-[600px]:sticky");
       // At the bottom of the screen without a sheet (link visitors), above the peek with one, tucked behind its corners.
-      expect(hotels.className).toContain("max-[600px]:bottom-[calc(var(--peek-h,0px)_-_var(--peek-tuck,0px))]");
+      expect(hotels.className).toContain("max-[600px]:bottom-[calc((var(--peek-h,0px)_-_var(--peek-tuck,0px))_*_var(--peek-shown,1))]");
+      // The day names no longer move: nothing above them tucks away.
+      expect(days.className).not.toContain("transition-[top]");
       expect(hotels.className).toContain("max-[600px]:pb-(--peek-tuck)");
       // The sheet tells the page how tall its peek is; the page leaves that much room under the legend.
       expect(root().style.getPropertyValue("--peek-tuck")).toBe("1rem");
@@ -203,7 +205,9 @@ describe("CalendarPage", () => {
       const { container } = render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       fireEvent.click(screen.getByRole("button", { name: "Overnight: Hotel Guaxupé" }));
       expect(container.querySelector("[data-phone-sheet]")!.className).toContain("z-40");
-      expect(container.querySelector("[data-supplier-sheet]")!.className).toContain("max-[600px]:z-30");
+      expect(container.querySelector("[data-supplier-sheet]")!.className).toContain("max-[600px]:z-[35]");
+      expect(LIFTED_Z).toBeGreaterThan(35);
+      expect(LIFTED_Z).toBeLessThan(40);
     });
   });
 
@@ -617,10 +621,15 @@ describe("CalendarPage", () => {
           await act(async () => {});
           expect(el.style.transform).toBe("translate(0px, 120px)");
           expect(el.querySelector("[data-drag-time]")?.textContent).toMatch(/^\d\d:\d\d–\d\d:\d\d$/);
+          // Over the supplier sheet, which slides out of the way meanwhile, so the bottom of the screen
+          // (where the page scrolls on its own) is calendar.
+          expect(Number(el.style.zIndex)).toBe(LIFTED_Z);
+          expect(document.querySelector("[data-supplier-sheet]")).toHaveAttribute("data-away");
           fireEvent.touchEnd(el, touch(10, 130));
           await act(async () => {});
           // Moved, so no menu.
           expect(screen.queryByRole("menu")).toBeNull();
+          expect(document.querySelector("[data-supplier-sheet]")).not.toHaveAttribute("data-away");
         } finally {
           vi.useRealTimers();
         }

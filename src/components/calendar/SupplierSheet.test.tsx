@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { releasedSize } from "./PhoneSheet";
 import SupplierSheet from "./SupplierSheet";
@@ -43,11 +43,11 @@ describe("SupplierSheet", () => {
     window.PointerEvent = Original;
   });
 
-  const setup = (ticked = 0) => {
+  const setup = (ticked = 0, away = false) => {
     const seen: { peek: boolean; toPeek: () => void }[] = [];
     const ui = (n: number) => (
       <div data-pins="">
-        <SupplierSheet ticked={n}>
+        <SupplierSheet ticked={n} away={away}>
           {(sheet) => {
             seen.push(sheet);
             return <p data-peek={sheet.peek ? "" : undefined}>The list</p>;
@@ -135,10 +135,72 @@ describe("SupplierSheet", () => {
     const { sheet } = setup();
     expect(sheet.className).toContain("min-[601px]:contents");
     expect(sheet.className).toContain("max-[600px]:fixed");
-    expect(sheet.className).toContain("max-[600px]:z-30");
+    // Over the pinned title row (z-30) on its own layer, under the dragged block (LIFTED_Z) and the z-40 sheets.
+    expect(sheet.className).toContain("max-[600px]:z-[35]");
     expect(sheet.className).not.toMatch(/(^| )(fixed|z-\d+)( |$)/);
     expect(line()).toHaveClass("hidden", "max-[600px]:flex");
     expect(sheet.querySelector("[data-sheet-handle]")!.className).toContain("min-[601px]:hidden");
+  });
+
+  it("a swipe up on the line opens it too, and the click that ends the swipe doesn't close it again", async () => {
+    const { sheet } = setup();
+    expect(line().className).toContain("touch-none");
+    fireEvent.pointerDown(line(), { clientY: 400 });
+    fireEvent.pointerMove(line(), { clientY: 300 });
+    fireEvent.pointerUp(line(), { clientY: 300 });
+    fireEvent.click(line());
+    expect(sheet).toHaveAttribute("data-sheet-size", "normal");
+    // Enter on the line, later, still toggles.
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    fireEvent.click(line());
+    expect(sheet).toHaveAttribute("data-sheet-size", "peek");
+    fireEvent.click(line());
+    // A tap still toggles.
+    fireEvent.pointerDown(line(), { clientY: 400 });
+    fireEvent.pointerUp(line(), { clientY: 400 });
+    fireEvent.click(line());
+    expect(sheet).toHaveAttribute("data-sheet-size", "peek");
+  });
+
+  it("rides the keyboard only while something in it has focus", () => {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight - 300, offsetTop: 0 });
+    Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+    try {
+      const { sheet } = setup();
+      expect(sheet.style.getPropertyValue("--kb")).toBe("0px");
+      fireEvent.focus(line());
+      expect(sheet.style.getPropertyValue("--kb")).toBe("300px");
+      fireEvent.blur(line());
+      expect(sheet.style.getPropertyValue("--kb")).toBe("0px");
+    } finally {
+      Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+    }
+  });
+
+  it("slides out of the way while a block is carried, and the hotels drop to the bottom of the screen", () => {
+    const { sheet, container } = setup(0, true);
+    expect(sheet).toHaveAttribute("data-away");
+    expect(sheet.style.transform).toBe("translateY(100%)");
+    expect(container.querySelector<HTMLElement>("[data-pins]")!.style.getPropertyValue("--peek-shown")).toBe("0");
+  });
+
+  it("keeps the last peek height while it's hidden (another view in the drawer)", () => {
+    let seen: ResizeObserverCallback = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: ResizeObserverCallback) { seen = cb; } observe() {} disconnect() {} });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    try {
+      const { container } = setup();
+      const pins = container.querySelector<HTMLElement>("[data-pins]")!;
+      rect.mockReturnValue({ height: 139 } as DOMRect);
+      act(() => seen([], {} as ResizeObserver));
+      expect(pins.style.getPropertyValue("--peek-h")).toBe("139px");
+      rect.mockReturnValue({ height: 0 } as DOMRect);
+      act(() => seen([], {} as ResizeObserver));
+      expect(pins.style.getPropertyValue("--peek-h")).toBe("139px");
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("tells the page how tall the peek is, so the hotels sit just above it and the page scrolls clear of it", () => {

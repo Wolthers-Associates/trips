@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** How far down the handle has to be pulled to close the drawer, or take it down a height. */
 export const CLOSE_DRAG_PX = 80;
@@ -8,13 +8,14 @@ export const CLOSE_DRAG_PX = 80;
 /**
  * How much of the bottom of the page the on-screen keyboard covers: iOS Safari lays the keyboard over the
  * page without shrinking it, so a drawer fixed to the bottom would sit under it. 0 without a keyboard, and
- * where visualViewport doesn't exist.
+ * where visualViewport doesn't exist, or while `watch` is false (then nothing is listened to).
  */
-export function useKeyboardInset(): number {
+export function useKeyboardInset(watch = true): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
+    if (!watch) setInset(0);
+    if (!vv || !watch) return;
     const measure = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
     measure();
     vv.addEventListener("resize", measure);
@@ -23,7 +24,7 @@ export function useKeyboardInset(): number {
       vv.removeEventListener("resize", measure);
       vv.removeEventListener("scroll", measure);
     };
-  }, []);
+  }, [watch]);
   return inset;
 }
 
@@ -63,6 +64,8 @@ export function releasedSize(sizes: SheetSize[], size: SheetSize, moved: number,
 }
 
 const SPRING = "transform 150ms ease-out";
+/** A pull shorter than this is a tap: the click that follows it still counts. */
+const TAP_PX = 6;
 const SETTLE = "height 150ms ease-out";
 
 /**
@@ -71,13 +74,15 @@ const SETTLE = "height 150ms ease-out";
  * full) at phone widths only. While held the drawer follows the finger: up, it grows, up to the full
  * height; down, it slides down. Let go, it settles at a height (releasedSize), or closes. A drawer
  * without `onClose` (the supplier list) never closes: at its lowest height it doesn't follow a pull down.
- * Each change of height is animated by its height (150 ms), from where the finger left it.
+ * Each change of height is animated by its height (150 ms), from where the finger left it. `handle` can go
+ * on a button too: its onClick asks `justDragged()` first, as a pull ends in a click on it.
  */
 export function useSheetDrag({ sizes = ["normal", "full"], onClose }: { sizes?: SheetSize[]; onClose?: () => void } = {}) {
   const [size, setSize] = useState<SheetSize>(sizes[0]);
   // How far the handle has been pulled (down is positive) while it's held, and the drawer's height then.
   const [drag, setDrag] = useState<{ moved: number; height: number } | null>(null);
   const from = useRef<number | null>(null);
+  const dragged = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
   // Where the drawer's top was when let go, so the next render can grow or shrink it from there.
   const flip = useRef<number | null>(null);
@@ -118,6 +123,8 @@ export function useSheetDrag({ sizes = ["normal", "full"], onClose }: { sizes?: 
     const height = (drag?.height ?? 0) - moved;
     from.current = null;
     setDrag(null);
+    // The click a pull ends in comes straight after this; any later click (a tap, Enter) counts again.
+    if (dragged.current) setTimeout(() => (dragged.current = false), 0);
     const next = releasedSize(sizes, size, lowest ? Math.min(0, moved) : moved, height, Boolean(onClose));
     if (next === "closed") return onClose?.();
     // A plain spring back down is the transform's own transition; any other change of height is grown or shrunk.
@@ -125,16 +132,18 @@ export function useSheetDrag({ sizes = ["normal", "full"], onClose }: { sizes?: 
     setSize(next);
   }
 
-  const handle: React.HTMLAttributes<HTMLDivElement> = {
+  const handle: React.HTMLAttributes<HTMLElement> = {
     onPointerDown: (e) => {
       settling.current?.();
       from.current = e.clientY;
+      dragged.current = false;
       e.currentTarget.setPointerCapture?.(e.pointerId);
       setDrag({ moved: 0, height: ref.current?.getBoundingClientRect().height ?? 0 });
     },
     onPointerMove: (e) => {
       if (from.current === null) return;
       const moved = e.clientY - from.current;
+      if (Math.abs(moved) > TAP_PX) dragged.current = true;
       setDrag((d) => d && { ...d, moved: lowest ? Math.min(0, moved) : moved });
     },
     onPointerUp: (e) => release(e.clientY),
@@ -150,7 +159,8 @@ export function useSheetDrag({ sizes = ["normal", "full"], onClose }: { sizes?: 
   };
   // Which way the drawer is being pulled, while it's held.
   const held: "up" | "down" | null = !drag ? null : moved < 0 ? "up" : "down";
-  return { size, setSize, held, ref, handle, drawer: drawer as React.CSSProperties };
+  const justDragged = useCallback(() => dragged.current, []);
+  return { size, setSize, held, ref, handle, drawer: drawer as React.CSSProperties, justDragged };
 }
 
 /** The bar at the top of a phone drawer, pulled up or down. Hidden from `sm` up. */
