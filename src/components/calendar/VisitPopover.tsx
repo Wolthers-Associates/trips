@@ -2,10 +2,10 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setVisitLocationAction, setVisitStatusAction } from "@/app/trips/[key]/actions";
+import { setVisitLocationAction, setVisitStatusAction, setVisitTimesAction } from "@/app/trips/[key]/actions";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
-import { formatShortWhen, formatWhen } from "@/lib/trips/format";
+import { formatClock, formatShortWhen, formatWhen } from "@/lib/trips/format";
 import AddressDialog from "./AddressDialog";
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
@@ -18,6 +18,16 @@ const OPTIONS: { value: VisitStatus; label: string }[] = [
   { value: "confirmed", label: "Confirmed" },
   { value: "declined", label: "Declined" },
 ];
+
+const WORKDAY = { start: 8 * 60, end: 18 * 60 };
+const toClock = (min: number | null) => (min == null ? "" : formatClock(min));
+function toMin(value: string): number | undefined {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+}
+// Same field look as BlockEditDialog.
+const field = "mt-0.5 w-full rounded-md border border-cal-field-line bg-cal-card px-2 py-1.5 text-base text-cal-ink sm:text-xs [@media(hover:none)]:min-h-11";
+const label = "block text-sm text-cal-ink-3 sm:text-[11px]";
 
 /** The notes GET /api/visit-notes gave for one visit, or that it failed. */
 type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean; draftOwner: string | null } | { itemId: string; failed: true };
@@ -39,6 +49,48 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
+
+  // Times are the visit's wall-clock minutes, the same clock as the grid. Only visits with both times are editable here.
+  const hasTimes = item.kind === "visit" && item.startMin != null && item.endMin != null;
+  const [starts, setStarts] = useState(toClock(item.startMin));
+  const [ends, setEnds] = useState(toClock(item.endMin));
+  // Until Ends is changed by hand, it follows Starts and the visit keeps its length.
+  const [endsByHand, setEndsByHand] = useState(false);
+  const length = item.startMin != null && item.endMin != null ? item.endMin - item.startMin : null;
+  // What All day replaced, to put back when it is unticked.
+  const [beforeAllDay, setBeforeAllDay] = useState<{ starts: string; ends: string } | null>(null);
+  const allDay = starts === formatClock(WORKDAY.start) && ends === formatClock(WORKDAY.end);
+
+  function changeStarts(value: string) {
+    setStarts(value);
+    const min = toMin(value);
+    if (!endsByHand && min !== undefined && length != null) setEnds(formatClock(Math.min(1439, min + length)));
+  }
+  function toggleAllDay(on: boolean) {
+    if (on) {
+      setBeforeAllDay({ starts, ends });
+      setStarts(formatClock(WORKDAY.start));
+      setEnds(formatClock(WORKDAY.end));
+    } else if (beforeAllDay) {
+      setStarts(beforeAllDay.starts);
+      setEnds(beforeAllDay.ends);
+      setBeforeAllDay(null);
+    }
+  }
+  const timesChanged = hasTimes && (toMin(starts) !== item.startMin || toMin(ends) !== item.endMin);
+  async function saveAll() {
+    if (timesChanged) {
+      const startMin = toMin(starts);
+      const endMin = toMin(ends);
+      if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
+      const timed = await setVisitTimesAction(item.id, startMin, endMin);
+      if (!timed.ok) return setError(timed.error);
+    }
+    const result = await setVisitStatusAction(item.id, status, note);
+    if (!result.ok) return setError(result.error);
+    router.refresh();
+    onClose();
+  }
 
   useEffect(() => {
     if (!item.companyId) return;
@@ -91,14 +143,7 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
           {error && <p className="mb-2 text-sm text-cal-error-ink sm:text-xs">{error}</p>}
           <button
             disabled={pending}
-            onClick={() =>
-              start(async () => {
-                const result = await setVisitStatusAction(item.id, status, note);
-                if (!result.ok) return setError(result.error);
-                router.refresh();
-                onClose();
-              })
-            }
+            onClick={() => start(saveAll)}
             className="w-full rounded-md bg-brand py-1.5 text-sm font-semibold text-white disabled:opacity-60 sm:text-xs [@media(hover:none)]:min-h-11"
           >
             {/* Not just "Save": a note's screen has its own. */}
@@ -121,6 +166,30 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
         </div>
         <button onClick={onClose} className="ml-auto flex-none text-sm text-cal-ink-3 sm:text-xs [@media(hover:none)]:min-h-11">Close</button>
       </div>
+      {hasTimes && (
+        <div className="mt-3">
+          <div className="flex gap-2">
+            <label className={`flex-1 ${label}`}>Starts
+              <input type="time" value={starts} onChange={(e) => changeStarts(e.target.value)} className={field} />
+            </label>
+            <label className={`flex-1 ${label}`}>Ends
+              <input
+                type="time"
+                value={ends}
+                onChange={(e) => {
+                  setEndsByHand(true);
+                  setEnds(e.target.value);
+                }}
+                className={field}
+              />
+            </label>
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm text-cal-ink-2 sm:text-xs [@media(hover:none)]:min-h-11">
+            <input type="checkbox" checked={allDay} onChange={(e) => toggleAllDay(e.target.checked)} className="size-4" />
+            All day
+          </label>
+        </div>
+      )}
       {item.companyId && (
         // No hover on touch screens: the supplier card shows here instead, under the heading that names the visit.
         <div className="mt-3 hidden [@media(hover:none)]:block">
