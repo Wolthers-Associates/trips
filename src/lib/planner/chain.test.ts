@@ -48,6 +48,21 @@ describe("dayEnds", () => {
   it("sends no drive home while later days have blocks", () => {
     expect(dayEnds([coox, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toBeNull();
   });
+
+  it("drives to the night's hotel after the day's last stop, even with later days ahead", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", place: tivoli });
+    expect(dayEnds([coox, night, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toEqual(tivoli);
+    // A pickup alone that day (a client off a plane) still drives on to the hotel.
+    const pickup = item({ day: "2026-12-14", kind: "start", startMin: 630, endMin: 660, place: gru });
+    expect(dayEnds([pickup, night], "2026-12-14", trip).eveningTo).toEqual(tivoli);
+  });
+
+  it("has no drive to the hotel after a drop-off, nor on a day with no stops", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", place: tivoli });
+    const finish = item({ day: "2026-12-14", kind: "finish", startMin: 700, endMin: 715, place: gru });
+    expect(dayEnds([coox, finish, night], "2026-12-14", trip).eveningTo).toBeNull();
+    expect(dayEnds([night], "2026-12-14", trip).eveningTo).toBeNull();
+  });
 });
 
 describe("joins", () => {
@@ -90,6 +105,15 @@ describe("driveWarnings, driveEnds and mapsUrl", () => {
     const morning = item({ id: "m0", day: D, kind: "drive", sort: 0 });
     expect(driveEnds([coox, morning], morning, trip)).toEqual({ from: gru, to: guaxupe });
     expect(driveEnds([morning], morning, trip)).toBeNull();
+  });
+
+  it("ends the evening drive at the night's hotel, which no drop-off takes away", () => {
+    const trip = { startPlace: gru, endPlace: null };
+    const night = item({ id: "h", day: D, kind: "overnight", place: tivoli });
+    const evening = item({ id: "e", day: D, kind: "drive", sort: 2 });
+    expect(driveEnds([pickup, coox, night, evening], evening, trip)).toEqual({ from: guaxupe, to: tivoli });
+    expect(returnDriveFrom([pickup, coox, night, evening], evening, trip)).toBeNull();
+    expect(returnDriveFrom([pickup, coox, evening], evening, trip)?.id).toBe("c");
   });
 
   it("builds a Google Maps directions link", () => {

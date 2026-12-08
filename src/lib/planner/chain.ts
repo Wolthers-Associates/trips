@@ -44,12 +44,21 @@ export function dayEnds(
   // Rule 3: where the last drive goes. None while later days have blocks
   // (a leg or event running on counts), nor when the day ends on board.
   if (last && leavesOnBoard(last)) return { morningFrom, eveningTo: null };
+  // A night in a hotel: the day's last drive goes there (Daniel, 2026-12-08), not to the trip's end, and not
+  // after a drop-off, where the trip ends.
+  const hotel = nightHotel(groupItems, day);
+  if (hotel) return { morningFrom, eveningTo: !last || last.kind === "finish" ? null : hotel.place };
   const later = groupItems.some((i) => lastDayOf(i) > day && i.kind !== "drive" && i.kind !== "overnight");
   const hasFinish = groupItems.some((i) => i.kind === "finish");
   const eveningTo =
     !last || last.kind === "finish" || later || hasFinish ? null : (trip.endPlace ?? trip.startPlace);
 
   return { morningFrom, eveningTo };
+}
+
+/** The hotel the group sleeps in after `day`, when one is chosen. */
+export function nightHotel(groupItems: PlanItem[], day: string): PlanItem | undefined {
+  return itemsOnDay(groupItems, day).find((i) => i.kind === "overnight" && i.place);
 }
 
 /**
@@ -68,6 +77,8 @@ export function returnDriveFrom(groupItems: PlanItem[], drive: PlanItem, trip: {
   if (drive.kind !== "drive") return null;
   const stops = placedBlocks(itemsOnDay(groupItems, drive.day));
   if (!stops.length || drive.sort !== stops.length) return null;
+  // The evening drive to a hotel isn't the drive home: no drop-off takes it away.
+  if (nightHotel(groupItems, drive.day)) return null;
   if (!dayEnds(groupItems, drive.day, trip).eveningTo) return null;
   return stops[stops.length - 1];
 }
