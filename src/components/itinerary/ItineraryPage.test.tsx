@@ -127,6 +127,16 @@ describe("ItineraryPage", () => {
     expect(screen.getByText("Hosted by Ana")).toBeInTheDocument();
   });
 
+  it("shows everyone a visit's suggested programme, as time ranges", () => {
+    const trip = johJohTrip();
+    Object.assign(trip.items[2], { startMin: 540, endMin: 1080, programme: [{ at: 0, label: "Quality department", person: "Paulo Souza" }, { at: 180, label: "Lunch", person: null }, { at: 270, label: "Presentations", person: null }] });
+    render(<ItineraryPage trip={trip} isStaff={false} />);
+    expect(screen.getByText("Suggested programme")).toBeInTheDocument();
+    expect(screen.getByText("09:00–12:00")).toBeInTheDocument();
+    expect(screen.getByText("with Paulo Souza")).toBeInTheDocument();
+    expect(screen.getByText("13:30–18:00")).toBeInTheDocument();
+  });
+
   it("colours earlier days as past with dimmed rows, and today with the Today pill", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-07-07T15:00:00Z"));

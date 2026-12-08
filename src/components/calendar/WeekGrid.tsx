@@ -163,7 +163,7 @@ export default function WeekGrid({
                   left: `calc(${lane.leftPct + inset}% + 3px)`,
                   width: `calc(${lane.widthPct - inset}% - 6px)`,
                 };
-                return <div key={item.id}>{renderBlock ? renderBlock(item, box) : <PlanBlock item={item} style={box} />}</div>;
+                return <div key={item.id}>{renderBlock ? renderBlock(item, box) : <PlanBlock item={item} style={box} pxPerHour={pxPerHour} />}</div>;
               });
               const column = (
                 <div

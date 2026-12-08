@@ -1,4 +1,5 @@
 import type { Piece } from "./segments";
+import type { ProgrammePart } from "./programme";
 
 export type TripStage = "draft" | "sent" | "approved" | "confirmed";
 export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other" | "start" | "finish" | "stop" | "flight" | "train" | "event";
@@ -63,6 +64,8 @@ export interface PlanItem {
   /** IANA zone of `place` and `toPlace`, worked out on the server. */
   zone?: string | null;
   toZone?: string | null;
+  /** Visits: suggested times inside the visit, seen by everyone who can see the trip. */
+  programme?: ProgrammePart[];
   /** Only on the per-day copies of a multi-day row: which part of it this is. */
   piece?: Piece;
 }

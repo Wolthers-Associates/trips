@@ -3,6 +3,7 @@ import type { Viewer } from "@/lib/auth/viewer";
 import { clientAccess } from "@/lib/auth/client-access";
 import { companyDisplayName } from "@/lib/companies/display";
 import { timeZoneAt } from "./time-zone";
+import { parseProgramme } from "./programme";
 import type { Place, PlanItem, TripView } from "./types";
 
 // Explicit column lists: a new commercial column never reaches the page by default.
@@ -10,7 +11,7 @@ import type { Place, PlanItem, TripView } from "./types";
 const TRIP_COLUMNS =
   "id, access_code, title, description, trip_type, start_date, end_date, stage, start_place, end_place, plan_updated_at, last_sent_at";
 const ITEM_COLUMNS =
-  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort, host_contact_id, to_place, end_day, booking_ref, arrive_by, companies(name, fantasy_name), contacts(name, role)";
+  "id, group_id, day, kind, starts_at, ends_at, title, subtitle, company_id, place_name, place_id, town, lat, lng, location_precision, status, status_note, notes, distance_m, duration_s, road_names, polyline, is_estimate, sort, host_contact_id, to_place, end_day, booking_ref, arrive_by, programme, companies(name, fantasy_name), contacts(name, role)";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -60,6 +61,7 @@ function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
     // Staff and clients on this trip see the booking code; anyone else with the link does not.
     bookingRef: seesBookings ? (row.booking_ref ?? null) : null,
     arriveBy: row.arrive_by === "walk" ? "walk" : null,
+    programme: parseProgramme(row.programme),
     // Zones are worked out here: tz-lookup stays out of the browser.
     zone: place ? timeZoneAt(place) : null,
     toZone: toPlaceValue ? timeZoneAt(toPlaceValue) : null,

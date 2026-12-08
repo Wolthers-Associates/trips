@@ -7,6 +7,13 @@ const stop = (id: string, label: string, town: string): Stop => ({ id, label, to
 const santos = { label: "Santos", lat: -23.96, lng: -46.33 };
 
 describe("buildSchedule", () => {
+  it("adds no Lunch of its own for a visit whose programme has lunch", () => {
+    const coox = { ...stop("g", "Cooxupé", "Guaxupé"), lunchIncluded: true };
+    const r = buildSchedule({ days: ["2027-07-06"], start: santos, end: santos, stops: [coox], legs: [leg(330, 440), leg(330, 440)] });
+    expect(r.items.filter((i) => i.kind === "meal")).toEqual([]);
+    expect(r.items.find((i) => i.kind === "visit")).toMatchObject({ startMin: 750 });
+  });
+
   it("lays out the Santos → Guaxupé → Varginha trip with lunch and an overnight", () => {
     const guaxupe = stop("g", "Cooxupé", "Guaxupé");
     const varginha = stop("v", "Exporter", "Varginha");

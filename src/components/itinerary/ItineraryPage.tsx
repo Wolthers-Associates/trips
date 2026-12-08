@@ -4,6 +4,7 @@ import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays 
 import { tripTimeZone } from "@/lib/trips/time-zone";
 import { tripToday } from "@/lib/trips/day-zone";
 import { itemsOnDay } from "@/lib/trips/segments";
+import { programmeRows } from "@/lib/trips/programme";
 import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
@@ -41,6 +42,28 @@ function StatusBadge({ status }: { status: NonNullable<PlanItem["status"]> }) {
 }
 
 // A past day's rows are dimmed one by one, so the Notes under a visit stay full strength.
+// A visit's suggested programme, for everyone who can see the trip (Daniel, 2026-12-08).
+function ProgrammeList({ item }: { item: PlanItem }) {
+  const rows = programmeRows(item.programme, item.startMin, item.endMin);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-2 border-t border-it-line pt-2">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-it-dim">Suggested programme</p>
+      <ul className="mt-1 space-y-1">
+        {rows.map((r) => (
+          <li key={r.startMin} className="flex gap-2 text-xs">
+            <span className="w-[5.5rem] flex-none font-mono text-it-faint">{formatClock(r.startMin)}–{formatClock(r.endMin)}</span>
+            <span className="min-w-0 text-it-ink-2">
+              {r.label}
+              {r.person && <span className="block text-it-dim">with {r.person}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Row({ item, whole, isStaff, dim }: { item: PlanItem; whole: PlanItem; isStaff: boolean; dim: boolean }) {
   const time = item.startMin != null ? formatClock(item.startMin) : "";
   const fade = dim ? " opacity-60" : "";
@@ -97,6 +120,7 @@ function Row({ item, whole, isStaff, dim }: { item: PlanItem; whole: PlanItem; i
               .join(" · ")}
           </p>
         )}
+        {item.kind === "visit" && <ProgrammeList item={item} />}
         {isStaff && item.notes && <p className="mt-2 rounded border border-it-line bg-it-night p-2 text-xs text-it-ink-2">{item.notes}</p>}
         {isStaff && item.statusNote && <p className="mt-1 text-xs italic text-it-faint">{item.statusNote}</p>}
       </div>

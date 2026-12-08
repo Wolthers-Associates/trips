@@ -54,23 +54,31 @@ describe("VisitPopover times", () => {
     expect(ends().value).toBe("15:00");
   });
 
-  it("All day sets 08:00 to 18:00 with the inputs still editable; unticking puts the times back", async () => {
+  it("All day sets 09:00 to 18:00 with the inputs still editable; unticking puts the times back", async () => {
     render(<VisitPopover item={visit} tripKey="K" onClose={() => {}} />);
     fireEvent.click(allDay());
     expect(allDay().checked).toBe(true);
-    expect(starts().value).toBe("08:00");
+    expect(starts().value).toBe("09:00");
     expect(ends().value).toBe("18:00");
     expect(starts().disabled).toBe(false);
     save();
-    await waitFor(() => expect(h.times).toHaveBeenCalledWith("v1", 480, 1080));
+    await waitFor(() => expect(h.times).toHaveBeenCalledWith("v1", 540, 1080));
     fireEvent.click(allDay());
     expect(starts().value).toBe("10:00");
     expect(ends().value).toBe("11:30");
   });
 
-  it("is ticked when the visit is exactly 08:00 to 18:00", () => {
-    render(<VisitPopover item={{ ...visit, startMin: 480, endMin: 1080 }} tripKey="K" onClose={() => {}} />);
+  it("is ticked when the visit is exactly 09:00 to 18:00", () => {
+    render(<VisitPopover item={{ ...visit, startMin: 540, endMin: 1080 }} tripKey="K" onClose={() => {}} />);
     expect(allDay().checked).toBe(true);
+  });
+
+  it("stays ticked while the all-day hours are changed by hand", () => {
+    render(<VisitPopover item={visit} tripKey="K" onClose={() => {}} />);
+    fireEvent.click(allDay());
+    fireEvent.change(ends(), { target: { value: "17:30" } });
+    expect(allDay().checked).toBe(true);
+    expect(ends().value).toBe("17:30");
   });
 
   it("leaves the times alone when they were not changed", async () => {

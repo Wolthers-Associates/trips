@@ -1,3 +1,4 @@
+import { includesLunch, parseProgramme, type ProgrammePart } from "@/lib/trips/programme";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STREET_COLUMNS, streetLine } from "@/lib/companies/address";
 import { companyDisplayName } from "@/lib/companies/display";
@@ -127,7 +128,7 @@ export async function planTrip(args: {
 
   const { data: existing } = await admin
     .from("trip_plan_items")
-    .select("id, kind, day, company_id, status, status_note, place_id, host_contact_id")
+    .select("id, kind, day, company_id, status, status_note, place_id, host_contact_id, programme")
     .eq("group_id", groupId);
   const previous: any[] = existing ?? [];
   if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [], skippedDays: [] };
@@ -144,6 +145,12 @@ export async function planTrip(args: {
   // The host stays with the company too, whatever the status says.
   const hosts = new Map<string, string>(
     previous.filter((r) => r.kind === "visit" && r.company_id && r.host_contact_id).map((r) => [r.company_id, r.host_contact_id]),
+  );
+  // And its programme, which runs from wherever the visit now starts.
+  const programmes = new Map<string, ProgrammePart[]>(
+    previous
+      .filter((r) => r.kind === "visit" && r.company_id && parseProgramme(r.programme).length)
+      .map((r) => [r.company_id, parseProgramme(r.programme)]),
   );
   const { data: trip } = await admin
     .from("trips")
@@ -180,7 +187,10 @@ export async function planTrip(args: {
   const stops = companies.flatMap((c, i) => {
     const at = located[i];
     if (!at) return [];
-    return [{ id: c.id, label: companyDisplayName(c.name, c.fantasyName), town: at.town, lat: at.lat, lng: at.lng, visitMin: DEFAULT_VISIT_MIN, companyId: c.id, precision: at.precision }];
+    return [{
+      id: c.id, label: companyDisplayName(c.name, c.fantasyName), town: at.town, lat: at.lat, lng: at.lng, visitMin: DEFAULT_VISIT_MIN,
+      companyId: c.id, precision: at.precision, lunchIncluded: includesLunch(programmes.get(c.id)),
+    }];
   });
 
   if (planDays.length === 0) {
@@ -223,7 +233,8 @@ export async function planTrip(args: {
   const rows = toRows(items, { tripId, groupId, stops: new Map(stops.map((s) => [s.id, s])) }).map((row) => {
     const answer = row.kind === "visit" && row.company_id ? answers.get(row.company_id) : undefined;
     const host = row.kind === "visit" && row.company_id ? hosts.get(row.company_id) : undefined;
-    return { ...row, ...answer, ...(host ? { host_contact_id: host } : {}) };
+    const programme = row.kind === "visit" && row.company_id ? programmes.get(row.company_id) : undefined;
+    return { ...row, ...answer, ...(host ? { host_contact_id: host } : {}), ...(programme ? { programme } : {}) };
   });
   // Read before anything is written, so a failed read leaves the old plan as it was. A failed move leaves both
   // plans in place; planning again moves every note and clears the old rows.

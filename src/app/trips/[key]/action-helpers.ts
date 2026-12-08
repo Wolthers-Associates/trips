@@ -23,6 +23,7 @@ export const MESSAGES: Record<string, string> = {
   KEY_TAKEN: "Another trip already uses that key.",
   BAD_KEY: "Use 2–20 letters, numbers, dashes or underscores.",
   BAD_STATUS: "Unknown visit status.",
+  BAD_PROGRAMME: "The programme could not be saved: check its times and keep each line under 80 characters.",
   BAD_STAGE: "Unknown trip stage.",
   CONTACT_NOT_FOUND: "That contact is no longer in sys for this company.",
   COMPANY_NOT_FOUND: "That company is no longer in sys.",
