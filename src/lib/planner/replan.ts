@@ -3,6 +3,7 @@ import { getLeg } from "@/lib/routing/legs";
 import { legKey } from "@/lib/routing/point-key";
 import { formatClock } from "@/lib/trips/format";
 import { loadTripView } from "@/lib/trips/load";
+import { itemsOnDay } from "@/lib/trips/segments";
 import { dayEnds } from "./chain";
 import { blocksOfGroup } from "./membership";
 import { layoutDrives, neededLegs } from "./drives";
@@ -12,7 +13,8 @@ import { layoutDrives, neededLegs } from "./drives";
 export async function replanDay(tripId: string, groupId: string, day: string): Promise<void> {
   const trip = await loadTripView(tripId, { kind: "public" });
   const groupItems = blocksOfGroup(trip.items, groupId);
-  const dayItems = groupItems.filter((i) => i.day === day);
+  // A flight, train or event running over several days has a piece on this one (spec 7.4).
+  const dayItems = itemsOnDay(groupItems, day);
   const { morningFrom, eveningTo } = dayEnds(groupItems, day, trip);
 
   const pairs = neededLegs(dayItems, morningFrom, eveningTo);

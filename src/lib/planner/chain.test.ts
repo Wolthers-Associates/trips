@@ -114,3 +114,64 @@ describe("returnDriveFrom", () => {
     expect(returnDriveFrom([morning, coox, dropOff, home], home, trip)).toBeNull();
   });
 });
+
+describe("drives around flights and trains (spec 7.4)", () => {
+  const trip = { startPlace: gru, endPlace: null };
+  const zrh = { label: "Zürich Airport", lat: 47.4582, lng: 8.5555, town: "Kloten" };
+  const cph = { label: "Copenhagen Airport", lat: 55.618, lng: 12.6508, town: "Kastrup" };
+  const hotelZrh = { label: "Hotel Zürich", lat: 47.37, lng: 8.54, town: "Zürich" };
+  const coox = visit("2026-09-14", 540, 660);
+  // GRU 21:40 Mon → ZRH 13:05 Tue.
+  const overnight = item({ id: "lx93", day: "2026-09-14", endDay: "2026-09-15", kind: "flight", startMin: 1300, endMin: 785, place: gru, toPlace: zrh });
+  const group = [coox, overnight];
+
+  it("has no evening drive on the day an overnight flight leaves, and no morning drive the day it lands", () => {
+    expect(dayEnds(group, "2026-09-14", trip).eveningTo).toBeNull();
+    expect(dayEnds(group, "2026-09-15", trip).morningFrom).toBeNull();
+  });
+
+  it("has no drives on a middle day of a leg", () => {
+    const long = { ...overnight, endDay: "2026-09-16" };
+    expect(dayEnds([coox, long], "2026-09-15", trip)).toEqual({ morningFrom: null, eveningTo: null });
+  });
+
+  it("starts the day after landing from the arrival airport when there is no hotel", () => {
+    const wed = item({ day: "2026-09-16", kind: "visit", startMin: 600, endMin: 720, place: hotelZrh });
+    expect(dayEnds([...group, wed], "2026-09-16", trip).morningFrom).toEqual(zrh);
+    const night = item({ day: "2026-09-15", kind: "overnight", place: hotelZrh });
+    expect(dayEnds([...group, wed, night], "2026-09-16", trip).morningFrom).toEqual(hotelZrh);
+    // A same-day flight on Tuesday, nothing after it.
+    const hop = item({ day: "2026-09-15", kind: "flight", startMin: 550, endMin: 665, place: zrh, toPlace: cph });
+    expect(dayEnds([hop, wed], "2026-09-16", trip).morningFrom).toEqual(cph);
+  });
+
+  it("starts from an event's venue the day after it, while the event runs on", () => {
+    const fair = item({ day: "2026-09-14", endDay: "2026-09-16", kind: "event", startMin: 540, endMin: 1020, place: hotelZrh });
+    expect(dayEnds([fair], "2026-09-15", trip).morningFrom).toEqual(hotelZrh);
+    expect(dayEnds([fair], "2026-09-14", trip).eveningTo).toBeNull();
+    expect(dayEnds([fair], "2026-09-16", trip).eveningTo).toEqual(gru);
+  });
+
+  const D = "2026-09-17";
+  const breakfast = item({ id: "b", day: D, kind: "meal", startMin: 360, endMin: 420, place: hotelZrh });
+  const hop = item({ id: "lx", day: D, kind: "flight", startMin: 550, endMin: 665, place: zrh, toPlace: cph });
+
+  it("warns when the drive reaches the airport after check-in", () => {
+    const toAirport = item({ id: "d", day: D, kind: "drive", startMin: 420, endMin: 480, durationS: 3600, sort: 1 });
+    expect(driveWarnings([breakfast, hop, toAirport]).get("d")).toBe("20 min short");
+    const inTime = { ...toAirport, startMin: 400, endMin: 460 };
+    expect(driveWarnings([breakfast, hop, inTime]).has("d")).toBe(false);
+  });
+
+  it("finds a drive's ends at the departure and arrival airports", () => {
+    const toAirport = item({ id: "d1", day: D, kind: "drive", sort: 1 });
+    expect(driveEnds([breakfast, hop, toAirport], toAirport, trip)).toEqual({ from: hotelZrh, to: zrh });
+    const home = item({ id: "d2", day: D, kind: "drive", sort: 2 });
+    expect(driveEnds([breakfast, hop, home], home, trip)).toEqual({ from: cph, to: gru });
+  });
+
+  it("gives no return-drive stop on the day an overnight flight leaves", () => {
+    const evening = item({ id: "e", day: "2026-09-14", kind: "drive", sort: 2 });
+    expect(returnDriveFrom([...group, evening], evening, trip)).toBeNull();
+  });
+});

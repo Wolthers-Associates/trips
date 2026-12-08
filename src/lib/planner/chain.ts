@@ -1,33 +1,53 @@
 import type { Place, PlanItem } from "@/lib/trips/types";
 import type { LatLng } from "@/lib/routing/google";
-import { placedBlocks } from "./drives";
+import { itemsOnDay } from "@/lib/trips/segments";
+import { arriveByMin, boardedEarlier, entryPlace, exitPlace, leavesOnBoard, placedBlocks } from "./drives";
 
 export { joins } from "./drives";
 
-/** Where a day's first drive comes from and where its last drive goes (spec 7.6). */
+/** The last day a row is on: a flight's or train's landing day, an event's last day, else its day. */
+const lastDayOf = (i: PlanItem) => (i.endDay && i.endDay > i.day ? i.endDay : i.day);
+
+const dayBefore = (d: string) => {
+  const [y, m, dd] = d.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, dd - 1)).toISOString().slice(0, 10);
+};
+
+/** Where a day's first drive comes from and where its last drive goes (spec 7.6, 7.4). */
 export function dayEnds(
   groupItems: PlanItem[],
   day: string,
   trip: { startPlace: Place | null; endPlace: Place | null },
 ): { morningFrom: Place | null; eveningTo: Place | null } {
-  const blocks = placedBlocks(groupItems.filter((i) => i.day === day));
+  const blocks = placedBlocks(itemsOnDay(groupItems, day));
+  const first = blocks[0];
+  const last = blocks.at(-1);
 
-  // Rule 1: where the first drive comes from.
+  // Rule 1: where the first drive comes from. None into a pickup, nor when the
+  // day opens on board a leg that took off earlier (spec 7.4).
   let morningFrom: Place | null = null;
-  if (blocks[0]?.kind !== "start") {
-    const earlier = groupItems.filter((i) => i.day < day && i.place && i.kind !== "drive");
-    const lastDay = earlier.map((i) => i.day).sort().pop();
-    const onLast = earlier.filter((i) => i.day === lastDay);
-    const hotel = onLast.find((i) => i.kind === "overnight");
-    const last = placedBlocks(onLast).pop();
-    morningFrom = hotel?.place ?? (last && last.kind !== "finish" ? last.place : null) ?? trip.startPlace;
+  if (first?.kind !== "start" && !(first && boardedEarlier(first))) {
+    // The last earlier day with a place. A row running over several days is on
+    // each of them: a leg counts on its landing day, where its To is (spec 7.4).
+    const yesterday = dayBefore(day);
+    const lastDay = groupItems
+      .filter((i) => i.day < day && (i.place || i.toPlace) && i.kind !== "drive")
+      .map((i) => (lastDayOf(i) < day ? lastDayOf(i) : yesterday))
+      .sort()
+      .pop();
+    const onLast = lastDay ? itemsOnDay(groupItems, lastDay) : [];
+    const hotel = onLast.find((i) => i.kind === "overnight" && i.place);
+    const before = placedBlocks(onLast).pop();
+    morningFrom = hotel?.place ?? (before && before.kind !== "finish" ? exitPlace(before) : null) ?? trip.startPlace;
   }
 
-  // Rule 3: where the last drive goes.
-  const later = groupItems.some((i) => i.day > day && i.kind !== "drive" && i.kind !== "overnight");
+  // Rule 3: where the last drive goes. None while later days have blocks
+  // (a leg or event running on counts), nor when the day ends on board.
+  if (last && leavesOnBoard(last)) return { morningFrom, eveningTo: null };
+  const later = groupItems.some((i) => lastDayOf(i) > day && i.kind !== "drive" && i.kind !== "overnight");
   const hasFinish = groupItems.some((i) => i.kind === "finish");
   const eveningTo =
-    !blocks.length || blocks.at(-1)!.kind === "finish" || later || hasFinish ? null : (trip.endPlace ?? trip.startPlace);
+    !last || last.kind === "finish" || later || hasFinish ? null : (trip.endPlace ?? trip.startPlace);
 
   return { morningFrom, eveningTo };
 }
@@ -38,7 +58,7 @@ export function dayEnds(
  */
 export function returnDriveFrom(groupItems: PlanItem[], drive: PlanItem, trip: { startPlace: Place | null; endPlace: Place | null }): PlanItem | null {
   if (drive.kind !== "drive") return null;
-  const stops = placedBlocks(groupItems.filter((i) => i.day === drive.day));
+  const stops = placedBlocks(itemsOnDay(groupItems, drive.day));
   if (!stops.length || drive.sort !== stops.length) return null;
   if (!dayEnds(groupItems, drive.day, trip).eveningTo) return null;
   return stops[stops.length - 1];
@@ -46,11 +66,15 @@ export function returnDriveFrom(groupItems: PlanItem[], drive: PlanItem, trip: {
 
 const EARLY_START_MIN = 300;
 
-/** Drive id to its warning: "{N} min short" or "early start" (spec 7.8). */
+/**
+ * Drive id to its warning: "{N} min short" or "early start" (spec 7.8). Short is against the time the drive must
+ * arrive by: check-in for a flight or train (spec 7.4).
+ */
 export function driveWarnings(groupItems: PlanItem[]): Map<string, string> {
   const out = new Map<string, string>();
+  // Drives are one-day rows, so the days that hold a drive are all in this set.
   for (const day of new Set(groupItems.map((i) => i.day))) {
-    const dayItems = groupItems.filter((i) => i.day === day);
+    const dayItems = itemsOnDay(groupItems, day);
     const blocks = placedBlocks(dayItems);
     for (const d of dayItems) {
       if (d.kind !== "drive" || d.sort == null) continue;
@@ -59,7 +83,7 @@ export function driveWarnings(groupItems: PlanItem[]): Map<string, string> {
       } else if (d.sort < blocks.length) {
         // The stored end is capped at 23:59 (replan.ts); the arrival isn't.
         const arrive = d.startMin != null && d.durationS != null ? d.startMin + Math.round(d.durationS / 60) : d.endMin;
-        const short = arrive == null ? 0 : arrive - blocks[d.sort].startMin!;
+        const short = arrive == null ? 0 : arrive - arriveByMin(blocks[d.sort]);
         if (short > 0) out.set(d.id, `${short} min short`);
       }
     }
@@ -73,13 +97,13 @@ export function driveEnds(
   drive: PlanItem,
   trip: { startPlace: Place | null; endPlace: Place | null },
 ): { from: Place; to: Place } | null {
-  const blocks = placedBlocks(groupItems.filter((i) => i.day === drive.day));
+  const blocks = placedBlocks(itemsOnDay(groupItems, drive.day));
   const n = blocks.length;
   const i = drive.sort;
   if (i == null || i < 0 || i > n || !n) return null;
   const { morningFrom, eveningTo } = dayEnds(groupItems, drive.day, trip);
-  const from = i === 0 ? morningFrom : blocks[i - 1].place;
-  const to = i === n ? eveningTo : blocks[i].place;
+  const from = i === 0 ? morningFrom : exitPlace(blocks[i - 1]);
+  const to = i === n ? eveningTo : entryPlace(blocks[i]);
   return from && to ? { from, to } : null;
 }
 

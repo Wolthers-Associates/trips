@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
 import { legKey } from "@/lib/routing/point-key";
 import type { Leg } from "@/lib/routing/google";
-import { layoutDrives } from "./drives";
+import { arriveByMin, CHECK_IN_MIN, entryPlace, exitPlace, layoutDrives, neededLegs, placedBlocks } from "./drives";
 
 const leg = (minutes: number, km: number): Leg => ({ distanceM: km * 1000, durationS: minutes * 60, roadNames: ["Fernão Dias"], polyline: "p", isEstimate: false });
 const farm = { label: "Farm", lat: -21.35, lng: -46.6, town: "Guaxupé" };
@@ -52,5 +52,80 @@ describe("layoutDrives", () => {
     const out2 = layoutDrives([A, S, B], null, null, new Map([[legKey(a, f), leg(60, 50)], [legKey(f, b), leg(60, 50)]]));
     expect(out2).toHaveLength(1);
     expect(out2[0]).toMatchObject({ title: "Depart for Varginha", sort: 2 });
+  });
+});
+
+describe("drives around flights and trains (spec 7.4)", () => {
+  const hotelZrh = { label: "Hotel Zürich", lat: 47.37, lng: 8.54, town: "Zürich" };
+  const zrhAirport = { label: "Zürich Airport", lat: 47.4582, lng: 8.5555, town: "Kloten" };
+  const cphAirport = { label: "Copenhagen Airport", lat: 55.618, lng: 12.6508, town: "Kastrup" };
+  const roasterCph = { label: "Roaster", lat: 55.68, lng: 12.57, town: "Copenhagen" };
+  const flight = item({ id: "lx", kind: "flight", startMin: 9 * 60 + 10, endMin: 11 * 60 + 5, place: zrhAirport, toPlace: cphAirport });
+  const roaster = item({ id: "r", kind: "visit", startMin: 13 * 60, endMin: 15 * 60, place: roasterCph });
+  const thu = [flight, roaster];
+  const legs = new Map([[legKey(hotelZrh, zrhAirport), leg(25, 12)], [legKey(cphAirport, roasterCph), leg(30, 15)]]);
+
+  it("drives to the airport in time for check-in and away from the arrival airport", () => {
+    const drives = layoutDrives(thu, hotelZrh, null, legs);
+    expect(drives[0]).toMatchObject({ endMin: 9 * 60 + 10 - 90, title: expect.stringContaining("ZRH") });
+    expect(drives[1]).toMatchObject({ startMin: 11 * 60 + 5 }); // from CPH airport, leaving when the flight lands
+    expect(neededLegs(thu, hotelZrh, null)).toEqual([[hotelZrh, zrhAirport], [cphAirport, roasterCph]]);
+  });
+
+  it("names the drive into a flight and into a train", () => {
+    expect(layoutDrives(thu, hotelZrh, null, legs)[0]).toMatchObject({ startMin: 435, endMin: 460, title: "Depart for ZRH (check-in)", sort: 0 });
+    const hb = { label: "Zürich HB", lat: 47.378, lng: 8.54, town: "Zürich" };
+    const train = item({ kind: "train", startMin: 600, endMin: 780, place: hb, toPlace: roasterCph });
+    const out = layoutDrives([train], hotelZrh, null, new Map([[legKey(hotelZrh, hb), leg(10, 3)]]));
+    expect(out).toEqual([expect.objectContaining({ startMin: 575, endMin: 585, title: "Depart for Zürich HB", sort: 0 })]);
+  });
+
+  it("checks in before a flight that follows a visit", () => {
+    const visit = item({ kind: "visit", startMin: 360, endMin: 420, place: hotelZrh });
+    const out = layoutDrives([visit, flight], null, null, legs);
+    expect(out).toEqual([expect.objectContaining({ startMin: 420, endMin: 445, title: "Depart for ZRH (check-in)", sort: 1 })]);
+  });
+
+  it("lays no drive on the plane: none out of a leaving piece, none into a landing piece, none on a middle day", () => {
+    const leaving = { ...flight, startMin: 21 * 60 + 40, endMin: 1440, toPlace: cphAirport, piece: "first" as const };
+    const dinner = item({ kind: "meal", startMin: 18 * 60, endMin: 19 * 60, place: hotelZrh });
+    expect(neededLegs([dinner, leaving], null, null)).toEqual([[hotelZrh, zrhAirport]]);
+    const landing = { ...flight, startMin: 0, endMin: 11 * 60 + 5, piece: "last" as const };
+    expect(neededLegs([landing, roaster], null, null)).toEqual([[cphAirport, roasterCph]]);
+    const middle = { ...flight, startMin: 0, endMin: 1440, piece: "middle" as const };
+    expect(neededLegs([middle, roaster], null, null)).toEqual([]);
+  });
+
+  it("takes an event with a venue as a placed block and ignores one without", () => {
+    const fair = item({ kind: "event", startMin: 600, endMin: 1020, place: roasterCph });
+    const online = item({ kind: "event", startMin: 600, endMin: 1020, place: null });
+    expect(placedBlocks([fair, online])).toEqual([fair]);
+    // An event's day pieces keep their hours, so drives join them like any block.
+    const day2 = { ...fair, piece: "middle" as const };
+    const dinner = item({ kind: "meal", startMin: 1140, endMin: 1200, place: hotelZrh });
+    expect(neededLegs([day2, dinner], hotelZrh, null)).toEqual([[hotelZrh, roasterCph], [roasterCph, hotelZrh]]);
+  });
+
+  it("gives entry and exit places, and the check-in time", () => {
+    expect(entryPlace(flight)).toEqual(zrhAirport);
+    expect(exitPlace(flight)).toEqual(cphAirport);
+    expect(exitPlace(roaster)).toEqual(roasterCph);
+    expect(CHECK_IN_MIN).toEqual({ flight: 90, train: 15 });
+    expect(arriveByMin(flight)).toBe(9 * 60 + 10 - 90);
+    expect(arriveByMin(item({ kind: "train", startMin: 600 }))).toBe(585);
+    expect(arriveByMin(roaster)).toBe(13 * 60);
+  });
+
+  it("a Brazil day without legs gives the same drives as before", () => {
+    const santos = { label: "Santos", lat: -23.96, lng: -46.33 };
+    const brazil = new Map([[legKey(hotel, farm), leg(30, 25)], [legKey(farm, exporter), leg(165, 190)], [legKey(exporter, santos), leg(330, 400)]]);
+    expect(neededLegs(visits, hotel, santos)).toEqual([[hotel, farm], [farm, exporter], [exporter, santos]]);
+    const base = { groupId: "g1", day: "2027-07-06", kind: "drive", subtitle: null, companyId: null, place: null, locationPrecision: null,
+      status: null, statusNote: null, notes: null, hostContactId: null, hostName: null, hostRole: null, roadNames: ["Fernão Dias"], polyline: "p", isEstimate: false };
+    expect(layoutDrives(visits, hotel, santos, brazil)).toEqual([
+      { ...base, startMin: 450, endMin: 480, title: "Depart Guaxupé", distanceM: 25_000, durationS: 1800, sort: 0 },
+      { ...base, startMin: 600, endMin: 765, title: "Depart for Varginha", distanceM: 190_000, durationS: 9900, sort: 1 },
+      { ...base, startMin: 990, endMin: 1320, title: "Depart for Santos", distanceM: 400_000, durationS: 19_800, sort: 2 },
+    ]);
   });
 });
