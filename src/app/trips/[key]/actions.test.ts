@@ -416,8 +416,16 @@ describe("saveVisitAddressAction", () => {
   type Reply = { lat: number; lng: number; location_type: string; partial?: boolean } | null;
   const fetchMock = vi.fn();
 
-  function google(replies: Record<string, Reply>) {
+  type Place = { name: string; town: string; lat: number; lng: number };
+  function google(replies: Record<string, Reply>, places: Place[] = []) {
     fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("places:searchText")) {
+        const found = places.map((p, i) => ({
+          id: `p${i}`, displayName: { text: p.name }, location: { latitude: p.lat, longitude: p.lng },
+          addressComponents: [{ longText: p.town, types: ["administrative_area_level_2"] }],
+        }));
+        return { ok: true, json: async () => ({ places: found }) };
+      }
       const hit = Object.entries(replies).find(([q]) => url.includes(`address=${encodeURIComponent(q)}&`));
       const r = hit?.[1];
       const body = r
@@ -477,6 +485,20 @@ describe("saveVisitAddressAction", () => {
     expect(h.replanDay).toHaveBeenCalled();
   });
 
+  it("finds a highway address by the company itself on Google Places, in the same town", async () => {
+    const fake = seedAddress();
+    google(
+      { [ADDRESS_QUERY]: { lat: -21.5, lng: -46.9, location_type: "GEOMETRIC_CENTER", partial: true } },
+      [
+        { name: "Coop Posto de Gasolina", town: "Muzambinho", lat: -21.37, lng: -46.52 },
+        { name: "Coop - Cooperativa Regional", town: "Guaxupé", lat: -21.31, lng: -46.73 },
+      ],
+    );
+    expect(await saveVisitAddressAction("v1", form)).toEqual({ ok: true, value: "address" });
+    expect(writes(fake, "companies")[0].payload).toMatchObject({ latitude: -21.31, longitude: -46.73 });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ lat: -21.31, lng: -46.73, location_precision: "address" });
+  });
+
   it("still saves the address when Google finds neither, and leaves the visit where it was", async () => {
     const fake = seedAddress();
     google({});
@@ -491,8 +513,9 @@ describe("saveVisitAddressAction", () => {
     seedAddress();
     google({ [TOWN_QUERY]: { lat: -21.3, lng: -46.71, location_type: "APPROXIMATE" } });
     expect(await saveVisitAddressAction("v1", { ...form, street: "" })).toEqual({ ok: true, value: "town" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toContain(encodeURIComponent(TOWN_QUERY));
+    const geocoded = fetchMock.mock.calls.filter((c) => String(c[0]).includes("geocode"));
+    expect(geocoded).toHaveLength(1);
+    expect(geocoded[0][0]).toContain(encodeURIComponent(TOWN_QUERY));
   });
 
   it.each(["", "   "])("refuses a town of %j and writes nothing", async (town) => {

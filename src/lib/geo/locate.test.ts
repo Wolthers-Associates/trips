@@ -63,6 +63,24 @@ describe("locateCompany", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("finds a company whose address Google can't pin by its name on Google Places, and saves the spot", async () => {
+    const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
+    h.admin = fake.client;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("places:searchText")
+          ? { places: [
+              { id: "x", displayName: { text: "Cooxupé Armazém" }, location: { latitude: -21.0, longitude: -46.0 }, addressComponents: [{ longText: "Monte Santo de Minas", types: ["locality"] }] },
+              { id: "y", displayName: { text: "Cooxupé" }, location: { latitude: -21.31, longitude: -46.73 }, addressComponents: [{ longText: "Guaxupé", types: ["locality"] }] },
+            ] }
+          : { status: "OK", results: [{ partial_match: true, geometry: { location: { lat: -21.3, lng: -46.7 }, location_type: "GEOMETRIC_CENTER" } }] },
+    })));
+    const result = await locateCompany(company({ name: "COOP. REG. DOS CAFEIC. GUAXUPE", fantasyName: "COOXUPE", address: "Rod. BR 146, 100, Japy", city: "Guaxupe", state: "MG" }));
+    expect(result).toEqual({ lat: -21.31, lng: -46.73, town: "Guaxupe", precision: "address" });
+    expect(fake.calls.find((c) => c.table === "companies" && c.op === "update")?.payload).toEqual({ latitude: -21.31, longitude: -46.73 });
+  });
+
   it("does not save a vague or partial match to sys", async () => {
     const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
     h.admin = fake.client;

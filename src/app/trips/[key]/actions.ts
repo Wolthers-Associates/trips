@@ -10,7 +10,7 @@ import { overviewUrls, sendOverview } from "@/lib/email/send";
 import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { companyDisplayName } from "@/lib/companies/display";
 import { sameCompanyOffices } from "@/lib/companies/offices";
-import { geocode, locateCompany } from "@/lib/geo/locate";
+import { geocode, locateCompany, placeOfCompany } from "@/lib/geo/locate";
 import { ADDRESS_LIMITS, STREET_COLUMNS, streetLine, type AddressForm, type AddressOutcome } from "@/lib/companies/address";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
 import { replanDay } from "@/lib/planner/replan";
@@ -403,8 +403,13 @@ export async function saveVisitAddressAction(itemId: string, form: AddressForm):
     const query = (...parts: (string | null)[]) => parts.filter(Boolean).join(", ");
     const country = f.country || "Brasil";
     const street = f.street ? streetLine({ street: f.street, street_number: f.number, neighbourhood: f.area }) : null;
-    let exact = street ? await geocode(query(street, f.town, f.state, country)) : null;
-    if (!exact?.exact) exact = null;
+    const rough = street ? await geocode(query(street, f.town, f.state, country)) : null;
+    let exact: { lat: number; lng: number } | null = rough?.exact ? rough : null;
+    // An address Google can't pin (a highway and a number): the company itself on Google Places, in that town.
+    if (!exact) {
+      const { data: c } = await admin.from("companies").select("name, fantasy_name").eq("id", item.company_id).single();
+      if (c) exact = await placeOfCompany({ name: c.name, fantasyName: c.fantasy_name ?? null, city: f.town, state: f.state || null }, rough);
+    }
     const centre = exact ? null : await geocode(query(f.town, f.state, country));
 
     const orNull = (v: string) => v || null;

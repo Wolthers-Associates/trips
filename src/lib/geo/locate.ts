@@ -1,5 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { CompanyHit } from "@/lib/companies/search";
+import { companyDisplayName } from "@/lib/companies/display";
+import { brandWord } from "@/lib/companies/same-company";
+import { searchPlacesText } from "@/lib/places/text-search";
 
 export type Located = { lat: number; lng: number; town: string | null; precision: "address" | "city" };
 
@@ -22,9 +25,33 @@ export async function geocode(query: string): Promise<{ lat: number; lng: number
   }
 }
 
-// Where a visit happens, in order of trust: a chosen (or headquarters) site,
-// the company's stored point, its geocoded street address (saved back to sys
-// so it's looked up once), then its city centre (never saved: too coarse).
+const plain = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+
+/**
+ * The company itself on Google Places, found by name in its town: for an address Google can't pin to a spot,
+ * like "Rod. BR 146, 100" (a highway and a number). Only a place in the same town whose name carries the
+ * company's brand word (or its whole name) counts. Null when none does, or Places doesn't answer.
+ */
+export async function placeOfCompany(
+  c: { name: string; fantasyName: string | null; city: string | null; state: string | null },
+  near: { lat: number; lng: number } | null,
+): Promise<{ lat: number; lng: number } | null> {
+  if (!c.city) return null;
+  const display = companyDisplayName(c.name, c.fantasyName);
+  const mark = brandWord(c.name, c.fantasyName) ?? plain(display);
+  if (!mark) return null;
+  try {
+    const hits = await searchPlacesText([display, c.city, c.state].filter(Boolean).join(" "), { lodging: false, bias: near });
+    const hit = hits.find((h) => h.town && plain(h.town) === plain(c.city!) && plain(h.name).includes(mark));
+    return hit ? { lat: hit.lat, lng: hit.lng } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Where a visit happens, in order of trust: a chosen (or headquarters) site, the company's stored point, its
+// geocoded street address, the company itself on Google Places in its town (both saved back to sys so they're
+// looked up once), then its town centre (never saved: too coarse).
 export async function locateCompany(c: Omit<CompanyHit, "individual">, opts: { locationId?: string } = {}): Promise<Located | null> {
   const admin = createAdminClient();
 
@@ -40,14 +67,19 @@ export async function locateCompany(c: Omit<CompanyHit, "individual">, opts: { l
 
   if (c.lat != null && c.lng != null) return { lat: c.lat, lng: c.lng, town: c.city, precision: "address" };
 
+  const exactly = async (point: { lat: number; lng: number }): Promise<Located> => {
+    await admin.from("companies").update({ latitude: point.lat, longitude: point.lng }).eq("id", c.id);
+    return { lat: point.lat, lng: point.lng, town: c.city, precision: "address" };
+  };
+  let rough: { lat: number; lng: number } | null = null;
   if (c.address) {
     const point = await geocode([c.address, c.city, c.state, c.country ?? "Brasil"].filter(Boolean).join(", "));
-    if (point?.exact) {
-      await admin.from("companies").update({ latitude: point.lat, longitude: point.lng }).eq("id", c.id);
-      return { lat: point.lat, lng: point.lng, town: c.city, precision: "address" };
-    }
-    if (point) return { lat: point.lat, lng: point.lng, town: c.city, precision: "city" };
+    if (point?.exact) return exactly(point);
+    rough = point;
   }
+  const found = await placeOfCompany(c, rough);
+  if (found) return exactly(found);
+  if (rough) return { lat: rough.lat, lng: rough.lng, town: c.city, precision: "city" };
 
   if (c.city) {
     const point = await geocode([c.city, c.state, "Brasil"].filter(Boolean).join(", "));
