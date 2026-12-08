@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Viewer } from "@/lib/auth/viewer";
+import { clientAccess } from "@/lib/auth/client-access";
 import { companyDisplayName } from "@/lib/companies/display";
 import { timeZoneAt } from "./time-zone";
 import type { Place, PlanItem, TripView } from "./types";
@@ -24,8 +25,7 @@ export function toPlace(json: any): Place | null {
   return { label: json.label ?? "", lat: json.lat, lng: json.lng, town: json.town ?? null, placeId: json.placeId ?? null };
 }
 
-function toItem(row: any, viewerKind: Viewer["kind"]): PlanItem {
-  const isStaff = viewerKind === "staff";
+function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
   const hasPoint = typeof row.lat === "number" && typeof row.lng === "number";
   const place: Place | null = hasPoint
     ? { label: row.place_name ?? row.town ?? row.title, lat: row.lat, lng: row.lng, town: row.town ?? null, placeId: row.place_id ?? null }
@@ -57,8 +57,8 @@ function toItem(row: any, viewerKind: Viewer["kind"]): PlanItem {
     hostRole: isStaff ? (row.contacts?.role ?? null) : null,
     toPlace: toPlaceValue,
     endDay: row.end_day ?? null,
-    // Staff and signed-in clients see the booking code; a visitor with the link does not.
-    bookingRef: viewerKind === "public" ? null : (row.booking_ref ?? null),
+    // Staff and clients on this trip see the booking code; anyone else with the link does not.
+    bookingRef: seesBookings ? (row.booking_ref ?? null) : null,
     arriveBy: row.arrive_by === "walk" ? "walk" : null,
     // Zones are worked out here: tz-lookup stays out of the browser.
     zone: place ? timeZoneAt(place) : null,
@@ -69,6 +69,8 @@ function toItem(row: any, viewerKind: Viewer["kind"]): PlanItem {
 export async function loadTripView(tripId: string, viewer: Viewer): Promise<TripView> {
   const admin = createAdminClient();
   const isStaff = viewer.kind === "staff";
+  const seesBookings =
+    isStaff || (viewer.kind === "client" && ((await clientAccess(viewer.email))?.tripIds.includes(tripId) ?? false));
 
   const [tripRes, clientsRes, peopleRes, groupsRes, itemsRes] = await Promise.all([
     admin.from("trips").select(TRIP_COLUMNS).eq("id", tripId).single(),
@@ -114,6 +116,6 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
       .filter((p) => p.role === "traveller")
       .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p), companyName: p.companies ? companyDisplayName(p.companies.name, p.companies.fantasy_name) : null })),
     groups: (groupsRes.data ?? []).map((g: any) => ({ id: g.id, name: g.name })),
-    items: (itemsRes.data ?? []).map((row: any) => toItem(row, viewer.kind)),
+    items: (itemsRes.data ?? []).map((row: any) => toItem(row, isStaff, seesBookings)),
   };
 }

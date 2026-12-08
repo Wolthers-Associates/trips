@@ -4,6 +4,9 @@ import { fakeAdmin } from "@/test/fake-admin";
 const h = vi.hoisted(() => ({ admin: null as unknown, tables: {} as Record<string, Record<string, unknown>[]> }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 
+vi.mock("@/lib/auth/client-access", () => ({ clientAccess: vi.fn() }));
+
+import { clientAccess } from "@/lib/auth/client-access";
 import { loadTripView } from "./load";
 
 function seed() {
@@ -136,11 +139,22 @@ describe("loadTripView", () => {
     expect(w.arriveBy).toBe("walk");
   });
 
-  it("hides booking_ref from a public viewer but not from staff or a client", async () => {
+  it("hides booking_ref from a public viewer but not from staff", async () => {
     seedLeg();
     const ref = async (v: Parameters<typeof loadTripView>[1]) => (await loadTripView("t1", v)).items.find((i) => i.kind === "flight")!.bookingRef;
     expect(await ref({ kind: "public" })).toBeNull();
     expect(await ref({ kind: "staff", profileId: "u", name: "D", email: "d@w.com" })).toBe("LX 93");
-    expect(await ref({ kind: "client", userId: "u2", email: "c@x.com" })).toBe("LX 93");
+  });
+
+  it("shows booking_ref to a client on the trip, not to a client who is not", async () => {
+    seedLeg();
+    const client = { kind: "client" as const, userId: "u2", email: "c@x.com" };
+    const ref = async () => (await loadTripView("t1", client)).items.find((i) => i.kind === "flight")!.bookingRef;
+    vi.mocked(clientAccess).mockResolvedValue({ tripIds: ["t1"], companyIds: [], name: "C" });
+    expect(await ref()).toBe("LX 93");
+    vi.mocked(clientAccess).mockResolvedValue({ tripIds: ["t2"], companyIds: [], name: "C" });
+    expect(await ref()).toBeNull();
+    vi.mocked(clientAccess).mockResolvedValue(null);
+    expect(await ref()).toBeNull();
   });
 });
