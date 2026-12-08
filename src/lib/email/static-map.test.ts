@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { johJohTrip } from "@/test/trip-fixture";
+import { item, johJohTrip } from "@/test/trip-fixture";
 import { buildStaticMapUrl } from "./static-map";
 
 describe("buildStaticMapUrl", () => {
@@ -17,5 +17,15 @@ describe("buildStaticMapUrl", () => {
     const url = buildStaticMapUrl(trip, "KEY");
     expect(url.length).toBeLessThan(16_000);
     expect(url).not.toContain("enc");
+  });
+
+  it("marks a leg's two ends and draws no line for it", () => {
+    const leg = item({
+      kind: "flight", place: { label: "GRU", lat: -23.4356, lng: -46.4731 }, toPlace: { label: "ZRH", lat: 47.4582, lng: 8.5555 },
+    });
+    const url = buildStaticMapUrl(johJohTrip({ startPlace: null, items: [leg] }), "KEY");
+    expect(decodeURIComponent(url)).toContain("-23.43560,-46.47310");
+    expect(decodeURIComponent(url)).toContain("47.45820,8.55550");
+    expect(url).not.toContain("path=");
   });
 });

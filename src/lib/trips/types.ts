@@ -1,5 +1,12 @@
+import type { Piece } from "./segments";
+
 export type TripStage = "draft" | "sent" | "approved" | "confirmed";
-export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other" | "start" | "finish" | "stop";
+export type PlanItemKind = "visit" | "drive" | "meal" | "overnight" | "other" | "start" | "finish" | "stop" | "flight" | "train" | "event";
+export const LEG_KINDS = ["flight", "train"] as const;
+export type LegKind = (typeof LEG_KINDS)[number];
+export function isLegKind(kind: string): kind is LegKind {
+  return (LEG_KINDS as readonly string[]).includes(kind);
+}
 export const PLACE_KINDS = ["start", "stop", "finish"] as const;
 export type PlaceKind = (typeof PLACE_KINDS)[number];
 export function isPlaceKind(kind: string): kind is PlaceKind {
@@ -45,6 +52,19 @@ export interface PlanItem {
   hostName: string | null;
   /** Staff only: null for everyone else. */
   hostRole: string | null;
+  /** Flights and trains: where it lands. */
+  toPlace?: Place | null;
+  /** Flights, trains and events that end on a later day. */
+  endDay?: string | null;
+  /** Flight or train number, or booking code. Null for public viewers. */
+  bookingRef?: string | null;
+  /** A drive into this block done on foot. */
+  arriveBy?: "walk" | null;
+  /** IANA zone of `place` and `toPlace`, worked out on the server. */
+  zone?: string | null;
+  toZone?: string | null;
+  /** Only on the per-day copies of a multi-day row: which part of it this is. */
+  piece?: Piece;
 }
 
 export interface TripView {

@@ -5,11 +5,13 @@ import { blockEntries, nightEntries, slotEntries } from "./menu-entries";
 const labels = (e: { label: string }[]) => e.map((x) => x.label);
 
 describe("menu entries", () => {
-  it("offers six entries on an empty slot, in order", () => {
+  it("offers eight entries on an empty slot, in order", () => {
     expect(labels(slotEntries())).toEqual([
       "Start here (pick up)…",
       "Add a stop (hotel, town or address)…",
+      "Add a leg (train, flight, walk)…",
       "Add a company visit…",
+      "Add an event…",
       "Lunch here",
       "Finish here (drop off)…",
       "Hotel for this night…",
@@ -21,7 +23,9 @@ describe("menu entries", () => {
     expect(labels(slotEntries([item({ kind: "start" })]))).toContain("Finish here (drop off)…");
     expect(labels(slotEntries([item({ kind: "start" }), item({ kind: "finish" })]))).toEqual([
       "Add a stop (hotel, town or address)…",
+      "Add a leg (train, flight, walk)…",
       "Add a company visit…",
+      "Add an event…",
       "Lunch here",
       "Hotel for this night…",
     ]);
@@ -52,6 +56,40 @@ describe("menu entries", () => {
     const entries = blockEntries(item({ kind: "drive" }), { canMap: true, endsAt: "COOXUPE" });
     expect(labels(entries)).toEqual(["Open in Google Maps", "Delete (end the trip at COOXUPE)"]);
     expect(entries[1].action).toBe("end-here");
+  });
+
+  it("offers Add a leg and Add an event on an empty slot", () => {
+    expect(slotEntries([]).map((e) => e.action)).toEqual(["add-start", "add-stop", "add-leg", "add-visit", "add-event", "add-lunch", "add-finish", "hotel-night"]);
+  });
+
+  it("gives a flight or train Edit, Add next destination and Delete, and an event Edit and Delete", () => {
+    for (const kind of ["flight", "train"] as const) {
+      const entries = blockEntries(item({ kind }), { canMap: false });
+      expect(labels(entries)).toEqual(["Edit…", "Add next destination…", "Delete"]);
+      expect(entries[0].action).toBe("edit-leg");
+    }
+    const event = blockEntries(item({ kind: "event" }), { canMap: false });
+    expect(labels(event)).toEqual(["Edit…", "Delete"]);
+    expect(event[0].action).toBe("edit-event");
+  });
+
+  it("offers Walk instead on a drive between two blocks", () => {
+    const visit = item({ kind: "visit" });
+    const entries = blockEntries(item({ kind: "drive" }), { canMap: true, arrivesAt: visit });
+    expect(labels(entries)).toEqual(["Open in Google Maps", "Walk instead"]);
+    expect(entries[1].action).toBe("walk-instead");
+  });
+
+  it("offers Drive instead on a walk", () => {
+    const entries = blockEntries(item({ kind: "drive" }), { canMap: true, arrivesAt: item({ kind: "stop", arriveBy: "walk" }) });
+    expect(labels(entries)).toEqual(["Open in Google Maps", "Drive instead"]);
+    expect(entries[1].action).toBe("drive-instead");
+  });
+
+  it("never offers Walk instead into a flight, nor either for the evening drive", () => {
+    expect(labels(blockEntries(item({ kind: "drive" }), { canMap: true, arrivesAt: item({ kind: "flight" }) }))).toEqual(["Open in Google Maps"]);
+    expect(labels(blockEntries(item({ kind: "drive" }), { canMap: true, arrivesAt: item({ kind: "train" }) }))).toContain("Walk instead");
+    expect(labels(blockEntries(item({ kind: "drive" }), { canMap: true, endsAt: "COOXUPE" }))).toEqual(["Open in Google Maps", "Delete (end the trip at COOXUPE)"]);
   });
 
   it("gives a night Change hotel and Remove, or just Hotel for this night", () => {

@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { dayCountLine, driveDetail, driveHeadline, statusLabel, visitDuration } from "@/lib/trips/describe";
+import { dayCountLine, driveDetail, driveHeadline, eventRange, legDayText, statusLabel, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays } from "@/lib/trips/format";
-import { todayIn, tripTimeZone } from "@/lib/trips/time-zone";
-import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import { tripTimeZone } from "@/lib/trips/time-zone";
+import { tripToday } from "@/lib/trips/day-zone";
+import { itemsOnDay } from "@/lib/trips/segments";
+import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
 import type { VisitNote } from "@/lib/notes/types";
@@ -17,7 +19,7 @@ import TripHeader, { type TripAccount } from "./TripHeader";
 // (green bar, dates and title) scrolls away with the page and a 44px bar takes over at the top; then
 // the trip key card, map and day cards, whose headers stick under that bar.
 
-const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, start: 0, stop: 0, finish: 0, overnight: 1 };
+const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, start: 0, stop: 0, finish: 0, overnight: 1, flight: 0, train: 0, event: 0 };
 
 function byTime(a: PlanItem, b: PlanItem) {
   return (
@@ -39,7 +41,7 @@ function StatusBadge({ status }: { status: NonNullable<PlanItem["status"]> }) {
 }
 
 // A past day's rows are dimmed one by one, so the Notes under a visit stay full strength.
-function Row({ item, isStaff, dim }: { item: PlanItem; isStaff: boolean; dim: boolean }) {
+function Row({ item, whole, isStaff, dim }: { item: PlanItem; whole: PlanItem; isStaff: boolean; dim: boolean }) {
   const time = item.startMin != null ? formatClock(item.startMin) : "";
   const fade = dim ? " opacity-60" : "";
 
@@ -64,8 +66,22 @@ function Row({ item, isStaff, dim }: { item: PlanItem; isStaff: boolean; dim: bo
     );
   }
 
+  if (isLegKind(item.kind)) {
+    const { title, detail } = legDayText(item, whole);
+    const clock = item.piece === "last" ? item.endMin : item.piece === "middle" ? null : item.startMin;
+    return (
+      <div className={`flex items-start gap-3 p-3 md:gap-4 md:p-4${fade}`}>
+        <div className="w-12 flex-shrink-0 font-mono text-sm text-it-time md:w-16">{clock != null ? formatClock(clock) : ""}</div>
+        <div className="min-w-0 flex-1">
+          <h4 className={`text-sm text-it-ink ${detail ? "font-medium" : "font-normal text-it-ink-2"}`}>{title}</h4>
+          {detail && <p className="text-xs text-it-dim">{detail}</p>}
+        </div>
+      </div>
+    );
+  }
+
   const duration = item.kind === "visit" ? visitDuration(item) : null;
-  const subline = item.subtitle ?? (item.kind === "visit" || isPlaceKind(item.kind) ? (item.place?.town ?? null) : null);
+  const subline = item.kind === "event" ? [item.subtitle, eventRange(item)].filter(Boolean).join(" · ") : item.subtitle ?? (item.kind === "visit" || isPlaceKind(item.kind) ? (item.place?.town ?? null) : null);
   return (
     <div className={`flex items-start gap-3 p-3 md:gap-4 md:p-4${fade}`}>
       <div className="w-12 flex-shrink-0 font-mono text-sm text-it-time md:w-16">{time}</div>
@@ -100,6 +116,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
     status === "past" ? "bg-it-past" : status === "current" ? "bg-it-today" : "bg-it-day";
   const groups = trip.groups.filter((g) => items.some((i) => i.groupId === g.id));
   const split = groups.length > 1;
+  const whole = (i: PlanItem) => trip.items.find((x) => x.id === i.id) ?? i;
 
   return (
     <div
@@ -146,7 +163,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                   notes && i.kind === "visit" && i.companyId ? (
                     // Full width on a phone, for one-handed writing; under the visit's title from md up.
                     <div key={i.id}>
-                      <Row item={i} isStaff={isStaff} dim={status === "past"} />
+                      <Row item={i} whole={whole(i)} isStaff={isStaff} dim={status === "past"} />
                       <div className="px-3 pb-3 md:pb-4 md:pl-24 md:pr-4">
                         <VisitNotes
                           key={i.id}
@@ -155,7 +172,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                           initial={notes.notes[i.id] ?? []}
                           canWrite={notes.writer}
                           surface="trip"
-                          timeZone={notes.timeZone}
+                          timeZone={i.zone ?? notes.timeZone}
                           crop={isStaff ? { visitDay: i.day, companyName: i.title } : undefined}
                           headingLevel={5}
                           draftOwner={notes.draftOwner}
@@ -164,7 +181,7 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
                       </div>
                     </div>
                   ) : (
-                    <Row key={i.id} item={i} isStaff={isStaff} dim={status === "past"} />
+                    <Row key={i.id} item={i} whole={whole(i)} isStaff={isStaff} dim={status === "past"} />
                   ),
                 )}
             </div>
@@ -184,12 +201,12 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
   draftOwner?: string | null;
   children?: React.ReactNode;
 }) {
-  const days = [...new Set(trip.items.map((i) => i.day))].sort();
+  const days = [...new Set(trip.items.flatMap((i) => (i.endDay ? tripDays(i.day, i.endDay) : [i.day])))].sort();
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
   const calendar = tripDays(trip.startDate, trip.endDate);
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
   const timeZone = tripTimeZone(trip);
-  const today = todayIn(timeZone);
+  const today = tripToday(trip, timeZone);
   const notesFor = notes ? { notes, writer: noteWriter, timeZone, draftOwner } : undefined;
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
@@ -250,7 +267,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               trip={trip}
               day={day}
               index={dayNumber(day, i)}
-              items={trip.items.filter((i) => i.day === day).sort(byTime)}
+              items={itemsOnDay(trip.items, day).sort(byTime)}
               isStaff={isStaff}
               today={today}
               first={i === 0}

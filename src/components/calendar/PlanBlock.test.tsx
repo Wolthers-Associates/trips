@@ -43,4 +43,46 @@ describe("PlanBlock", () => {
     expect(screen.getByText("125 min short")).toBeInTheDocument();
     expect(container.firstElementChild!.className).toContain("bg-cal-error");
   });
+
+  const flight = item({ kind: "flight", title: "Flight GRU → ZRH", day: "2027-07-06", endDay: "2027-07-07", startMin: 1300, endMin: 425 });
+  const ev = item({ kind: "event", title: "SCTA dinner", subtitle: "Swiss Coffee Trade Association", startMin: 1140, endMin: 1320 });
+
+  it("draws a flight's landing piece as 'lands 07:05'", () => {
+    render(<PlanBlock item={{ ...flight, day: "2027-07-07", piece: "last", startMin: 0, endMin: 425 }} />);
+    expect(screen.getByText("lands 07:05")).toBeInTheDocument();
+    expect(screen.getByText("Flight GRU → ZRH")).toBeInTheDocument();
+  });
+
+  it("draws the first piece of an overnight flight as its departure", () => {
+    render(<PlanBlock item={{ ...flight, piece: "first", endMin: 1440 }} />);
+    expect(screen.getByText("leaves 21:40")).toBeInTheDocument();
+  });
+
+  it("draws a same-day flight and a train with their range", () => {
+    const { container } = render(<PlanBlock item={item({ kind: "train", title: "Train ZRH → BRN", startMin: 550, endMin: 665 })} />);
+    expect(screen.getByText("09:10 – 11:05")).toBeInTheDocument();
+    expect(container.querySelector("svg[aria-hidden]")).not.toBeNull();
+  });
+
+  it("labels an event", () => {
+    render(<PlanBlock item={ev} />);
+    expect(screen.getByText("Event")).toBeInTheDocument();
+    expect(screen.getByText("SCTA dinner")).toBeInTheDocument();
+    expect(screen.getByText("19:00 – 22:00")).toBeInTheDocument();
+    expect(screen.getByText("Swiss Coffee Trade Association")).toBeInTheDocument();
+  });
+
+  it("gives a walk the walk icon and the drive fill", () => {
+    const walk = item({ kind: "drive", title: "Walk to Hotel", startMin: 600, endMin: 608, durationS: 480, distanceM: 600 });
+    const { container } = render(<PlanBlock item={walk} />);
+    expect(container.querySelector("svg[aria-hidden]")).not.toBeNull();
+    expect(container.firstElementChild!.className).toContain("bg-cal-drive");
+    expect(screen.getByText(/Walk 8 min/)).toBeInTheDocument();
+  });
+
+  it("gives flights, trains and events their own fills", () => {
+    expect(blockClass(flight)).toContain("bg-cal-flight");
+    expect(blockClass(item({ kind: "train" }))).toContain("bg-cal-train");
+    expect(blockClass(ev)).toContain("bg-cal-event");
+  });
 });

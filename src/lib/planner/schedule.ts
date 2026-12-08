@@ -40,6 +40,8 @@ export interface ScheduleInput {
   firstDayStartMin?: number;
   /** The latest time to be home on the last day; defaults to 23:00. */
   lastDayHomeByMin?: number;
+  /** False when the trip's last day is not among `days` (it holds a flight or event): no drive to the end place. Default true. */
+  endsTrip?: boolean;
 }
 
 const LUNCH_FROM = 690; // 11:30
@@ -62,6 +64,7 @@ const asPlace = (p: Position, label = townOf(p)): Place => ({ label, lat: p.lat,
 export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; unscheduled: Stop[] } {
   const { days, start, end, stops, legs } = input;
   const dayStart = input.dayStartMin ?? 420;
+  const endsTrip = input.endsTrip ?? true;
   const latestVisitEnd = input.latestVisitEndMin ?? 1080;
 
   const items: ScheduledItem[] = [];
@@ -117,7 +120,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
 
     const lunchNow = !lunch && visitStart >= LUNCH_FROM && visitStart <= LUNCH_UNTIL;
     const visitEnd = visitStart + (lunchNow ? LUNCH_MIN : 0) + s.visitMin;
-    if (d === days.length - 1 && visitEnd + toEnd(i) > (input.lastDayHomeByMin ?? LAST_DAY_HOME_BY)) {
+    if (endsTrip && d === days.length - 1 && visitEnd + toEnd(i) > (input.lastDayHomeByMin ?? LAST_DAY_HOME_BY)) {
       unscheduled.push(...stops.slice(i));
       break;
     }
@@ -142,7 +145,7 @@ export function buildSchedule(input: ScheduleInput): { items: ScheduledItem[]; u
     lastStopIndex = i;
   }
 
-  if (finalLeg) {
+  if (finalLeg && endsTrip) {
     // When the last stops were dropped, the planned final leg starts from the
     // wrong place: estimate from where the trip really ends up and flag it.
     const fromPlannedLast = lastStopIndex === stops.length - 1;

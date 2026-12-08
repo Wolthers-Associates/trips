@@ -5,14 +5,17 @@ import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
 import type { RankedPlace } from "@/lib/places/rank";
-import { driveWarnings } from "@/lib/planner/chain";
+import { driveWarnings, nightTown } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
-import { minutesAt } from "@/lib/planner/layout";
+import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import { formatClock, formatShortDate } from "@/lib/trips/format";
-import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
+import { nightOnBoard, onBoardText } from "@/lib/trips/segments";
+import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import EventPanel from "./EventPanel";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
+import LegPanel from "./LegPanel";
 import PhoneSheet from "./PhoneSheet";
 import PhoneViewSwitch, { flipScrollTop, type PhoneView } from "./PhoneViewSwitch";
 import PlanBlock from "./PlanBlock";
@@ -39,9 +42,10 @@ export function dropMinutes(
   kind: "item" | "supplier",
   args: { startMin?: number; deltaY?: number; offsetTop?: number },
   pxPerHour: number,
+  fromHour: number = GRID.fromHour,
 ): number {
   if (kind === "item") return (args.startMin ?? 0) + ((args.deltaY ?? 0) * 60) / pxPerHour;
-  return minutesAt(args.offsetTop ?? 0, { pxPerHour });
+  return minutesAt(args.offsetTop ?? 0, { pxPerHour, fromHour });
 }
 
 /** Where a dragged block lands, snapped to 15 minutes as the server does. */
@@ -87,9 +91,11 @@ function touchPoint(e: Event | null): At | null {
 // Shift+F10 or the ContextMenu key.
 const isMenuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
 
-function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; overnight: PlanItem | undefined; onChoose: () => void; onMenu: (at: At) => void }) {
+function OvernightSlot({ day, overnight, onBoard, onChoose, onMenu }: { day: string; overnight: PlanItem | undefined; onBoard?: PlanItem; onChoose: () => void; onMenu: (at: At) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `night:${day}` });
   const lp = useLongPress(onMenu);
+  // A night in the air or on a train has no hotel to choose.
+  if (onBoard) return <div>{onBoardText(onBoard)}</div>;
   return (
     <div
       ref={setNodeRef}
@@ -123,7 +129,8 @@ function OvernightSlot({ day, overnight, onChoose, onMenu }: { day: string; over
 // still scrolls the page); held and let go without moving, it opens its menu (DndCalendar's onDragEnd). A
 // drive can't move, so a long press opens its menu.
 function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { item: PlanItem; box: React.CSSProperties; warning?: string; pxPerHour: number; onOpen: () => void; onMenu: (at: At) => void }) {
-  const movable = item.kind === "visit" || item.kind === "meal" || isPlaceKind(item.kind);
+  // Pieces of multi-day rows never move; flights and trains open their edit sheet instead.
+  const movable = !item.endDay && (item.kind === "visit" || item.kind === "meal" || item.kind === "event" || isPlaceKind(item.kind));
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `item:${item.id}`, disabled: !movable });
   const lp = useLongPress(onMenu);
   const press = movable ? {} : lp.handlers;
@@ -164,7 +171,7 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
       }}
       onClick={() => {
         if (lp.consumeClick()) return;
-        if (movable) onOpen();
+        if (movable || isLegKind(item.kind) || item.kind === "event") onOpen();
       }}
     >
       <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-90 shadow-lg ring-2 ring-accent" : ""} />
@@ -180,11 +187,13 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
 function DroppableColumn({
   day,
   pxPerHour,
+  fromHour,
   onMenu,
   children,
 }: {
   day: string;
   pxPerHour: number;
+  fromHour: number;
   onMenu: (day: string, startMin: number, at: At) => void;
   children: React.ReactNode;
 }) {
@@ -193,7 +202,7 @@ function DroppableColumn({
   // Where a point lands in the day, snapped to 15 minutes and kept on the day.
   const minuteAt = (clientY: number) => {
     const top = el.current?.getBoundingClientRect().top ?? 0;
-    return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour }) / 15) * 15));
+    return Math.min(1425, Math.max(0, Math.round(minutesAt(clientY - top, { pxPerHour, fromHour }) / 15) * 15));
   };
   const lp = useLongPress((at) => onMenu(day, minuteAt(at.y), at));
   const inBlock = (e: React.SyntheticEvent) => e.target instanceof Element && e.target.closest("[data-block], [data-supplier-info]") !== null;
@@ -255,6 +264,10 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   const shown = items === trip.items ? trip : { ...trip, items };
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
+  // The Add a leg and Add an event sheets float over the calendar, like a block's edit panel: the drawer under
+  // them keeps the suppliers.
+  const sheet = view.kind === "leg" || view.kind === "event" ? view : null;
+  const drawer = sheet ? "suppliers" : view.kind;
   const [folded, setFolded] = useDrawerFolded();
   const drawerRef = useRef<HTMLElement>(null);
   // Opens a view in the drawer, unfolding it. From 640px to 1024px the drawer sits under
@@ -262,6 +275,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // On a phone the view opens in a drawer over the bottom half of the calendar (PhoneSheet) instead.
   function show(next: DrawerView) {
     setView(next);
+    if (next.kind === "leg" || next.kind === "event") return;
     setFolded(false);
     if (typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1024px)").matches) return;
     if (window.matchMedia("(max-width: 639px)").matches) return;
@@ -287,7 +301,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // The night's town, worked out the way setOvernightAction does it.
   const placeTown =
     view.kind === "find" && view.purpose.kind === "hotel"
-      ? (blocksOfGroup(trip.items, view.purpose.groupId).filter((i) => i.day === view.purpose.day && i.place?.town).pop()?.place?.town ?? null)
+      ? nightTown(blocksOfGroup(trip.items, view.purpose.groupId), view.purpose.day)
       : null;
   // Stable between renders, so PlacesPanel only searches again when the view changes.
   const placeTarget = useMemo<PlaceTarget | null>(() => {
@@ -309,7 +323,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     setJustAdded(null);
     menus.edit(item);
   }, [justAdded, trip.items, menus]);
-  const [bodyRef, pxPerHour] = useHourScale();
+  const hours = gridHours(items);
+  const [bodyRef, pxPerHour] = useHourScale(hours);
   // A supplier or hotel dragged out of the side panel, which clips what leaves it
   // from 1024px wide (it scrolls on its own): a copy follows the pointer instead.
   const [panelDrag, setPanelDrag] = useState<string | null>(null);
@@ -363,7 +378,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         }
       } else if (id.startsWith("supplier:")) {
         const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
-        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour) });
+        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour, hours.fromHour) });
         if (!result.ok) setError(result.error);
       }
       router.refresh();
@@ -384,6 +399,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             trip={shown}
             weather={weather}
             pxPerHour={pxPerHour}
+            hours={hours}
             bodyRef={bodyRef}
             raised={(i) => warnings.has(i.id)}
             renderBlock={(item, box) => {
@@ -395,7 +411,13 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() =>
-                    item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) ? menus.edit(item) : setOpen(item)
+                    item.kind === "meal"
+                      ? show({ kind: "lunch", day: item.day, itemId: item.id })
+                      : isPlaceKind(item.kind)
+                        ? menus.edit(item)
+                        : isLegKind(item.kind) || item.kind === "event"
+                          ? menus.editLeg(item)
+                          : setOpen(item)
                   }
                 />
               );
@@ -414,7 +436,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               );
             }}
             renderColumn={(day, column) => (
-              <DroppableColumn day={day} pxPerHour={pxPerHour} onMenu={menus.openSlot}>
+              <DroppableColumn day={day} pxPerHour={pxPerHour} fromHour={hours.fromHour} onMenu={menus.openSlot}>
                 {column}
               </DroppableColumn>
             )}
@@ -422,13 +444,14 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               <OvernightSlot
                 day={day}
                 overnight={overnight}
+                onBoard={nightOnBoard(trip.items, day)}
                 onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })}
                 onMenu={(at) => menus.openNight(day, overnight, at)}
               />
             )}
           />
         </div>
-        <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
+        <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={drawer === "suppliers" ? null : toSuppliers}>
           {view.kind === "lunch" && placeTarget && (
             <PhoneSheet onClose={toSuppliers}>
               <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
@@ -451,8 +474,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             </PhoneSheet>
           )}
           <div
-            hidden={view.kind !== "suppliers"}
-            className={view.kind === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
+            hidden={drawer !== "suppliers"}
+            className={drawer === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
           >
             <SupplierPanel
               onTicked={setTicked}
@@ -466,7 +489,31 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         </SideDrawer>
       </div>
       {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
-      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={timeZone} onClose={() => setOpen(null)} />}
+      {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={currentItem(trip.items, open).zone ?? timeZone} onClose={() => setOpen(null)} />}
+      {sheet?.kind === "leg" && (
+        <LegPanel
+          key={sheet.item?.id ?? `${sheet.day}:${sheet.startMin}:${sheet.afterItemId}`}
+          tripKey={trip.key}
+          days={tripDays(trip.startDate, trip.endDate)}
+          day={sheet.day}
+          startMin={sheet.startMin}
+          afterItemId={sheet.afterItemId}
+          afterTitle={sheet.afterTitle}
+          item={sheet.item}
+          onDone={toSuppliers}
+        />
+      )}
+      {sheet?.kind === "event" && (
+        <EventPanel
+          key={sheet.item?.id ?? `${sheet.day}:${sheet.startMin}`}
+          tripKey={trip.key}
+          days={tripDays(trip.startDate, trip.endDate)}
+          day={sheet.day}
+          startMin={sheet.startMin}
+          item={sheet.item}
+          onDone={toSuppliers}
+        />
+      )}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>

@@ -22,6 +22,16 @@ describe("google routing client", () => {
     expect(body).toMatchObject({ travelMode: "DRIVE", computeAlternativeRoutes: true, languageCode: "pt-BR", routingPreference: "TRAFFIC_UNAWARE" });
   });
 
+  it("asks for a walking route without the drive-only fields", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [] }) });
+    vi.stubGlobal("fetch", fetchMock);
+    await computeAlternatives({ lat: 1, lng: 2 }, { lat: 3, lng: 4 }, "WALK");
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ travelMode: "WALK", languageCode: "pt-BR", units: "METRIC" });
+    expect(body).not.toHaveProperty("routingPreference");
+    expect(body).not.toHaveProperty("computeAlternativeRoutes");
+  });
+
   it("fills a duration matrix, Infinity where no route exists", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,

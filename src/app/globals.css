@@ -35,6 +35,13 @@
   --t-cal-visit: #e3eee8;
   --t-cal-visit-ink: #1a1a1a;
   --t-cal-drive: #f1f1f1;
+  /* Ink on fill contrast: flight 10.3, train 9.9, event 10.6 (min 4.5). */
+  --t-cal-flight: #e3ecf7;
+  --t-cal-flight-ink: #1c3654;
+  --t-cal-train: #e8edf3;
+  --t-cal-train-ink: #2a3a4d;
+  --t-cal-event: #f1e6f5;
+  --t-cal-event-ink: #4a2156;
   --t-cal-meal: #fdf3e1;
   --t-cal-meal-ink: #6b5320;
   --t-cal-error: #f4e4e2;
@@ -137,6 +144,13 @@
   --t-cal-visit: #20342b;
   --t-cal-visit-ink: #dfeee6;
   --t-cal-drive: #2a2d2b;
+  /* Ink on fill contrast: flight 9.5, train 9.0, event 9.4. */
+  --t-cal-flight: #1d2a38;
+  --t-cal-flight-ink: #b9d3f2;
+  --t-cal-train: #252f3b;
+  --t-cal-train-ink: #c3d4e8;
+  --t-cal-event: #3a2440;
+  --t-cal-event-ink: #ecc8f2;
   --t-cal-meal: #33291a;
   --t-cal-meal-ink: #e2c48a;
   --t-cal-error: #3a2422;
@@ -240,6 +254,13 @@
     --t-cal-visit: #20342b;
     --t-cal-visit-ink: #dfeee6;
     --t-cal-drive: #2a2d2b;
+    /* Ink on fill contrast: flight 9.5, train 9.0, event 9.4. */
+    --t-cal-flight: #1d2a38;
+    --t-cal-flight-ink: #b9d3f2;
+    --t-cal-train: #252f3b;
+    --t-cal-train-ink: #c3d4e8;
+    --t-cal-event: #3a2440;
+    --t-cal-event-ink: #ecc8f2;
     --t-cal-meal: #33291a;
     --t-cal-meal-ink: #e2c48a;
     --t-cal-error: #3a2422;
@@ -348,6 +369,12 @@
   --color-cal-visit: var(--t-cal-visit);
   --color-cal-visit-ink: var(--t-cal-visit-ink);
   --color-cal-drive: var(--t-cal-drive);
+  --color-cal-flight: var(--t-cal-flight);
+  --color-cal-flight-ink: var(--t-cal-flight-ink);
+  --color-cal-train: var(--t-cal-train);
+  --color-cal-train-ink: var(--t-cal-train-ink);
+  --color-cal-event: var(--t-cal-event);
+  --color-cal-event-ink: var(--t-cal-event-ink);
   --color-cal-meal: var(--t-cal-meal);
   --color-cal-meal-ink: var(--t-cal-meal-ink);
   --color-cal-error: var(--t-cal-error);

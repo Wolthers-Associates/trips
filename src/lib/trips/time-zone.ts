@@ -1,4 +1,5 @@
 import tzLookup from "@photostructure/tz-lookup";
+import { todayIn } from "./day-zone";
 import type { Place, PlanItem } from "./types";
 
 const HOME_ZONE = "America/Sao_Paulo";
@@ -18,10 +19,8 @@ export function tripTimeZone(trip: { startPlace: Place | null; items: Pick<PlanI
   return where ? timeZoneAt(where) : HOME_ZONE;
 }
 
-/** The date (YYYY-MM-DD) on the clock in `timeZone`. */
-export function todayIn(timeZone: string, now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-}
+// todayIn lives in day-zone.ts so client code can use it; re-exported for existing callers.
+export { todayIn };
 
 /** True once the trip's last day has ended where the trip starts. */
 export function tripIsOver(endDate: string, startPlace: Place | null, now = new Date()): boolean {

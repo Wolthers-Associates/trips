@@ -1,4 +1,4 @@
-import { isPlaceKind, type PlanItem } from "@/lib/trips/types";
+import { isLegKind, isPlaceKind, type PlanItem } from "@/lib/trips/types";
 
 export type MenuAction =
   | "add-start"
@@ -15,7 +15,13 @@ export type MenuAction =
   | "open-maps"
   | "end-here"
   | "change-hotel"
-  | "remove-hotel";
+  | "remove-hotel"
+  | "add-leg"
+  | "add-event"
+  | "edit-leg"
+  | "edit-event"
+  | "walk-instead"
+  | "drive-instead";
 
 export type Entry = { action: MenuAction; label: string };
 
@@ -27,7 +33,9 @@ export function slotEntries(items: PlanItem[] = []): Entry[] {
   const entries: (Entry | false)[] = [
     !has("start") && { action: "add-start", label: "Start here (pick up)…" },
     { action: "add-stop", label: "Add a stop (hotel, town or address)…" },
+    { action: "add-leg", label: "Add a leg (train, flight, walk)…" },
     { action: "add-visit", label: "Add a company visit…" },
+    { action: "add-event", label: "Add an event…" },
     { action: "add-lunch", label: "Lunch here" },
     !has("finish") && { action: "add-finish", label: "Finish here (drop off)…" },
     { action: "hotel-night", label: "Hotel for this night…" },
@@ -38,15 +46,22 @@ export function slotEntries(items: PlanItem[] = []): Entry[] {
 const NEXT: Entry = { action: "next", label: "Add next destination…" };
 const DELETE: Entry = { action: "delete", label: "Delete" };
 
-// A block on the grid, by what it is.
-export function blockEntries(item: PlanItem, opts: { canMap: boolean; endsAt?: string }): Entry[] {
+// A block on the grid, by what it is. For a drive, `arrivesAt` is the block it runs into (none for the evening
+// drive), and `endsAt` the last stop's name when it is the drive home at the end of the trip.
+export function blockEntries(item: PlanItem, opts: { canMap: boolean; endsAt?: string; arrivesAt?: PlanItem }): Entry[] {
   if (item.kind === "drive") {
     // A drive is worked out from the blocks around it. The drive home at the end of the trip goes once the trip
     // ends at the last stop instead.
     const entries: Entry[] = opts.canMap ? [{ action: "open-maps", label: "Open in Google Maps" }] : [];
+    // Walked or driven is set on the block it arrives at; a flight is always driven to (spec 7.5).
+    const into = opts.arrivesAt;
+    if (into?.arriveBy === "walk") entries.push({ action: "drive-instead", label: "Drive instead" });
+    else if (into && into.kind !== "flight") entries.push({ action: "walk-instead", label: "Walk instead" });
     if (opts.endsAt) entries.push({ action: "end-here", label: `Delete (end the trip at ${opts.endsAt})` });
     return entries;
   }
+  if (isLegKind(item.kind)) return [{ action: "edit-leg", label: "Edit…" }, NEXT, DELETE];
+  if (item.kind === "event") return [{ action: "edit-event", label: "Edit…" }, DELETE];
   if (item.kind === "meal") return [{ action: "change-restaurant", label: "Change restaurant…" }, DELETE];
   if (item.kind === "visit") return [{ action: "edit-visit", label: "Edit…" }, NEXT, DELETE];
   if (item.kind === "finish") return [{ action: "edit-block", label: "Edit…" }, DELETE];

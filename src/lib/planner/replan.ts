@@ -1,22 +1,23 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLeg } from "@/lib/routing/legs";
-import { legKey } from "@/lib/routing/point-key";
 import { formatClock } from "@/lib/trips/format";
 import { loadTripView } from "@/lib/trips/load";
+import { itemsOnDay } from "@/lib/trips/segments";
 import { dayEnds } from "./chain";
 import { blocksOfGroup } from "./membership";
-import { layoutDrives, neededLegs } from "./drives";
+import { layoutDrives, modeLegKey, neededLegs } from "./drives";
 
 // After a block moves, rebuild that day's drives for its group. Where the
 // first and last drive meet the day is decided by dayEnds (chain.ts).
 export async function replanDay(tripId: string, groupId: string, day: string): Promise<void> {
   const trip = await loadTripView(tripId, { kind: "public" });
   const groupItems = blocksOfGroup(trip.items, groupId);
-  const dayItems = groupItems.filter((i) => i.day === day);
+  // A flight, train or event running over several days has a piece on this one (spec 7.4).
+  const dayItems = itemsOnDay(groupItems, day);
   const { morningFrom, eveningTo } = dayEnds(groupItems, day, trip);
 
   const pairs = neededLegs(dayItems, morningFrom, eveningTo);
-  const legs = new Map(await Promise.all(pairs.map(async ([a, b]) => [legKey(a, b), await getLeg(a, b)] as const)));
+  const legs = new Map(await Promise.all(pairs.map(async ([a, b, mode]) => [modeLegKey(mode, a, b), await getLeg(a, b, mode)] as const)));
   const drives = layoutDrives(dayItems, morningFrom, eveningTo, legs);
 
   const admin = createAdminClient();

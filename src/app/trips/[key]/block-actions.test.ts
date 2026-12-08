@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAdmin } from "@/test/fake-admin";
 
 const h = vi.hoisted(() => ({
-  admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820,
+  admin: null as unknown, staff: true, replanDay: vi.fn(), durationS: 13_820, searchPlaces: vi.fn(async (_kind: string, _near: unknown) => []),
   locateCompany: vi.fn(async (_c?: unknown) => ({ lat: -22, lng: -47, town: "Campinas", precision: "address" })),
 }));
 vi.mock("server-only", () => ({}));
@@ -13,6 +13,7 @@ vi.mock("@/lib/routing/legs", () => ({
   getLeg: async () => ({ distanceM: 200_000, durationS: h.durationS, roadNames: [], polyline: "", isEstimate: false }),
 }));
 vi.mock("@/lib/geo/locate", () => ({ locateCompany: h.locateCompany }));
+vi.mock("@/lib/places/search", () => ({ searchPlaces: h.searchPlaces }));
 vi.mock("@/lib/auth/viewer", () => ({
   getViewer: async () => ({ kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" }),
   requireStaff: async () => {
@@ -22,7 +23,7 @@ vi.mock("@/lib/auth/viewer", () => ({
 }));
 
 import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
-import { addVisitAction, moveItemAction, setOvernightAction } from "./actions";
+import { addVisitAction, moveItemAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
@@ -116,6 +117,22 @@ describe("block actions", () => {
     seed([prev()]);
     expect(await moveItemAction("p", "2026-12-14", 360)).toEqual({ ok: true });
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
+  });
+
+  it("moving a multi-day row is refused before anything changes", async () => {
+    const fake = seed([prev({ kind: "event", end_day: "2026-12-16", day: "2026-12-14" })]);
+    expect(await moveItemAction("p", "2026-12-15", 600)).toEqual({ ok: false, error: "Change this one's days and times in Edit." });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2026-12-14", starts_at: "05:00" });
+    expect(h.replanDay).not.toHaveBeenCalled();
+  });
+
+  it("places the next destination after a flight lands, from its arrival airport", async () => {
+    const fake = seed([prev({
+      kind: "flight", day: "2026-12-14", end_day: "2026-12-15", starts_at: "21:40", ends_at: "13:05",
+      to_place: { label: "ZRH", lat: -23.5, lng: -46.6, town: "Zürich", placeId: null },
+    })]);
+    await addBlockAction("K", "stop", tivoli, { afterItemId: "p" });
+    expect(fake.tables.trip_plan_items[1]).toMatchObject({ day: "2026-12-15", starts_at: "17:00" });
   });
 
   describe("a new trip start is mirrored before the days are rebuilt", () => {
@@ -227,6 +244,13 @@ describe("block actions", () => {
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-15", "2026-12-16"]);
   });
 
+  it("deleting a three-day event rebuilds each of its days and the one after", async () => {
+    const fake = seed([{ id: "e1", trip_id: "t1", group_id: "g1", kind: "event", day: "2026-12-14", end_day: "2026-12-16", starts_at: "09:00", ends_at: "17:00", title: "World of Coffee", lat: -23.5, lng: -46.6 }]);
+    expect(await deleteItemAction("e1")).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items).toHaveLength(0);
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]);
+  });
+
   it("refuses to delete a drive", async () => {
     const fake = seed([stop({ kind: "drive" })]);
     expect(await deleteItemAction("s1")).toEqual({ ok: false, error: "Drives are calculated from the plan and can't be deleted." });
@@ -273,6 +297,15 @@ describe("block actions", () => {
       expect(body.includedType).toBe("lodging");
     });
 
+    it("gives each hit the clock it is on, and asks for airports when told to", async () => {
+      const zrh = { id: "zrh", displayName: { text: "Zürich Airport" }, formattedAddress: "Kloten", location: { latitude: 47.46, longitude: 8.55 }, addressComponents: [{ longText: "Kloten", types: ["locality"] }], types: ["airport"] };
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ places: [zrh] }) } as Response);
+      seed();
+      const res = await searchPlacesTextAction("K", "zurich", { lodging: false, day: "2026-12-14", kind: "airport" });
+      expect(res).toMatchObject({ ok: true, value: [{ placeId: "zrh", town: "Kloten", zone: "Europe/Zurich" }] });
+      expect(JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string).includedType).toBe("airport");
+    });
+
     it("biases to the after-item's place first", async () => {
       const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(googleOk);
       seed([
@@ -298,6 +331,50 @@ describe("block actions", () => {
       const hit = { placeId: "h1", name: "Hotel Unique", address: "a", lat: -23.5, lng: -46.6, rating: null, ratingCount: 0, town: "São Paulo" };
       expect(await setOvernightAction("K", "g1", "2026-12-14", hit)).toEqual({ ok: true });
       expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ town: "São Paulo", place_name: "Hotel Unique" });
+    });
+  });
+  describe("a hotel for the night after a flight", () => {
+    const zrh = { label: "Zurich Airport", lat: 47.46, lng: 8.55, town: "Kloten" };
+    const cph = { label: "Copenhagen Airport", lat: 55.62, lng: 12.65, town: "Kastrup" };
+    const row = (over: Record<string, unknown>) => ({ trip_id: "t1", group_id: "g1", day: "2026-12-14", ...over });
+    // Thu: a meeting in Zürich, then ZRH → CPH the same day.
+    const zurichDay = () => [
+      row({ id: "m", kind: "visit", starts_at: "09:00", ends_at: "11:00", title: "Meeting", place_name: "Office", town: "Zürich", lat: 47.37, lng: 8.54 }),
+      row({ id: "f", kind: "flight", starts_at: "16:40", ends_at: "18:30", title: "Flight ZRH → CPH", place_name: zrh.label, town: zrh.town, lat: zrh.lat, lng: zrh.lng, to_place: cph }),
+    ];
+    // An overnight flight that lands on the 15th, with nothing else that day.
+    const landing = () => [
+      row({ id: "f", kind: "flight", end_day: "2026-12-15", starts_at: "21:40", ends_at: "13:05", title: "Flight CPH → ZRH", place_name: cph.label, town: cph.town, lat: cph.lat, lng: cph.lng, to_place: zrh }),
+    ];
+    const hotelOn = (day: string) => ({ kind: "hotel" as const, day, groupId: "g1" });
+    afterEach(() => vi.restoreAllMocks());
+    beforeEach(() => h.searchPlaces.mockClear());
+
+    it("suggests hotels near where the flight lands", async () => {
+      seed(zurichDay());
+      expect(await suggestPlacesAction("K", hotelOn("2026-12-14"))).toEqual({ ok: true, value: [] });
+      expect(h.searchPlaces).toHaveBeenCalledWith("hotel", expect.objectContaining({ lat: cph.lat, lng: cph.lng }));
+    });
+
+    it("suggests hotels where an overnight flight lands, on a landing day with nothing else", async () => {
+      seed(landing());
+      await suggestPlacesAction("K", hotelOn("2026-12-15"));
+      expect(h.searchPlaces).toHaveBeenCalledWith("hotel", expect.objectContaining({ lat: zrh.lat, lng: zrh.lng }));
+    });
+
+    it("biases a hotel search to where the flight lands", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ places: [] }) } as Response);
+      seed(zurichDay());
+      await searchPlacesTextAction("K", "hotel", { lodging: true, day: "2026-12-14" });
+      const body = JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.locationBias.circle.center).toEqual({ latitude: cph.lat, longitude: cph.lng });
+    });
+
+    it("names the night's town after where the flight lands", async () => {
+      const fake = seed(zurichDay());
+      const hit = { placeId: "h1", name: "Hotel Ottilia", address: "a", lat: 55.67, lng: 12.55, rating: null, ratingCount: 0, town: null };
+      expect(await setOvernightAction("K", "g1", "2026-12-14", hit)).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.find((i) => i.kind === "overnight")).toMatchObject({ town: "Kastrup" });
     });
   });
 });

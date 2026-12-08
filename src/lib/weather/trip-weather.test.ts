@@ -58,6 +58,19 @@ describe("weatherPlaceFor", () => {
   });
 });
 
+describe("weatherPlaceFor after a flight", () => {
+  it("forecasts the departure day of an overnight flight where it leaves from", () => {
+    const cph = place("CPH", 55.6, 12.6);
+    const flight = item({ id: "f", day: "2026-12-10", kind: "flight", startMin: 1320, endMin: 120, place: guaxupe, toPlace: cph, endDay: "2026-12-11" });
+    expect(weatherPlaceFor([flight], "2026-12-10")).toEqual(guaxupe);
+  });
+  it("forecasts the day of landing where the flight landed", () => {
+    const cph = place("CPH", 55.6, 12.6);
+    const flight = item({ id: "f", day: "2026-12-10", kind: "flight", startMin: 1320, endMin: 120, place: guaxupe, toPlace: cph, endDay: "2026-12-11" });
+    expect(weatherPlaceFor([flight], "2026-12-11")).toEqual(cph);
+  });
+});
+
 const trip = (startDate: string, endDate: string, items: PlanItem[]) => ({
   startDate, endDate, items, groups: [{ id: "g1", name: "Main" }], startPlace: guaxupe,
 });

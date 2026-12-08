@@ -2,19 +2,22 @@ import "server-only";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { tripDays } from "@/lib/trips/format";
 import { tripTimeZone, todayIn } from "@/lib/trips/time-zone";
-import { isPlaceKind, type Place, type PlanItem, type TripView } from "@/lib/trips/types";
+import { exitPlace } from "@/lib/planner/drives";
+import { itemsOnDay } from "@/lib/trips/segments";
+import { isLegKind, isPlaceKind, type Place, type PlanItem, type TripView } from "@/lib/trips/types";
 import type { DayWeather } from "./format";
 import { forecastFor } from "./forecast";
 
-/** Where a day's weather is for: the overnight hotel, else the day's last town. */
+/** Where a day's weather is for: the overnight hotel, else where the day's last block ends (a landing counts). */
 export function weatherPlaceFor(groupItems: PlanItem[], day: string): Place | null {
-  const today = groupItems.filter((i) => i.day === day);
+  const today = itemsOnDay(groupItems, day);
   const overnight = today.find((i) => i.kind === "overnight" && i.place);
   if (overnight?.place) return overnight.place;
-  const candidates = today.filter((i) => (i.kind === "visit" || isPlaceKind(i.kind)) && i.place);
+  const candidates = today.filter((i) => (i.kind === "visit" || isPlaceKind(i.kind) || isLegKind(i.kind) || i.kind === "event") && i.place);
   if (candidates.length === 0) return null;
   const last = candidates.reduce((a, b) => ((b.startMin ?? -1) >= (a.startMin ?? -1) ? b : a));
-  return last.place;
+  // A leg still under way at the end of the day is where it left from, not where it lands.
+  return last.piece === "first" || last.piece === "middle" ? last.place : exitPlace(last);
 }
 
 // Forecast for the trip's days from today through the next 9, one Google call

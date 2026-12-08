@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { makeDefaultIntro } from "@/lib/email/overview";
+import { gridHours } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import type { TripView } from "@/lib/trips/types";
 import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
@@ -47,10 +48,11 @@ export function useScrollingDown(ref: React.RefObject<HTMLElement | null>) {
 
 // Clients and link visitors: the same calendar, read-only, without the side panel.
 function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
-  const [bodyRef, pxPerHour] = useHourScale();
+  const hours = gridHours(trip.items);
+  const [bodyRef, pxPerHour] = useHourScale(hours);
   return (
     <div className="py-3 sm:p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
-      <WeekGrid trip={trip} pxPerHour={pxPerHour} bodyRef={bodyRef} weather={weather} />
+      <WeekGrid trip={trip} pxPerHour={pxPerHour} hours={hours} bodyRef={bodyRef} weather={weather} />
     </div>
   );
 }

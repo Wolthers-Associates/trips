@@ -70,6 +70,14 @@ describe("toTripCard", () => {
     expect(c.route).toMatchObject([{ town: "Guaxupé", nights: 1 }]);
   });
 
+  it("leaves walks out of the driving", () => {
+    const leg = (title: string, distanceM: number): DashboardItem => ({
+      kind: "drive", day: "2026-12-13", title, town: null, lat: null, lng: null, distanceM, status: null, hosts: [],
+    });
+    const c = toTripCard(dashboardTrip({ items: [leg("Depart for Zürich HB", 12_000), leg("Walk to Zürich", 800)] }), NOW);
+    expect(c.driveM).toBe(12_000);
+  });
+
   it("adds up the driving, dates and days", () => {
     expect(card.driveM).toBe(1_140_000);
     expect(card.planned).toBe(true);

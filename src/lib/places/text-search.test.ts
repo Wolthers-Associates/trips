@@ -21,6 +21,15 @@ describe("searchPlacesText", () => {
     expect(body()).not.toHaveProperty("includedType");
   });
 
+  it("asks for an airport or a train station when the search is for one", async () => {
+    let body = stub(ok([]));
+    await searchPlacesText("zurich", { lodging: false, bias: null, kind: "airport" });
+    expect(body().includedType).toBe("airport");
+    body = stub(ok([]));
+    await searchPlacesText("zurich hb", { lodging: false, bias: null, kind: "station" });
+    expect(body().includedType).toBe("train_station");
+  });
+
   it("biases to a 50 km circle around the bias, and not at all without one", async () => {
     let body = stub(ok([]));
     await searchPlacesText("x y z", { lodging: false, bias: { lat: -22, lng: -47 } });

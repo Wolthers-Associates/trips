@@ -7,8 +7,9 @@ const DESKTOP = "(min-width: 1024px)";
 // fits the day into it. On desktop widths only; elsewhere, before the first
 // measurement, and where ResizeObserver/matchMedia don't exist, it stays at
 // GRID.pxPerHour.
-export function useHourScale(): [React.RefObject<HTMLDivElement | null>, number] {
+export function useHourScale(hours: { fromHour: number; toHour: number } = GRID): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement | null>(null);
+  const { fromHour, toHour } = hours;
   const [px, setPx] = useState<number>(GRID.pxPerHour);
 
   useEffect(() => {
@@ -18,7 +19,7 @@ export function useHourScale(): [React.RefObject<HTMLDivElement | null>, number]
     const mq = window.matchMedia(DESKTOP);
     const measure = () => {
       if (!mq.matches || el.clientHeight <= 0) setPx(GRID.pxPerHour);
-      else setPx(fitPxPerHour(el.clientHeight));
+      else setPx(fitPxPerHour(el.clientHeight, { fromHour, toHour }));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -28,7 +29,7 @@ export function useHourScale(): [React.RefObject<HTMLDivElement | null>, number]
       observer.disconnect();
       mq.removeEventListener("change", measure);
     };
-  }, []);
+  }, [fromHour, toHour]);
 
   return [ref, px];
 }

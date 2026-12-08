@@ -12,8 +12,10 @@ function block(text: string, selector: string): string {
   return text.slice(open + 1, text.indexOf("}", open));
 }
 
+// Comments are dropped first: one just before a token would otherwise hide it.
 const tokens = (body: string) =>
   body
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .split(";")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("--t-"))
@@ -44,8 +46,10 @@ describe("globals.css colour tokens", () => {
     const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
     const cal = (body: string) => names(body).filter((n) => n.startsWith("--t-cal-"));
     const light = cal(block(css, ":root {"));
-    expect(light.length).toBe(23);
+    // 23, plus a fill and an ink each for flights, trains and events.
+    expect(light.length).toBe(29);
     expect(light).toContain("--t-cal-hl");
+    for (const k of ["flight", "train", "event"]) expect(light).toEqual(expect.arrayContaining([`--t-cal-${k}`, `--t-cal-${k}-ink`]));
     expect(cal(block(css, ":root.dark"))).toEqual(light);
     expect(cal(block(media, ":root:not(.light)"))).toEqual(light);
     const theme = block(css, "@theme inline");

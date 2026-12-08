@@ -21,6 +21,15 @@ vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 import type { VisitNote } from "@/lib/notes/types";
 import ItineraryPage from "./ItineraryPage";
 
+
+const gruZrh = () => item({
+  id: "fl1", kind: "flight", day: "2026-09-14", startMin: 21 * 60 + 40, endDay: "2026-09-15", endMin: 13 * 60 + 5,
+  title: "Flight GRU → ZRH", subtitle: "LX 93", bookingRef: "XK4P2L", zone: "America/Sao_Paulo", toZone: "Europe/Zurich",
+  place: { label: "GRU", lat: -23.4356, lng: -46.4731, town: "Guarulhos" }, toPlace: { label: "ZRH", lat: 47.4582, lng: 8.5555, town: "Kloten" },
+});
+const LINE = "Leaves 21:40 São Paulo time · lands Tue 15 Sep 13:05 Zürich time · 10h 25";
+const overseas = (over = {}) => johJohTrip({ startDate: "2026-09-14", endDate: "2026-09-15", items: [gruZrh()], ...over });
+
 describe("ItineraryPage", () => {
   it("shows drives with road names, drive detail, overnights and the closing line", () => {
     render(<ItineraryPage trip={johJohTrip()} isStaff={false} />);
@@ -279,6 +288,15 @@ describe("ItineraryPage", () => {
       expect(within(all[1]).getByRole("button", { name: "Add a note" })).toBeInTheDocument();
     });
 
+    it("prints a note's time on its visit's own clock", () => {
+      const trip = companyTrip();
+      const coox = trip.items[2];
+      coox.zone = "Europe/Zurich";
+      render(<ItineraryPage trip={trip} isStaff={false} notes={{ [coox.id]: [visitNote("n1", "Bought 300 bags")] }} noteWriter />);
+      // 13:05 UTC is 15:05 in Zürich in July (10:05 on the trip's Brazil clock).
+      expect(within(sections()[0]).getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
+    });
+
     it("opens a note on the note screen, named for its visit, with the visit's day and time", async () => {
       const trip = companyTrip();
       render(<ItineraryPage trip={trip} isStaff={false} notes={{}} noteWriter />);
@@ -421,5 +439,30 @@ describe("ItineraryPage", () => {
       expect(screen.queryByText(/°/)).toBeNull();
       expect(screen.queryByText(credit)).toBeNull();
     });
+  });
+
+  it("lists an overnight flight on the day it leaves and the day it lands", () => {
+    render(<ItineraryPage trip={overseas()} isStaff={false} />);
+    expect(screen.getByText("Flight GRU → ZRH")).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(LINE))).toBeInTheDocument();
+    expect(screen.getByText("Lands 13:05 at ZRH (flight from GRU)")).toBeInTheDocument();
+  });
+
+  it("shows the booking code only when the viewer has it", () => {
+    const { unmount } = render(<ItineraryPage trip={overseas()} isStaff={true} />);
+    expect(screen.getByText(/· XK4P2L/)).toBeInTheDocument();
+    unmount();
+    const hidden = overseas();
+    hidden.items[0].bookingRef = null;
+    render(<ItineraryPage trip={hidden} isStaff={false} />);
+    expect(screen.queryByText(/XK4P2L/)).toBeNull();
+  });
+
+  it("shows an event's title, organiser and hours", () => {
+    const ev = item({ kind: "event", day: "2026-09-14", startMin: 540, endMin: 1020, title: "Expo", subtitle: "SCA" });
+    render(<ItineraryPage trip={overseas({ items: [ev] })} isStaff={false} />);
+    expect(screen.getByText("Expo")).toBeInTheDocument();
+    expect(screen.getByText(/SCA/)).toBeInTheDocument();
+    expect(screen.getByText(/09:00–17:00/)).toBeInTheDocument();
   });
 });

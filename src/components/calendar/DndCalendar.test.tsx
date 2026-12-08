@@ -22,6 +22,14 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   deletePhotoAction: vi.fn(),
   setTranscriptAction: vi.fn(),
 }));
+vi.mock("@/app/trips/[key]/leg-actions", () => ({
+  addLegAction: vi.fn(),
+  updateLegAction: vi.fn(),
+  addEventAction: vi.fn(),
+  updateEventAction: vi.fn(),
+  addStopByAction: vi.fn(),
+  setArriveByAction: vi.fn(),
+}));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import type { PlanItem } from "@/lib/trips/types";

@@ -26,16 +26,16 @@ async function post(url: string, fieldMask: string, body: unknown) {
 
 // Alternatives are only returned without intermediate waypoints, so every
 // drive is requested as its own origin → destination leg.
-export async function computeAlternatives(from: LatLng, to: LatLng): Promise<RouteAlt[]> {
+export async function computeAlternatives(from: LatLng, to: LatLng, mode: "DRIVE" | "WALK" = "DRIVE"): Promise<RouteAlt[]> {
+  // Routes refuses a routing preference and alternatives for walking.
   const json = await post(
     ROUTES_URL,
     "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions",
     {
       origin: waypoint(from),
       destination: waypoint(to),
-      travelMode: "DRIVE",
-      routingPreference: "TRAFFIC_UNAWARE",
-      computeAlternativeRoutes: true,
+      travelMode: mode,
+      ...(mode === "DRIVE" ? { routingPreference: "TRAFFIC_UNAWARE", computeAlternativeRoutes: true } : {}),
       languageCode: "pt-BR",
       regionCode: "BR",
       units: "METRIC",
