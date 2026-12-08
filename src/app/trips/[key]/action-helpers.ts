@@ -2,7 +2,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLeg } from "@/lib/routing/legs";
-import { loadTripView, timeToMin } from "@/lib/trips/load";
+import { loadTripView, timeToMin, toPlace } from "@/lib/trips/load";
 import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
 import { arrivalMin, LATEST_START_MIN, mirrorUpdates, type BlockAt } from "@/lib/trips/blocks";
@@ -36,6 +36,7 @@ export const MESSAGES: Record<string, string> = {
   ADDRESS_NEEDS_TOWN: "Give at least the town.",
   ADDRESS_TOO_LONG: "One of the lines is too long. Shorten it and save again.",
   BAD_BLOCK: "Only pick-ups, stops and drop-offs are edited here.",
+  MULTI_DAY_MOVES_IN_EDIT: "Change this one's days and times in Edit.",
   BAD_TIMES: "The end time must be after the start time.",
   DRIVE_IS_CALCULATED: "Drives are calculated from the plan and can't be deleted.",
   PLACES_FAILED: "Google search isn't answering. Try again in a minute.",
@@ -104,16 +105,18 @@ export async function resolveAt(
   if ("afterItemId" in at) {
     const { data: prev } = await admin
       .from("trip_plan_items")
-      .select("id, trip_id, group_id, day, starts_at, ends_at, lat, lng")
+      .select("id, trip_id, group_id, day, end_day, starts_at, ends_at, lat, lng, to_place")
       .eq("id", at.afterItemId)
       .eq("trip_id", tripId)
       .single();
     if (!prev) throw new Error("ITEM_NOT_FOUND");
     const prevEnd = timeToMin(prev.ends_at) ?? timeToMin(prev.starts_at) ?? 0;
-    const prevPoint = typeof prev.lat === "number" && typeof prev.lng === "number" ? { lat: prev.lat, lng: prev.lng } : null;
+    // A flight or train lands at its To, on its last day.
+    const landed = toPlace(prev.to_place);
+    const prevPoint = landed ? { lat: landed.lat, lng: landed.lng } : typeof prev.lat === "number" && typeof prev.lng === "number" ? { lat: prev.lat, lng: prev.lng } : null;
     const arrive = prevPoint && point ? arrivalMin(prevEnd, (await getLeg(prevPoint, point)).durationS) : Math.ceil(prevEnd / 5) * 5;
     const start = Math.min(LATEST_START_MIN, arrive);
-    return { day: prev.day, groupId: prev.group_id, start, end: Math.min(1439, start + lengthMin) };
+    return { day: prev.end_day ?? prev.day, groupId: prev.group_id, start, end: Math.min(1439, start + lengthMin) };
   }
   const { data: dates } = await admin.from("trips").select("start_date, end_date").eq("id", tripId).single();
   if (!dates || at.day < dates.start_date || at.day > dates.end_date) throw new Error("DAY_OUT_OF_RANGE");

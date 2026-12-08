@@ -118,6 +118,22 @@ describe("block actions", () => {
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(DAYS);
   });
 
+  it("moving a multi-day row is refused before anything changes", async () => {
+    const fake = seed([prev({ kind: "event", end_day: "2026-12-16", day: "2026-12-14" })]);
+    expect(await moveItemAction("p", "2026-12-15", 600)).toEqual({ ok: false, error: "Change this one's days and times in Edit." });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2026-12-14", starts_at: "05:00" });
+    expect(h.replanDay).not.toHaveBeenCalled();
+  });
+
+  it("places the next destination after a flight lands, from its arrival airport", async () => {
+    const fake = seed([prev({
+      kind: "flight", day: "2026-12-14", end_day: "2026-12-15", starts_at: "21:40", ends_at: "13:05",
+      to_place: { label: "ZRH", lat: -23.5, lng: -46.6, town: "Zürich", placeId: null },
+    })]);
+    await addBlockAction("K", "stop", tivoli, { afterItemId: "p" });
+    expect(fake.tables.trip_plan_items[1]).toMatchObject({ day: "2026-12-15", starts_at: "17:00" });
+  });
+
   describe("a new trip start is mirrored before the days are rebuilt", () => {
     // What the trip's start_place said each time a day was rebuilt.
     function watchStart(fake: ReturnType<typeof seed>) {

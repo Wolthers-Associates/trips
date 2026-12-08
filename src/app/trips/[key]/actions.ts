@@ -84,10 +84,12 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
     const admin = createAdminClient();
     const { data: item } = await admin
       .from("trip_plan_items")
-      .select("id, trip_id, group_id, kind, day, starts_at, ends_at")
+      .select("id, trip_id, group_id, kind, day, end_day, starts_at, ends_at")
       .eq("id", itemId)
       .single();
     if (!item) throw new Error("ITEM_NOT_FOUND");
+    // Multi-day rows are changed in Edit, where the days and times are checked together.
+    if (item.end_day) throw new Error("MULTI_DAY_MOVES_IN_EDIT");
     const { data: trip } = await admin.from("trips").select("start_date, end_date").eq("id", item.trip_id).single();
     if (!trip || day < trip.start_date || day > trip.end_date) throw new Error("DAY_OUT_OF_RANGE");
 

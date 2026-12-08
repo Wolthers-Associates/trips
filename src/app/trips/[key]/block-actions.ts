@@ -9,7 +9,7 @@ import { isPlaceKind, type PlaceKind } from "@/lib/trips/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadTripView } from "@/lib/trips/load";
 import { blocksOfGroup } from "@/lib/planner/membership";
-import { placedBlocks } from "@/lib/planner/drives";
+import { exitPlace, placedBlocks } from "@/lib/planner/drives";
 import { dayEnds } from "@/lib/planner/chain";
 import { searchPlacesText, type TextHit } from "@/lib/places/text-search";
 import { shortPlaceName } from "@/lib/places/short-name";
@@ -148,7 +148,7 @@ export async function searchPlacesTextAction(
     const dayItems = items.filter((i) => i.day === opts.day);
     const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
     const bias: LatLng | null =
-      after?.place ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
+      (after ? exitPlace(after) : null) ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
     return searchPlacesText(text, { lodging: opts.lodging, bias });
   });
 }
