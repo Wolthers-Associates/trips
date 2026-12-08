@@ -8,14 +8,17 @@ export { legCacheKey } from "./point-key";
 
 // When Google has no answer the plan still completes: straight line x1.35 at
 // 70 km/h, flagged so the page can show it as an estimate. Never cached.
-export function estimateLeg(from: LatLng, to: LatLng): Leg {
-  const km = haversineKm(from, to) * 1.35;
-  return { distanceM: Math.round(km * 1000), durationS: Math.round((km / 70) * 3600), roadNames: [], polyline: "", isEstimate: true };
+// A walk is straight line x1.3 at 4.8 km/h.
+export type LegMode = "drive" | "walk";
+
+export function estimateLeg(from: LatLng, to: LatLng, mode: LegMode = "drive"): Leg {
+  const km = haversineKm(from, to) * (mode === "walk" ? 1.3 : 1.35);
+  return { distanceM: Math.round(km * 1000), durationS: Math.round((km / (mode === "walk" ? 4.8 : 70)) * 3600), roadNames: [], polyline: "", isEstimate: true };
 }
 
-export async function getLeg(from: LatLng, to: LatLng): Promise<Leg> {
+export async function getLeg(from: LatLng, to: LatLng, mode: LegMode = "drive"): Promise<Leg> {
   const admin = createAdminClient();
-  const fromKey = legCacheKey(from);
+  const fromKey = mode === "walk" ? `walk:${legCacheKey(from)}` : legCacheKey(from);
   const toKey = legCacheKey(to);
 
   const { data: cached } = await admin
@@ -36,12 +39,12 @@ export async function getLeg(from: LatLng, to: LatLng): Promise<Leg> {
 
   let best;
   try {
-    best = pickBestRoute(await computeAlternatives(from, to));
+    best = pickBestRoute(await computeAlternatives(from, to, mode === "walk" ? "WALK" : "DRIVE"));
   } catch (error) {
     console.error("Route lookup failed, using estimate", error);
-    return estimateLeg(from, to);
+    return estimateLeg(from, to, mode);
   }
-  if (!best) return estimateLeg(from, to);
+  if (!best) return estimateLeg(from, to, mode);
 
   const leg: Leg = {
     distanceM: best.distanceM,

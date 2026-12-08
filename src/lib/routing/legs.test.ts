@@ -54,4 +54,34 @@ describe("getLeg", () => {
     expect(leg).toMatchObject({ polyline: "paved", roadNames: ["Fernão Dias"], isEstimate: false });
     expect(fake.tables.route_leg_cache).toHaveLength(1);
   });
+
+  it("caches walks apart from drives", async () => {
+    const fake = fakeAdmin({
+      route_leg_cache: [
+        { from_key: legCacheKey(santos), to_key: legCacheKey(guaxupe), distance_m: 440_000, duration_s: 19_800, road_names: [], polyline: "drive", highway_share: 0.9 },
+      ],
+    });
+    h.admin = fake.client;
+    h.computeAlternatives.mockResolvedValue([{ distanceM: 600, durationS: 480, polyline: "walk", steps: [] }]);
+    const walk = await getLeg(santos, guaxupe, "walk");
+    expect(h.computeAlternatives).toHaveBeenCalledWith(santos, guaxupe, "WALK");
+    expect(walk).toMatchObject({ polyline: "walk", distanceM: 600 });
+    expect(fake.tables.route_leg_cache).toHaveLength(2);
+    expect(fake.tables.route_leg_cache[1]).toMatchObject({ from_key: `walk:${legCacheKey(santos)}`, to_key: legCacheKey(guaxupe) });
+    // the drive still reads its own row, and a second walk reads the cached one
+    h.computeAlternatives.mockClear();
+    expect((await getLeg(santos, guaxupe)).polyline).toBe("drive");
+    expect((await getLeg(santos, guaxupe, "walk")).polyline).toBe("walk");
+    expect(h.computeAlternatives).not.toHaveBeenCalled();
+  });
+
+  it("estimates a walk at 4.8 km/h over a straight line x1.3", async () => {
+    h.admin = fakeAdmin({ route_leg_cache: [] }).client;
+    h.computeAlternatives.mockRejectedValue(new Error("quota"));
+    const leg = await getLeg({ lat: 47.37, lng: 8.54 }, { lat: 47.38, lng: 8.54 }, "walk");
+    expect(leg.isEstimate).toBe(true);
+    expect(leg.durationS).toBeCloseTo((leg.distanceM / 1000 / 4.8) * 3600, -1);
+    expect(leg.distanceM).toBeGreaterThan(1300);
+    expect(leg.distanceM).toBeLessThan(1500);
+  });
 });

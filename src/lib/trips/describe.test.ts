@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayCountLine, driveDetail, driveHeadline, statusLabel } from "./describe";
+import { dayCountLine, driveDetail, driveHeadline, isWalk, statusLabel } from "./describe";
 import type { PlanItem } from "./types";
 
 const drive = (p: Partial<PlanItem>): PlanItem => ({
@@ -17,6 +17,16 @@ describe("drive wording", () => {
   it("shows time and distance, marking estimates", () => {
     expect(driveDetail(drive({}))).toBe("Drive 5h 30 · 440 km");
     expect(driveDetail(drive({ isEstimate: true }))).toBe("Drive ≈ 5h 30 · 440 km");
+  });
+
+  it("words a walk", () => {
+    const walk = drive({ title: "Walk to Zürich", durationS: 480, distanceM: null, roadNames: [] });
+    expect(driveDetail(walk)).toBe("Walk 8 min");
+    expect(driveDetail({ ...walk, isEstimate: true })).toBe("Walk ≈ 8 min");
+    expect(driveDetail({ ...walk, distanceM: 600 })).toBe("Walk 8 min");
+    expect(driveDetail({ ...walk, distanceM: 2400 })).toBe("Walk 8 min · 2 km");
+    expect(isWalk(walk)).toBe(true);
+    expect(isWalk(drive({}))).toBe(false);
   });
 
   it("labels visit statuses", () => {

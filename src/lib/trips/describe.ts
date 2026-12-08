@@ -7,9 +7,12 @@ export function driveHeadline(item: PlanItem): string {
   return item.roadNames.length ? `${item.title} (${item.roadNames.join(", ")})` : item.title;
 }
 
+export const isWalk = (i: PlanItem) => i.kind === "drive" && i.title.startsWith("Walk to");
+
 export function driveDetail(item: PlanItem): string {
-  const parts = [`Drive ${item.isEstimate ? "≈ " : ""}${formatDuration((item.durationS ?? 0) / 60)}`];
-  if (item.distanceM) parts.push(formatKm(item.distanceM));
+  const parts = [`${isWalk(item) ? "Walk" : "Drive"} ${item.isEstimate ? "≈ " : ""}${formatDuration((item.durationS ?? 0) / 60)}`];
+  // formatKm rounds to whole km, so a short walk would read "0 km": leave it out under 1 km.
+  if (item.distanceM && (!isWalk(item) || item.distanceM >= 1000)) parts.push(formatKm(item.distanceM));
   return parts.join(" · ");
 }
 
