@@ -4,7 +4,8 @@ export function item(p: Partial<PlanItem>): PlanItem {
   return {
     id: Math.random().toString(36).slice(2), groupId: "g1", day: "2027-07-06", kind: "visit", startMin: null, endMin: null,
     title: "", subtitle: null, companyId: null, place: null, locationPrecision: null, status: null, statusNote: null,
-    notes: null, distanceM: null, durationS: null, roadNames: [], polyline: null, isEstimate: false, sort: 0, hostContactId: null, hostName: null, hostRole: null, ...p,
+    notes: null, distanceM: null, durationS: null, roadNames: [], polyline: null, isEstimate: false, sort: 0, hostContactId: null, hostName: null, hostRole: null,
+    toPlace: null, endDay: null, bookingRef: null, arriveBy: null, zone: null, toZone: null, ...p,
   };
 }
 

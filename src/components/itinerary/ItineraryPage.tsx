@@ -17,7 +17,7 @@ import TripHeader, { type TripAccount } from "./TripHeader";
 // (green bar, dates and title) scrolls away with the page and a 44px bar takes over at the top; then
 // the trip key card, map and day cards, whose headers stick under that bar.
 
-const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, start: 0, stop: 0, finish: 0, overnight: 1 };
+const KIND_ORDER: Record<PlanItem["kind"], number> = { drive: 0, meal: 0, visit: 0, other: 0, start: 0, stop: 0, finish: 0, overnight: 1, flight: 0, train: 0, event: 0 };
 
 function byTime(a: PlanItem, b: PlanItem) {
   return (
