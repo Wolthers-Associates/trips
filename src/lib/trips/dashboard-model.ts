@@ -1,6 +1,7 @@
 // What the main page shows for each trip, worked out from the loaded rows.
 // Pure and client-safe: the page builds the cards on the server and the
 // browser searches and sorts them.
+import { isWalk } from "./describe";
 import { formatDateRange, tripDays } from "./format";
 import { todayIn, tripTimeZone } from "./time-zone";
 import type { Place, TripStage, VisitStatus } from "./types";
@@ -167,7 +168,7 @@ export function toTripCard(trip: DashboardTrip, now: Date): TripCard {
     client,
     when,
     route,
-    driveM: trip.items.reduce((sum, i) => sum + (i.kind === "drive" ? (i.distanceM ?? 0) : 0), 0),
+    driveM: trip.items.reduce((sum, i) => sum + (i.kind === "drive" && !isWalk(i) ? (i.distanceM ?? 0) : 0), 0),
     planned: trip.items.some((i) => i.kind === "visit" || i.kind === "drive"),
     visits: visitsOf(trip.items, when.phase),
     staff: trip.staff.map((name) => ({ name, initials: initials(name) })),

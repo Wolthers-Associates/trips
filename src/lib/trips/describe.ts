@@ -10,7 +10,7 @@ export function driveHeadline(item: PlanItem): string {
   return item.roadNames.length ? `${item.title} (${item.roadNames.join(", ")})` : item.title;
 }
 
-export const isWalk = (i: PlanItem) => i.kind === "drive" && i.title.startsWith("Walk to");
+export const isWalk = (i: Pick<PlanItem, "kind" | "title">) => i.kind === "drive" && i.title.startsWith("Walk to");
 
 export function driveDetail(item: PlanItem): string {
   const parts = [`${isWalk(item) ? "Walk" : "Drive"} ${item.isEstimate ? "≈ " : ""}${formatDuration((item.durationS ?? 0) / 60)}`];
