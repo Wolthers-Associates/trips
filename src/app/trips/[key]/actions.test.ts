@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { deleteTripAction, moveItemAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction, saveVisitAddressAction } from "./actions";
+import { deleteTripAction, moveItemAction, setVisitTimesAction, renameTripAction, renameTripKeyAction, setVisitHostAction, addVisitHostAction, saveVisitAddressAction } from "./actions";
 import type { AddressForm } from "@/lib/companies/address";
 
 function seed(failures: Record<string, string> = {}) {
@@ -54,6 +54,32 @@ describe("calendar actions", () => {
     expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-08", starts_at: "10:00", ends_at: "13:00" });
     // Both days, and each following day whose morning drive starts from them.
     expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2027-07-07", "2027-07-08", "2027-07-09"]);
+  });
+
+  it("sets a visit's times and replans that day and the next", async () => {
+    const fake = seed();
+    expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ day: "2027-07-07", starts_at: "10:00", ends_at: "12:00" });
+    expect([...new Set(h.replanDay.mock.calls.map((c) => c[2]))].sort()).toEqual(["2027-07-07", "2027-07-08"]);
+  });
+
+  it("refuses times that end before they start, and rows that are not visits", async () => {
+    const fake = seed();
+    expect(await setVisitTimesAction("i1", 720, 600)).toEqual({ ok: false, error: "Ends before it starts." });
+    expect(await setVisitTimesAction("i1", 600, 1500)).toEqual({ ok: false, error: "Ends before it starts." });
+    expect(await setVisitTimesAction("i1", 600.5, 700)).toEqual({ ok: false, error: "Ends before it starts." });
+    fake.tables.trip_plan_items[0].kind = "drive";
+    expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: false, error: "Only meetings have their times set here." });
+    fake.tables.trip_plan_items[0].kind = "visit";
+    fake.tables.trip_plan_items[0].end_day = "2027-07-08";
+    expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: false, error: "Change this one's days and times in Edit." });
+    expect(fake.tables.trip_plan_items[0]).toMatchObject({ starts_at: "13:30:00", ends_at: "16:30:00" });
+  });
+
+  it("setVisitTimesAction is staff only", async () => {
+    seed();
+    h.staff = false;
+    expect(await setVisitTimesAction("i1", 600, 720)).toEqual({ ok: false, error: "Only signed-in Wolthers staff can change the plan." });
   });
 
   it("refuses a day outside the trip", async () => {
