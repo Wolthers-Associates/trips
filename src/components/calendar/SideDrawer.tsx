@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { PlanItem } from "@/lib/trips/types";
 import type { FindPurpose } from "./FindPlacePanel";
 
+// `leg` and `event` are sheets over the calendar (LegPanel, EventPanel); the drawer keeps the suppliers under them.
 export type DrawerView =
   | { kind: "suppliers" }
   | { kind: "find"; purpose: FindPurpose }
-  | { kind: "lunch"; day: string; itemId: string };
+  | { kind: "lunch"; day: string; itemId: string }
+  | { kind: "leg"; day: string; startMin?: number; afterItemId?: string; afterTitle?: string; item?: PlanItem }
+  | { kind: "event"; day: string; startMin: number; item?: PlanItem };
 
 const KEY = "trips.calendar.drawer";
 

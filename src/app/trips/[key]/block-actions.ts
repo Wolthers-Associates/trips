@@ -11,7 +11,7 @@ import { loadTripView } from "@/lib/trips/load";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { exitPlace, placedBlocks } from "@/lib/planner/drives";
 import { dayEnds } from "@/lib/planner/chain";
-import { searchPlacesText, type TextHit } from "@/lib/places/text-search";
+import { searchPlacesText, type TextHit, type TransportKind } from "@/lib/places/text-search";
 import { shortPlaceName } from "@/lib/places/short-name";
 import type { LatLng } from "@/lib/routing/google";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
@@ -131,11 +131,11 @@ export async function deleteItemAction(itemId: string): Promise<ActionResult> {
   });
 }
 
-// Find any hotel, town or address by name, biased to where the day is.
+// Find any hotel, town, address, airport or station by name, biased to where the day is.
 export async function searchPlacesTextAction(
   key: string,
   query: string,
-  opts: { lodging: boolean; day: string; afterItemId?: string },
+  opts: { lodging: boolean; day: string; afterItemId?: string; kind?: TransportKind },
 ): Promise<ActionResult<TextHit[]>> {
   return attempt(async () => {
     await requireStaff();
@@ -149,6 +149,6 @@ export async function searchPlacesTextAction(
     const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
     const bias: LatLng | null =
       (after ? exitPlace(after) : null) ?? placedBlocks(dayItems).at(-1)?.place ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
-    return searchPlacesText(text, { lodging: opts.lodging, bias });
+    return searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind });
   });
 }

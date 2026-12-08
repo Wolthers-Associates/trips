@@ -8,6 +8,10 @@ const FIELD_MASK =
 
 export type TextHit = PlaceHit & { town: string | null; types?: string[] };
 
+/** A search for a flight's airports or a train's stations. */
+export type TransportKind = "airport" | "station";
+const INCLUDED_TYPE: Record<TransportKind, string> = { airport: "airport", station: "train_station" };
+
 type Component = { longText?: string; types?: string[] };
 
 function townOf(components: Component[] | undefined): string | null {
@@ -15,11 +19,15 @@ function townOf(components: Component[] | undefined): string | null {
   return find("locality") ?? find("administrative_area_level_2") ?? null;
 }
 
-// Google Places (New) text search: any hotel, town or address by name. Server-only.
+// Google Places (New) text search: any hotel, town, address, airport or station by name. Server-only.
 // Throws PLACES_FAILED when Google doesn't answer, so the panel can say so.
-export async function searchPlacesText(query: string, opts: { lodging: boolean; bias: LatLng | null }): Promise<TextHit[]> {
+export async function searchPlacesText(
+  query: string,
+  opts: { lodging: boolean; bias: LatLng | null; kind?: TransportKind },
+): Promise<TextHit[]> {
   const body: Record<string, unknown> = { textQuery: query, languageCode: "pt-BR", regionCode: "BR", pageSize: 10 };
   if (opts.lodging) body.includedType = "lodging";
+  else if (opts.kind) body.includedType = INCLUDED_TYPE[opts.kind];
   if (opts.bias) body.locationBias = { circle: { center: { latitude: opts.bias.lat, longitude: opts.bias.lng }, radius: 50_000 } };
   let json: { places?: Record<string, any>[] }; // eslint-disable-line @typescript-eslint/no-explicit-any
   try {

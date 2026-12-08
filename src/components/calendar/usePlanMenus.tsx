@@ -4,11 +4,14 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { addBlockAction, addLunchAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
+import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
 import { driveEnds, mapsUrl, returnDriveFrom } from "@/lib/planner/chain";
+import { exitPlace, placedBlocks } from "@/lib/planner/drives";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { deleteConfirm } from "@/lib/trips/blocks";
 import { tripDays } from "@/lib/trips/format";
-import type { PlanItem, TripView } from "@/lib/trips/types";
+import { itemsOnDay } from "@/lib/trips/segments";
+import { isLegKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import BlockEditDialog from "./BlockEditDialog";
 import ConfirmDialog from "./ConfirmDialog";
 import ContextMenu, { type MenuEntry } from "./ContextMenu";
@@ -70,6 +73,8 @@ export function usePlanMenus({
       else if (action === "add-finish") show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin } });
       else if (action === "add-visit") show({ kind: "find", purpose: { kind: "add-visit", day, startMin } });
       else if (action === "hotel-night") show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
+      else if (action === "add-leg") show({ kind: "leg", day, startMin });
+      else if (action === "add-event") show({ kind: "event", day, startMin });
       else if (action === "add-lunch")
         run(
           () => addLunchAction(trip.key, day, startMin),
@@ -78,21 +83,36 @@ export function usePlanMenus({
     });
   }
 
+  // A flight, train or event opens its sheet. A multi-day one may be one day's piece: the sheet edits the whole row.
+  function editLeg(item: PlanItem) {
+    const whole = trip.items.find((i) => i.id === item.id) ?? item;
+    if (isLegKind(whole.kind)) show({ kind: "leg", day: whole.day, item: whole });
+    else if (whole.kind === "event") show({ kind: "event", day: whole.day, startMin: whole.startMin ?? 540, item: whole });
+  }
+
   function openBlock(item: PlanItem, at: At) {
-    const ends = item.kind === "drive" ? driveEnds(blocksOfGroup(trip.items, item.groupId), item, trip) : null;
-    const last = item.kind === "drive" ? returnDriveFrom(blocksOfGroup(trip.items, item.groupId), item, trip) : null;
-    // A visit's place can be its address: the visit is named by its company.
-    const lastName = last?.place ? (last.kind === "visit" ? last.title : last.place.label) : undefined;
-    open(item.title, at, blockEntries(item, { canMap: ends !== null, endsAt: lastName }), (action) => {
+    const group = item.kind === "drive" ? blocksOfGroup(trip.items, item.groupId) : [];
+    const ends = item.kind === "drive" ? driveEnds(group, item, trip) : null;
+    const last = item.kind === "drive" ? returnDriveFrom(group, item, trip) : null;
+    // A drive's sort is the index of the block it runs into; the evening drive's is past the last one.
+    const arrivesAt = item.kind === "drive" ? placedBlocks(itemsOnDay(group, item.day))[item.sort] : undefined;
+    // Where the trip would end: a flight or train's last stop is where it lands. A visit's place can be its
+    // address: the visit is named by its company.
+    const lastPlace = last ? exitPlace(last) : null;
+    const lastName = last && lastPlace ? (last.kind === "visit" ? last.title : lastPlace.label) : undefined;
+    open(item.title, at, blockEntries(item, { canMap: ends !== null, endsAt: lastName, arrivesAt }), (action) => {
       if (action === "edit-visit") openVisit(item);
       else if (action === "edit-block") setEditing(item);
+      else if (action === "edit-leg" || action === "edit-event") editLeg(item);
+      else if (action === "walk-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, "walk"));
+      else if (action === "drive-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, null));
       else if (action === "next") show({ kind: "find", purpose: { kind: "next", afterItemId: item.id, afterTitle: item.title, day: item.day } });
       else if (action === "delete") setConfirm(item);
       else if (action === "change-restaurant") show({ kind: "lunch", day: item.day, itemId: item.id });
       else if (action === "open-maps" && ends) window.open(mapsUrl(ends.from, ends.to), "_blank", "noopener");
       // A drop-off at the last stop: the trip ends there, and the drive home goes.
-      else if (action === "end-here" && last?.place && lastName) {
-        const p = last.place;
+      else if (action === "end-here" && last && lastPlace && lastName) {
+        const p = lastPlace;
         run(() => addBlockAction(trip.key, "finish", { name: lastName, placeId: p.placeId ?? null, lat: p.lat, lng: p.lng, town: p.town ?? null }, { afterItemId: last.id }));
       }
     });
@@ -143,5 +163,5 @@ export function usePlanMenus({
     </>
   );
 
-  return { openSlot, openBlock, openNight, edit: setEditing, overlays };
+  return { openSlot, openBlock, openNight, edit: setEditing, editLeg, overlays };
 }

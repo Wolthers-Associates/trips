@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { moveItemAction } from "@/app/trips/[key]/actions";
 import { addBlockAction, addLunchAction, deleteItemAction, searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
+import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
 import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
@@ -31,6 +32,14 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
   photoUploadsAction: vi.fn(),
   deletePhotoAction: vi.fn(),
   setTranscriptAction: vi.fn(),
+}));
+vi.mock("@/app/trips/[key]/leg-actions", () => ({
+  addLegAction: vi.fn(),
+  updateLegAction: vi.fn(),
+  addEventAction: vi.fn(),
+  updateEventAction: vi.fn(),
+  addStopByAction: vi.fn(),
+  setArriveByAction: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
@@ -300,17 +309,53 @@ describe("CalendarPage", () => {
     afterEach(() => vi.clearAllMocks());
     const block = (title: string) => screen.getByText(title).closest("[data-block]") as HTMLElement;
 
-    it("right-clicking an empty part of a day offers the six slot entries", () => {
+    it("right-clicking an empty part of a day offers the eight slot entries", () => {
       render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
       expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
         "Start here (pick up)…",
         "Add a stop (hotel, town or address)…",
+        "Add a leg (train, flight, walk)…",
         "Add a company visit…",
+        "Add an event…",
         "Lunch here",
         "Finish here (drop off)…",
         "Hotel for this night…",
       ]);
+    });
+
+    it("Add a leg and Add an event open their sheets", () => {
+      render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Add a leg (train, flight, walk)…" }));
+      expect(screen.getByRole("dialog", { name: "Add a leg" })).toBeInTheDocument();
+      fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Add an event…" }));
+      expect(screen.queryByRole("dialog", { name: "Add a leg" })).toBeNull();
+      expect(screen.getByRole("dialog", { name: "Add an event" })).toBeInTheDocument();
+    });
+
+    it("clicking a flight opens it to edit, whichever day's piece is clicked", () => {
+      const trip = johJohTrip();
+      const flight = item({
+        id: "f1", kind: "flight", day: "2027-07-08", endDay: "2027-07-09", startMin: 1300, endMin: 425, title: "Flight GRU → ZRH",
+        place: { label: "GRU", lat: -23.4, lng: -46.5, town: "Guarulhos" }, toPlace: { label: "ZRH", lat: 47.4, lng: 8.5, town: "Zürich" },
+      });
+      render(<CalendarPage trip={{ ...trip, items: [...trip.items, flight] }} isStaff bar={bar} />);
+      const pieces = screen.getAllByText("Flight GRU → ZRH").map((el) => el.closest("[data-block]") as HTMLElement);
+      fireEvent.click(pieces[pieces.length - 1]);
+      expect(screen.getByRole("dialog", { name: "Edit flight" })).toBeInTheDocument();
+      expect((screen.getByLabelText("Leaves time") as HTMLInputElement).value).toBe("21:40");
+    });
+
+    it("a drive between two blocks can be walked instead", async () => {
+      const trip = johJohTrip();
+      render(<CalendarPage trip={trip} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("(Fernão Dias)"));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("menuitem", { name: "Walk instead" }));
+      });
+      expect(setArriveByAction).toHaveBeenCalledWith(trip.items.find((i) => i.title === "Exporter")!.id, "walk");
     });
 
     it("right-clicking the supplier info button opens no slot menu", () => {

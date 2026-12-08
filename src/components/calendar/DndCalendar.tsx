@@ -9,11 +9,13 @@ import { driveWarnings } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
-import { formatClock, formatShortDate } from "@/lib/trips/format";
+import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
 import { nightOnBoard, onBoardText } from "@/lib/trips/segments";
-import { isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
+import EventPanel from "./EventPanel";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
+import LegPanel from "./LegPanel";
 import PhoneSheet from "./PhoneSheet";
 import PhoneViewSwitch, { flipScrollTop, type PhoneView } from "./PhoneViewSwitch";
 import PlanBlock from "./PlanBlock";
@@ -169,7 +171,7 @@ function DraggableBlock({ item, box, warning, pxPerHour, onOpen, onMenu }: { ite
       }}
       onClick={() => {
         if (lp.consumeClick()) return;
-        if (movable) onOpen();
+        if (movable || isLegKind(item.kind) || item.kind === "event") onOpen();
       }}
     >
       <PlanBlock item={item} warning={warning} className={isDragging ? "opacity-90 shadow-lg ring-2 ring-accent" : ""} />
@@ -262,6 +264,10 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   const shown = items === trip.items ? trip : { ...trip, items };
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
+  // The Add a leg and Add an event sheets float over the calendar, like a block's edit panel: the drawer under
+  // them keeps the suppliers.
+  const sheet = view.kind === "leg" || view.kind === "event" ? view : null;
+  const drawer = sheet ? "suppliers" : view.kind;
   const [folded, setFolded] = useDrawerFolded();
   const drawerRef = useRef<HTMLElement>(null);
   // Opens a view in the drawer, unfolding it. From 640px to 1024px the drawer sits under
@@ -269,6 +275,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // On a phone the view opens in a drawer over the bottom half of the calendar (PhoneSheet) instead.
   function show(next: DrawerView) {
     setView(next);
+    if (next.kind === "leg" || next.kind === "event") return;
     setFolded(false);
     if (typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1024px)").matches) return;
     if (window.matchMedia("(max-width: 639px)").matches) return;
@@ -404,7 +411,13 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
                   onOpen={() =>
-                    item.kind === "meal" ? show({ kind: "lunch", day: item.day, itemId: item.id }) : isPlaceKind(item.kind) || item.kind === "flight" || item.kind === "train" || item.kind === "event" ? menus.edit(item) : setOpen(item)
+                    item.kind === "meal"
+                      ? show({ kind: "lunch", day: item.day, itemId: item.id })
+                      : isPlaceKind(item.kind)
+                        ? menus.edit(item)
+                        : isLegKind(item.kind) || item.kind === "event"
+                          ? menus.editLeg(item)
+                          : setOpen(item)
                   }
                 />
               );
@@ -438,7 +451,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             )}
           />
         </div>
-        <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={view.kind === "suppliers" ? null : toSuppliers}>
+        <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={drawer === "suppliers" ? null : toSuppliers}>
           {view.kind === "lunch" && placeTarget && (
             <PhoneSheet onClose={toSuppliers}>
               <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
@@ -461,8 +474,8 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             </PhoneSheet>
           )}
           <div
-            hidden={view.kind !== "suppliers"}
-            className={view.kind === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
+            hidden={drawer !== "suppliers"}
+            className={drawer === "suppliers" ? `flex flex-col gap-3 lg:min-h-0 lg:flex-1 ${phoneView === "suppliers" ? "" : "max-[600px]:hidden"}` : "hidden"}
           >
             <SupplierPanel
               onTicked={setTicked}
@@ -477,6 +490,30 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
       </div>
       {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
       {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={timeZone} onClose={() => setOpen(null)} />}
+      {sheet?.kind === "leg" && (
+        <LegPanel
+          key={sheet.item?.id ?? `${sheet.day}:${sheet.startMin}:${sheet.afterItemId}`}
+          tripKey={trip.key}
+          days={tripDays(trip.startDate, trip.endDate)}
+          day={sheet.day}
+          startMin={sheet.startMin}
+          afterItemId={sheet.afterItemId}
+          afterTitle={sheet.afterTitle}
+          item={sheet.item}
+          onDone={toSuppliers}
+        />
+      )}
+      {sheet?.kind === "event" && (
+        <EventPanel
+          key={sheet.item?.id ?? `${sheet.day}:${sheet.startMin}`}
+          tripKey={trip.key}
+          days={tripDays(trip.startDate, trip.endDate)}
+          day={sheet.day}
+          startMin={sheet.startMin}
+          item={sheet.item}
+          onDone={toSuppliers}
+        />
+      )}
       {menus.overlays}
       {panelDrag !== null && (
         <DragOverlay dropAnimation={null}>
