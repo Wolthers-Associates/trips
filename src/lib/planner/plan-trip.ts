@@ -239,9 +239,9 @@ export async function planTrip(args: {
     const { error } = await admin.from("trip_plan_items").delete().in("id", oldIds);
     if (error) throw new Error(`Removing the old plan failed: ${error.message}`);
   }
-  // Drives join through the kept blocks and the days left as they are (to and from the airport), and any
-  // clash shows as a warning.
-  if (hasAnchors || skippedDays.length > 0) await replanGroup(tripId, groupId);
+  // Drives join through the kept blocks, the days left as they are (to and from the airport) and the kept
+  // hotels (each day's last drive goes to its night's hotel), and any clash shows as a warning.
+  if (hasAnchors || skippedDays.length > 0 || keptNights.length > 0) await replanGroup(tripId, groupId);
   await admin.from("trips").update({ plan_updated_at: new Date().toISOString() }).eq("id", tripId);
 
   return {

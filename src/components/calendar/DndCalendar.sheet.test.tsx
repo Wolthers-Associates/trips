@@ -5,6 +5,7 @@ import { memo } from "react";
 import { johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitAction: vi.fn(),
   moveItemAction: vi.fn(),

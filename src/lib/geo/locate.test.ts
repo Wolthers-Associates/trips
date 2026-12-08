@@ -63,6 +63,53 @@ describe("locateCompany", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("finds a company whose address Google can't pin by its name on Google Places, without saving that to sys", async () => {
+    const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
+    h.admin = fake.client;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("places:searchText")
+          ? { places: [
+              { id: "x", displayName: { text: "Cooxupé Armazém" }, location: { latitude: -21.0, longitude: -46.0 }, addressComponents: [{ longText: "Monte Santo de Minas", types: ["locality"] }] },
+              { id: "y", displayName: { text: "Cooxupé" }, location: { latitude: -21.31, longitude: -46.73 }, addressComponents: [{ longText: "Guaxupé", types: ["locality"] }] },
+            ] }
+          : { status: "OK", results: [{ partial_match: true, geometry: { location: { lat: -21.3, lng: -46.7 }, location_type: "GEOMETRIC_CENTER" } }] },
+    })));
+    const result = await locateCompany(company({ name: "COOP. REG. DOS CAFEIC. GUAXUPE", fantasyName: "COOXUPE", address: "Rod. BR 146, 100, Japy", city: "Guaxupe", state: "MG" }));
+    expect(result).toEqual({ lat: -21.31, lng: -46.73, town: "Guaxupe", precision: "address" });
+    expect(fake.calls.some((c) => c.table === "companies" && c.op === "update")).toBe(false);
+  });
+
+  const places = (list: { name: string; town: string; types?: string[] }[]) =>
+    vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("places:searchText")
+          ? { places: list.map((p, i) => ({ id: `p${i}`, displayName: { text: p.name }, types: p.types ?? [], location: { latitude: -21.31, longitude: -46.73 }, addressComponents: [{ longText: p.town, types: ["locality"] }] })) }
+          : { status: "OK", results: [{ geometry: { location: { lat: -21.3, lng: -46.7 }, location_type: "APPROXIMATE" } }] },
+    }));
+
+  it("takes no hotel, restaurant or town hall that carries the company's name", async () => {
+    h.admin = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] }).client;
+    vi.stubGlobal("fetch", places([{ name: "Hotel Cooxupé", town: "Guaxupé", types: ["lodging"] }, { name: "Restaurante da Cooxupé", town: "Guaxupé", types: ["restaurant", "food"] }]));
+    expect(await locateCompany(company({ name: "COOXUPE", city: "Guaxupé" }))).toMatchObject({ precision: "city" });
+  });
+
+  it("matches the brand as a whole word only", async () => {
+    h.admin = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] }).client;
+    vi.stubGlobal("fetch", places([{ name: "Cooxupéx Transportes", town: "Guaxupé" }]));
+    expect(await locateCompany(company({ name: "COOXUPE", city: "Guaxupé" }))).toMatchObject({ precision: "city" });
+  });
+
+  it("doesn't search for a company named after its own town", async () => {
+    h.admin = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] }).client;
+    const fetchMock = places([{ name: "Guaxupé Café", town: "Guaxupé" }]);
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await locateCompany(company({ name: "Guaxupé Café Ltda", city: "Guaxupé" }))).toMatchObject({ precision: "city" });
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("places:searchText"))).toBe(false);
+  });
+
   it("does not save a vague or partial match to sys", async () => {
     const fake = fakeAdmin({ company_locations: [], companies: [{ id: "c1" }] });
     h.admin = fake.client;

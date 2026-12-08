@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 const h = vi.hoisted(() => ({ times: vi.fn(), status: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   setVisitTimesAction: h.times,
   setVisitStatusAction: h.status,

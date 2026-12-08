@@ -12,7 +12,7 @@ import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
 import { tripTimeZone } from "@/lib/trips/time-zone";
 import type { TripView } from "@/lib/trips/types";
-import { suggestSuppliers, tripCountry } from "@/lib/suppliers/suggest";
+import { suppliersForTrip, tripCountry } from "@/lib/suppliers/suggest";
 import { tripWeather } from "@/lib/weather/trip-weather";
 
 type Props = { params: Promise<{ key: string }> };
@@ -49,7 +49,7 @@ export default async function TripCalendarPage({ params }: Props) {
   const visitCompanyIds = [...new Set(trip.items.filter((i) => i.kind === "visit" && i.companyId).map((i) => i.companyId as string))];
   const weatherPromise = tripWeather(trip);
   const [suggestions, weather] = await Promise.all([
-    isStaff ? suggestSuppliers(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : Promise.resolve([]),
+    isStaff ? suppliersForTrip(trip.clients.map((c) => c.id), await tripCountry(visitCompanyIds)) : Promise.resolve([]),
     weatherPromise,
   ]);
   // Worked out here, not in the browser: tz-lookup carries the world's zone map.

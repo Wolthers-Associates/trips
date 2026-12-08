@@ -6,6 +6,8 @@ const gru = { label: "Guarulhos", lat: -23.43, lng: -46.47, town: "Guarulhos" };
 const tivoli = { label: "Tivoli", lat: -21.3, lng: -46.7, town: "Guaxupé" };
 const guaxupe = { label: "Cooxupé", lat: -21.31, lng: -46.71, town: "Guaxupé" };
 const santos = { label: "Santos", lat: -23.96, lng: -46.33, town: "Santos" };
+/** Tivoli chosen as the night's hotel (a Google place); plain `tivoli` is a night Plan route put there. */
+const tivoliHotel = { ...tivoli, placeId: "tivoli" };
 
 const visit = (day: string, startMin: number, endMin: number, id = `v-${day}-${startMin}`) =>
   item({ id, day, kind: "visit", startMin, endMin, title: "Visit", place: guaxupe });
@@ -47,6 +49,26 @@ describe("dayEnds", () => {
 
   it("sends no drive home while later days have blocks", () => {
     expect(dayEnds([coox, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toBeNull();
+  });
+
+  it("drives to the night's hotel after the day's last stop, even with later days ahead", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", place: tivoliHotel });
+    expect(dayEnds([coox, night, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toEqual(tivoliHotel);
+    // A pickup alone that day (a client off a plane) still drives on to the hotel.
+    const pickup = item({ day: "2026-12-14", kind: "start", startMin: 630, endMin: 660, place: gru });
+    expect(dayEnds([pickup, night], "2026-12-14", trip).eveningTo).toEqual(tivoliHotel);
+  });
+
+  it("has no drive to a night Plan route put at the last stop, with no hotel chosen", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", place: tivoli });
+    expect(dayEnds([coox, night, visit("2026-12-15", 540, 660)], "2026-12-14", trip).eveningTo).toBeNull();
+  });
+
+  it("has no drive to the hotel after a drop-off, nor on a day with no stops", () => {
+    const night = item({ day: "2026-12-14", kind: "overnight", place: tivoliHotel });
+    const finish = item({ day: "2026-12-14", kind: "finish", startMin: 700, endMin: 715, place: gru });
+    expect(dayEnds([coox, finish, night], "2026-12-14", trip).eveningTo).toBeNull();
+    expect(dayEnds([night], "2026-12-14", trip).eveningTo).toBeNull();
   });
 });
 
@@ -90,6 +112,15 @@ describe("driveWarnings, driveEnds and mapsUrl", () => {
     const morning = item({ id: "m0", day: D, kind: "drive", sort: 0 });
     expect(driveEnds([coox, morning], morning, trip)).toEqual({ from: gru, to: guaxupe });
     expect(driveEnds([morning], morning, trip)).toBeNull();
+  });
+
+  it("ends the evening drive at the night's hotel, which no drop-off takes away", () => {
+    const trip = { startPlace: gru, endPlace: null };
+    const night = item({ id: "h", day: D, kind: "overnight", place: tivoliHotel });
+    const evening = item({ id: "e", day: D, kind: "drive", sort: 2 });
+    expect(driveEnds([pickup, coox, night, evening], evening, trip)).toEqual({ from: guaxupe, to: tivoliHotel });
+    expect(returnDriveFrom([pickup, coox, night, evening], evening, trip)).toBeNull();
+    expect(returnDriveFrom([pickup, coox, evening], evening, trip)?.id).toBe("c");
   });
 
   it("builds a Google Maps directions link", () => {

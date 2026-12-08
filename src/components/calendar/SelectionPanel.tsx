@@ -1,12 +1,13 @@
 "use client";
 
 import { SheetHandle, useKeyboardInset, useSheetDrag } from "./PhoneSheet";
+import { useOpenAtPointer } from "./useOpenAtPointer";
 
 // The panel a clicked visit or block opens in. On a phone: a drawer up from the bottom, as tall as it needs up
 // to 70% of the screen, over the dimmed calendar, with a handle to pull it up to the full height or down and
 // away (useSheetDrag); a tap on the
-// calendar above closes it too. It rides above the keyboard when that's up. From `sm` up: a panel in the
-// bottom-right corner, the calendar still usable beside it. `actions` (Save and the like) sit under the part that
+// calendar above closes it too. It rides above the keyboard when that's up. From `sm` up: a panel beside the
+// click that opened it (useOpenAtPointer), else in the bottom-right corner, the calendar still usable beside it. `actions` (Save and the like) sit under the part that
 // scrolls, so they never need a scroll to reach, however long the panel gets.
 export default function SelectionPanel({
   label,
@@ -21,6 +22,7 @@ export default function SelectionPanel({
 }) {
   const keyboard = useKeyboardInset();
   const drag = useSheetDrag({ onClose });
+  const atPointer = useOpenAtPointer(drag.ref);
 
   return (
     <>
@@ -30,7 +32,7 @@ export default function SelectionPanel({
         role="dialog"
         aria-label={label}
         data-sheet-size={drag.size}
-        style={{ "--kb": `${keyboard}px`, ...drag.drawer } as React.CSSProperties}
+        style={{ "--kb": `${keyboard}px`, ...drag.drawer, ...atPointer } as React.CSSProperties}
         className="fixed inset-x-0 bottom-(--kb) z-40 flex max-h-[var(--sheet-max,min(70dvh,calc(100dvh_-_var(--kb)_-_0.75rem)))] flex-col max-sm:h-(--sheet-h) rounded-t-2xl border border-b-0 border-cal-border bg-cal-card text-base shadow-xl sm:left-auto sm:right-4 sm:bottom-4 sm:max-h-[calc(100dvh-5rem)] sm:w-80 sm:rounded-xl sm:border-b sm:text-sm lg:bottom-10"
       >
         <SheetHandle {...drag.handle} />

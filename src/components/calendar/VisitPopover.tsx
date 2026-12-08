@@ -7,6 +7,7 @@ import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
 import { formatClock, formatShortWhen, formatWhen } from "@/lib/trips/format";
 import AddressDialog from "./AddressDialog";
+import NewCompanyDialog from "./NewCompanyDialog";
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
 import VisitHostPicker from "./VisitHostPicker";
@@ -32,6 +33,9 @@ const label = "block text-sm text-cal-ink-3 sm:text-[11px]";
 /** The notes GET /api/visit-notes gave for one visit, or that it failed. */
 type LoadedNotes = { itemId: string; notes: VisitNote[]; canWrite: boolean; draftOwner: string | null } | { itemId: string; failed: true };
 
+/** The site picker's last option: make a new site. */
+const NEW_SITE = "__new-site";
+
 // Closes only through its Close button: the photo viewer is portaled to <body>, so an outside-click
 // close would shut the popover whenever a photo is tapped.
 export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
@@ -49,6 +53,17 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [addressOpen, setAddressOpen] = useState(false);
+  const [siteOpen, setSiteOpen] = useState(false);
+
+  function pickSite(value: string) {
+    if (value === NEW_SITE) return setSiteOpen(true);
+    if (!value) return;
+    start(async () => {
+      const result = await setVisitLocationAction(item.id, value);
+      if (!result.ok) return setError(result.error);
+      router.refresh();
+    });
+  }
 
   // Times are the visit's wall-clock minutes, the same clock as the grid. Only visits with both times are editable here.
   const hasTimes = item.kind === "visit" && item.startMin != null && item.endMin != null;
@@ -220,25 +235,21 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
         placeholder="Note, e.g. confirmed by João on WhatsApp"
         className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
       />
-      {sites.length > 1 && (
+      {item.kind === "visit" && item.companyId && (
+        // Another of the company's sites (a farm, a mill), or a new one made here and saved to sys.
         <select
           className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
-          defaultValue=""
-          onChange={(e) =>
-            e.target.value &&
-            start(async () => {
-              const result = await setVisitLocationAction(item.id, e.target.value);
-              if (!result.ok) return setError(result.error);
-              router.refresh();
-            })
-          }
+          value=""
+          onChange={(e) => pickSite(e.target.value)}
         >
           <option value="">Visit another site…</option>
           {sites.map((s) => (
             <option key={s.id} value={s.id}>{s.name}{s.city ? ` · ${s.city}` : ""}</option>
           ))}
+          <option value={NEW_SITE}>+ New site…</option>
         </select>
       )}
+      {siteOpen && item.companyId && <NewCompanyDialog kind="site" itemId={item.id} companyName={item.title} onClose={() => setSiteOpen(false)} />}
       {companyVisit && (
         <div className="mt-4 border-t border-cal-line pt-3">
           {notes === null ? (

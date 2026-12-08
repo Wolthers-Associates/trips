@@ -1,21 +1,22 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, memo, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { planTripAction } from "@/app/trips/[key]/actions";
 import { companyDisplayName, companyPlace } from "@/lib/companies/display";
-import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { skippedDaysNote } from "@/lib/trips/format";
 import CompanyGroupList from "./CompanyGroupList";
+import NewCompanyDialog from "./NewCompanyDialog";
 import SupplierHover from "./SupplierHover";
 
 type Host = { name: string; role: string | null };
 
-type Row = { companyId: string; name: string; detail: string };
+/** `other`: not selling to this client, shown greyed under the ranked ones (SupplierSuggestion.other). */
+type Row = { companyId: string; name: string; detail: string; other?: boolean };
 
 /** A phone: 600px and under, where the list is a sheet over the calendar and a tap anywhere on a row ticks it. */
 const isPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 600px)").matches;
@@ -31,8 +32,9 @@ function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; 
     >
       <input type="checkbox" checked={checked} onChange={onToggle} className="mt-0.5 max-[600px]:mt-0 max-[600px]:size-[18px] max-[600px]:flex-none max-[600px]:accent-brand" aria-label={`Include ${row.name}`} />
       <div {...listeners} {...attributes} onClick={() => isPhone() && onToggle()} className="min-w-0 flex-1 cursor-grab">
-        <p className="truncate text-xs font-semibold max-[600px]:text-[13.5px]">{row.name}</p>
-        <p className="truncate text-[11px] text-cal-ink-3 max-[600px]:text-[11.5px]">{row.detail}</p>
+        {/* Greyed until ticked: once in the plan it reads like the rest. */}
+        <p className={`truncate text-xs max-[600px]:text-[13.5px] ${row.other && !checked ? "font-medium text-cal-ink-3" : "font-semibold"}`}>{row.name}</p>
+        <p className={`truncate text-[11px] text-cal-ink-3 max-[600px]:text-[11.5px] ${row.other && !checked ? "opacity-75" : ""}`}>{row.detail}</p>
       </div>
     </div>
   );
@@ -82,6 +84,7 @@ function SupplierPanel({
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
   const [report, setReport] = useState<string[]>([]);
+  const [making, setMaking] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -111,12 +114,23 @@ function SupplierPanel({
     ...suggestions.map((s) => ({
       companyId: s.companyId,
       name: s.name,
-      detail: [companyPlace(s.town, s.state), `${s.bags.toLocaleString("en-US")} bags`, s.lastVisit ? `last visited ${s.lastVisit.slice(0, 4)}` : "never visited"]
+      other: Boolean(s.other),
+      detail: (s.other
+        ? [
+            companyPlace(s.town, s.state),
+            s.other.bagsYear > 0 ? `${s.other.bagsYear.toLocaleString("en-US")} bags in 12 months` : null,
+            s.other.visits > 1 ? `visited ${s.other.visits}×` : null,
+          ]
+        : [companyPlace(s.town, s.state), `${s.bags.toLocaleString("en-US")} bags`, s.lastVisit ? `last visited ${s.lastVisit.slice(0, 4)}` : "never visited"]
+      )
         .filter(Boolean)
         .join(" · "),
     })),
     ...extra,
   ];
+  // The ranked ones and the ones added by hand, then the greyed others under a line of their own.
+  const main = rows.filter((r) => !r.other);
+  const others = rows.filter((r) => r.other);
   function pickSearched(h: CompanyHit) {
     if (rows.some((r) => r.companyId === h.id)) return goTo(h.id);
     const display = companyDisplayName(h.name, h.fantasyName);
@@ -150,14 +164,21 @@ function SupplierPanel({
       <div data-scroll className={`p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto max-[600px]:min-h-0 max-[600px]:flex-1 max-[600px]:overflow-y-auto max-[600px]:overscroll-contain max-[600px]:pt-0 ${peek ? "max-[600px]:hidden" : ""}`}>
       <h3 className="text-xs font-semibold max-[600px]:hidden">Suggested suppliers</h3>
       <p className="text-[11px] text-cal-ink-3 max-[600px]:hidden">Ranked by bags shipped to this client, from sys contracts</p>
-      {rows.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
+      {main.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
       {rows.length > 0 && (
         // Wider screens: the rows run edge to edge across the panel, joined by their lines. Phone: one rounded card.
         <div data-supplier-list="" className="-mx-3 mt-2 border-t border-cal-line max-[600px]:mx-0 max-[600px]:mt-0 max-[600px]:divide-y max-[600px]:divide-cal-line max-[600px]:overflow-hidden max-[600px]:rounded-xl max-[600px]:border max-[600px]:border-cal-line max-[600px]:bg-cal-card">
-          {rows.map((r) => (
-            <SupplierHover key={r.companyId} companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
-              <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
-            </SupplierHover>
+          {[...main, ...others].map((r, i) => (
+            <Fragment key={r.companyId}>
+              {r.other && i === main.length && (
+                <p data-other-suppliers="" className="border-b border-cal-line bg-cal-panel px-3 pb-1 pt-3 text-[11px] text-cal-ink-3">
+                  Not selling to this client yet · active with us or often visited
+                </p>
+              )}
+              <SupplierHover companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
+                <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
+              </SupplierHover>
+            </Fragment>
           ))}
         </div>
       )}
@@ -171,13 +192,16 @@ function SupplierPanel({
         <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
           <li><CompanyGroupList groups={hits} onPick={pickSearched} listedIds={rows.map((r) => r.companyId)} /></li>
           <li>
-            <a href={SYS_COMPANIES_URL} target="_blank" rel="noreferrer" className="block px-2 py-1.5 text-accent hover:bg-cal-chip">
-              + New company in sys ↗
-            </a>
+            <button type="button" onClick={() => setMaking(query)} className="block w-full px-2 py-1.5 text-left text-accent hover:bg-cal-chip">
+              + New supplier
+            </button>
           </li>
         </ul>
       )}
       </div>
+      {making !== null && (
+        <NewCompanyDialog kind="company" role="supplier" initialName={making} onCreated={(c) => pickSearched(c)} onClose={() => setMaking(null)} />
+      )}
       <div data-plan-route="" className={`flex-none p-3 pt-0 lg:border-t lg:border-cal-border lg:pt-3 max-[600px]:border-t max-[600px]:border-cal-line max-[600px]:bg-cal-card max-[600px]:px-3 max-[600px]:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-[600px]:pt-2.5 ${peek ? "max-[600px]:border-t-0" : ""}`}>
       <button
         onClick={plan}

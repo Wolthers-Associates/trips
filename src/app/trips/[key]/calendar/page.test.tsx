@@ -16,7 +16,7 @@ vi.mock("@/lib/auth/viewer", () => ({ getViewer: vi.fn() }));
 vi.mock("@/lib/auth/client-access", () => ({ clientAccess: vi.fn() }));
 vi.mock("@/lib/trips/keys", () => ({ decodeKeyParam: (k: string) => k, resolveTripKey: vi.fn() }));
 vi.mock("@/lib/trips/load", () => ({ loadTripView: vi.fn() }));
-vi.mock("@/lib/suppliers/suggest", () => ({ suggestSuppliers: vi.fn(async () => []), tripCountry: vi.fn(async () => "Brazil") }));
+vi.mock("@/lib/suppliers/suggest", () => ({ suppliersForTrip: vi.fn(async () => []), tripCountry: vi.fn(async () => "Brazil") }));
 vi.mock("@/lib/weather/trip-weather", () => ({ tripWeather: vi.fn(async () => ({})) }));
 vi.mock("@/components/shell/AppBar", () => ({ default: () => null }));
 vi.mock("@/components/shell/VisitorBar", () => ({ default: () => null }));

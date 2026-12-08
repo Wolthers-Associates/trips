@@ -151,6 +151,8 @@ describe("planTrip", () => {
     expect(rows.find((r) => r.kind === "visit" && r.company_id === "b")).toMatchObject({ status: "proposed" });
     expect(rows.find((r) => r.id === "h-old")).toBeDefined();
     expect(rows.filter((r) => r.kind === "overnight" && r.day === "2027-07-06")).toHaveLength(1);
+    // The day's last drive goes to the kept hotel, so the drives are rebuilt around it.
+    expect(h.replanGroup).toHaveBeenCalledWith("t1", "g1");
   });
 
   it("keeps the host per company when replacing, even while the visit is still proposed", async () => {

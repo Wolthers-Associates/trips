@@ -170,7 +170,7 @@ export default function SupplierHover({
       )}
       {pos && !dragging &&
         createPortal(
-          <div ref={cardRef} data-supplier-info="" className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
+          <div ref={cardRef} data-supplier-info="" data-pinned-card={stuck ? "" : undefined} className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
             <div className={`shadow-xl rounded-xl ${stuck ? "max-h-[calc(100dvh-16px)] overflow-y-auto" : ""}`}>
               <SupplierCard companyId={companyId} tripKey={tripKey} host={host} hostPicker={stuck ? hostSlot : undefined} />
             </div>

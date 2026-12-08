@@ -17,6 +17,9 @@ const SUGGESTIONS: SupplierSuggestion[] = [
   { companyId: "co-cooxupe", name: "Cooxupé", legalName: "Cooperativa Regional de Cafeicultores em Guaxupé Ltda", town: "Guaxupé", state: "MG", bags: 12400, contracts: 18, lastVisit: "2026-05-12" },
   { companyId: "co-carpec", name: "Carpec", legalName: "Carmo Coffees Ltda", town: "Carmo de Minas", state: "MG", bags: 3100, contracts: 6, lastVisit: null },
   { companyId: "co-minasul", name: "Minasul", legalName: "Cooperativa dos Cafeicultores da Zona de Varginha Ltda", town: "Varginha", state: "MG", bags: 8800, contracts: 11, lastVisit: "2025-10-02" },
+  // Greyed: not selling to this client yet.
+  { companyId: "co-daterra", name: "DaTerra", legalName: "DaTerra Atividades Rurais Ltda", town: "Patrocínio", state: "MG", bags: 0, contracts: 0, lastVisit: "2026-08-20", other: { bagsYear: 12800, visits: 3 } },
+  { companyId: "co-expocaccer", name: "Expocaccer", legalName: "Cooperativa dos Cafeicultores do Cerrado Ltda", town: "Patrocínio", state: "MG", bags: 0, contracts: 0, lastVisit: null, other: { bagsYear: 6400, visits: 0 } },
 ];
 
 // Development only: the calendar with sample data, so it can be checked without signing in or a database.
