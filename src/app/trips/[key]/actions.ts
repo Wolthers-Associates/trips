@@ -154,8 +154,38 @@ export async function addVisitAction(key: string, companyId: string, at: BlockAt
   return missing.value ? { ok: false, error: missing.value } : { ok: true };
 }
 
+/**
+ * A supplier ticked in the list: its visit goes after the trip's last block, as soon as the group can be there
+ * from it (the drive worked out), so suppliers can be added one after another. A visit that would end after
+ * 18:00 starts the next morning at 09:00 instead.
+ */
+export async function addNextVisitAction(key: string, companyId: string): Promise<ActionResult> {
+  const missing = await attempt(async () => addVisit(key, companyId, "next"));
+  if (!missing.ok) return missing;
+  return missing.value ? { ok: false, error: missing.value } : { ok: true };
+}
+
+const WORKDAY_START_MIN = 540;
+const WORKDAY_END_MIN = 1080;
+
+const nextDayOf = (d: string) => {
+  const [y, m, dd] = d.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10);
+};
+
+/** The block the trip's main group ends on so far: the latest to end, a drop-off aside. */
+async function lastBlockOf(tripId: string): Promise<PlanItem | undefined> {
+  const trip = await loadTripView(tripId, { kind: "public" });
+  const groupId = trip.groups[0]?.id;
+  const endKey = (i: PlanItem) => `${i.endDay ?? i.day} ${String(i.endMin ?? i.startMin ?? 0).padStart(4, "0")}`;
+  return blocksOfGroup(trip.items, groupId ?? "")
+    .filter((i) => i.kind !== "drive" && i.kind !== "overnight" && i.kind !== "finish" && i.place && i.startMin != null)
+    .sort((a, b) => endKey(a).localeCompare(endKey(b)))
+    .pop();
+}
+
 // Returns a message when the company can't be placed, otherwise nothing.
-async function addVisit(key: string, companyId: string, at: BlockAt): Promise<string | undefined> {
+async function addVisit(key: string, companyId: string, at: BlockAt | "next"): Promise<string | undefined> {
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const admin = createAdminClient();
@@ -172,7 +202,20 @@ async function addVisit(key: string, companyId: string, at: BlockAt): Promise<st
   const displayName = companyDisplayName(c.name, c.fantasy_name);
   if (!located) return `${displayName} has no address or city in sys yet.`;
 
-  const when = await resolveAt(tripId, at, located, DEFAULT_VISIT_MIN);
+  let when: { day: string; groupId: string; start: number; end: number };
+  if (at === "next") {
+    const last = await lastBlockOf(tripId);
+    if (!last) throw new Error("NOTHING_PLANNED");
+    when = await resolveAt(tripId, { afterItemId: last.id }, located, DEFAULT_VISIT_MIN);
+    if (when.start + DEFAULT_VISIT_MIN > WORKDAY_END_MIN) {
+      const day = nextDayOf(when.day);
+      const { data: dates } = await admin.from("trips").select("end_date").eq("id", tripId).single();
+      if (!dates || day > dates.end_date) return `No day left in the trip for ${displayName}. Drag it into a day instead.`;
+      when = { day, groupId: when.groupId, start: WORKDAY_START_MIN, end: WORKDAY_START_MIN + DEFAULT_VISIT_MIN };
+    }
+  } else {
+    when = await resolveAt(tripId, at, located, DEFAULT_VISIT_MIN);
+  }
   const { error } = await admin.from("trip_plan_items").insert({
     trip_id: tripId, group_id: when.groupId, day: when.day, kind: "visit",
     starts_at: formatClock(when.start), ends_at: formatClock(when.end),

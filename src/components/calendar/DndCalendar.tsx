@@ -349,6 +349,9 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     [trip.items],
   );
 
+  // The plan has a block to add a ticked supplier after (a drop-off ends the trip, it doesn't count).
+  const chaining = trip.items.some((i) => i.kind !== "drive" && i.kind !== "overnight" && i.kind !== "finish" && i.place && i.startMin != null);
+
   function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = String(active.id);
     // A short buzz where the phone can, so the finger knows the block has lifted.
@@ -502,6 +505,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   suggestions={suggestions}
                   hosts={hosts}
                   planned={planned}
+                  chaining={chaining}
                 />
               )}
             </SupplierSheet>

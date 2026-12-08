@@ -3,7 +3,7 @@
 import { Fragment, memo, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
-import { planTripAction } from "@/app/trips/[key]/actions";
+import { addNextVisitAction, planTripAction } from "@/app/trips/[key]/actions";
 import { companyDisplayName, companyPlace } from "@/lib/companies/display";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
@@ -57,6 +57,7 @@ function SupplierPanel({
   onTicked,
   peek = false,
   onPlanned,
+  chaining = false,
 }: {
   tripKey: string;
   suggestions: SupplierSuggestion[];
@@ -70,6 +71,8 @@ function SupplierPanel({
   peek?: boolean;
   /** A route was planned. */
   onPlanned?: () => void;
+  /** The plan has blocks already: a supplier ticked goes straight in after the last one. */
+  chaining?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(() => [...new Set(planned.map((p) => p.companyId))]);
@@ -87,6 +90,10 @@ function SupplierPanel({
   const [report, setReport] = useState<string[]>([]);
   const [making, setMaking] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Suppliers being added after the last block, one after another: each goes after the one before it.
+  const [adding, setAdding] = useState<string[]>([]);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const plannedIds = new Set(planned.map((p) => p.companyId));
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -138,10 +145,31 @@ function SupplierPanel({
     setExtra([...extra, { companyId: h.id, name: display, detail: [companyPlace(h.city, h.state), "to introduce"].filter(Boolean).join(" · ") }]);
     setSelected([...selected, h.id]);
     setQuery("");
+    addNext(h.id, display);
   }
-  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+
+  function addNext(id: string, name: string) {
+    if (!chaining || plannedIds.has(id)) return;
+    setAdding((a) => [...a, name]);
+    queue.current = queue.current.then(async () => {
+      const result = await addNextVisitAction(tripKey, id).catch(() => ({ ok: false as const, error: "Something went wrong. Try again, or reload the page." }));
+      setAdding((a) => a.filter((n) => n !== name));
+      if (!result.ok) {
+        setReport([result.error]);
+        setSelected((s) => s.filter((x) => x !== id));
+        return;
+      }
+      setReport([]);
+      router.refresh();
+    });
+  }
+
+  function toggle(id: string) {
+    if (selected.includes(id)) return setSelected((s) => s.filter((x) => x !== id));
+    setSelected((s) => [...s, id]);
+    addNext(id, rows.find((r) => r.companyId === id)?.name ?? "");
+  }
   // The ticked ones are just what's in the plan already: nothing to plan, so a phone doesn't show the button.
-  const plannedIds = new Set(planned.map((p) => p.companyId));
   const upToDate = plannedIds.size > 0 && selected.length === plannedIds.size && selected.every((id) => plannedIds.has(id));
   const offPhone = upToDate || selected.length === 0;
   const planLabel = pending ? "Planning route…" : `Plan route with ${selected.length} supplier${selected.length === 1 ? "" : "s"}`;
@@ -225,6 +253,11 @@ function SupplierPanel({
         <span className="max-[600px]:hidden">{planLabel}</span>
         <span className="hidden max-[600px]:inline">{pending ? "Planning…" : "Plan route"}</span>
       </button>
+      {adding.length > 0 && (
+        <p role="status" className="mt-2 text-[11px] text-cal-ink-3 max-[600px]:order-first max-[600px]:mt-0 max-[600px]:px-4 max-[600px]:pb-2">
+          Adding {adding.join(", ")} after the last stop…
+        </p>
+      )}
       {report.length > 0 && (
         <ul className="mt-2 space-y-1 text-[11px] text-cal-error-ink max-[600px]:order-first max-[600px]:mt-0 max-[600px]:px-4 max-[600px]:pb-2">
           {report.map((r) => <li key={r}>{r}</li>)}

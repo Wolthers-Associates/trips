@@ -23,7 +23,7 @@ vi.mock("@/lib/auth/viewer", () => ({
 }));
 
 import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
-import { addVisitAction, moveItemAction, setFarmNightAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
+import { addNextVisitAction, addVisitAction, moveItemAction, setFarmNightAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
@@ -112,6 +112,40 @@ describe("block actions", () => {
     const fake = seed([prev()]);
     expect(await addVisitAction("K", "c1", { afterItemId: "p" })).toEqual({ ok: true });
     expect(fake.tables.trip_plan_items[1]).toMatchObject({ kind: "visit", starts_at: "09:10", ends_at: "11:10" });
+  });
+
+  describe("a ticked supplier goes after the last block", () => {
+    // The drive is 3h50 (h.durationS).
+    const visit = (over: Record<string, unknown> = {}) =>
+      prev({ id: "v", kind: "visit", starts_at: "09:10", ends_at: "11:10", title: "Cooxupé", company_id: "c9", ...over });
+
+    it("arrives after the drive from the trip's last block, a drop-off aside", async () => {
+      const fake = seed([
+        prev({ id: "early", day: "2026-12-13", kind: "visit", starts_at: "14:00", ends_at: "16:00" }),
+        prev(),
+        visit(),
+        prev({ id: "f", kind: "finish", starts_at: "20:00", ends_at: "20:15" }),
+      ]);
+      expect(await addNextVisitAction("K", "c1")).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.at(-1)).toMatchObject({ kind: "visit", company_id: "c1", day: "2026-12-14", starts_at: "15:05", ends_at: "17:05" });
+    });
+
+    it("starts the next morning at 09:00 when it would end after 18:00", async () => {
+      const fake = seed([visit({ starts_at: "14:00", ends_at: "16:00" })]);
+      expect(await addNextVisitAction("K", "c1")).toEqual({ ok: true });
+      expect(fake.tables.trip_plan_items.at(-1)).toMatchObject({ day: "2026-12-15", starts_at: "09:00", ends_at: "11:00" });
+    });
+
+    it("says so when the trip has no day left", async () => {
+      const fake = seed([visit({ day: "2026-12-18", starts_at: "14:00", ends_at: "16:00" })]);
+      expect(await addNextVisitAction("K", "c1")).toEqual({ ok: false, error: "No day left in the trip for Fazenda Alpha. Drag it into a day instead." });
+      expect(fake.tables.trip_plan_items).toHaveLength(1);
+    });
+
+    it("needs something planned to go after", async () => {
+      seed();
+      expect(await addNextVisitAction("K", "c1")).toEqual({ ok: false, error: "Nothing is planned yet to add it after. Plan route first, or drag it into a day." });
+    });
   });
 
   it("locates a new visit by sys's street fields", async () => {
