@@ -178,6 +178,43 @@ describe("planTrip", () => {
     expect(String(firstVisit.starts_at) > "06:15").toBe(true);
   });
 
+  const flight = { id: "fl1", trip_id: "t1", group_id: "g1", kind: "flight", day: "2027-07-07", end_day: "2027-07-07", starts_at: "10:00", ends_at: "12:00", title: "Flight GRU → CNF", lat: -23.4, lng: -46.5, to_place: { label: "CNF", lat: -19.6, lng: -43.9 } };
+  const ev = { id: "ev1", trip_id: "t1", group_id: "g1", kind: "event", day: "2027-07-07", starts_at: "09:00", ends_at: "17:00", title: "Cup of Excellence", lat: -21.3, lng: -46.7 };
+
+  it("keeps flights, trains and events when it replaces the plan", async () => {
+    const train = { ...flight, id: "tr1", kind: "train", day: "2027-07-08", end_day: "2027-07-08" };
+    const fake = seed([flight, train, ev, { id: "old", trip_id: "t1", group_id: "g1", kind: "visit", day: "2027-07-06" }]);
+    await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    const ids = fake.tables.trip_plan_items.map((r) => r.id);
+    expect(ids).toEqual(expect.arrayContaining(["fl1", "tr1", "ev1"]));
+    expect(ids).not.toContain("old");
+  });
+
+  it("leaves days with a flight or event alone and says so", async () => {
+    const fake = seed([flight]);
+    const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });
+    expect(result.skippedDays).toEqual(["2027-07-07"]);
+    const planned = fake.tables.trip_plan_items.filter((r) => r.id !== "fl1");
+    expect(planned.some((r) => r.day === "2027-07-07")).toBe(false);
+    expect(planned.some((r) => r.kind === "visit")).toBe(true);
+  });
+
+  it("plans nothing and lists every company when all days are taken", async () => {
+    const days = ["2027-07-06", "2027-07-07", "2027-07-08"].map((d, i) => ({ ...ev, id: `e${i}`, day: d }));
+    const fake = seed(days);
+    const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a", "b"], replace: true });
+    expect(result.status).toBe("planned");
+    expect(result.skippedDays).toEqual(["2027-07-06", "2027-07-07", "2027-07-08"]);
+    expect(result.unscheduled.map((u) => u.companyId).sort()).toEqual(["a", "b"]);
+    expect(fake.tables.trip_plan_items.filter((r) => r.kind === "visit")).toHaveLength(0);
+  });
+
+  it("plans a trip with no legs exactly as before", async () => {
+    seed();
+    const result = await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: false });
+    expect(result.skippedDays).toEqual([]);
+  });
+
   it("rebuilds the drives through kept blocks", async () => {
     seed([pickup]);
     await planTrip({ tripId: "t1", groupId: "g1", companyIds: ["a"], replace: true });

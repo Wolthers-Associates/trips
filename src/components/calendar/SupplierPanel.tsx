@@ -9,6 +9,7 @@ import { SYS_COMPANIES_URL } from "@/components/shell/menu";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
+import { skippedDaysNote } from "@/lib/trips/format";
 import CompanyGroupList from "./CompanyGroupList";
 import SupplierHover from "./SupplierHover";
 
@@ -127,6 +128,7 @@ export default function SupplierPanel({
       setReport([
         ...planned.unlocated.map((u) => `${u.name}: needs location (no address or city in sys)`),
         ...planned.unscheduled.map((u) => `${u.name}: didn't fit in the trip's days`),
+        ...(planned.skippedDays.length ? [skippedDaysNote(planned.skippedDays)] : []),
       ]);
       router.refresh();
     });

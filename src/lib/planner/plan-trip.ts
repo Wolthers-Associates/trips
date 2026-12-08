@@ -7,7 +7,8 @@ import { computeDurationMatrix, type LatLng } from "@/lib/routing/google";
 import { estimateLeg, getLeg } from "@/lib/routing/legs";
 import { formatClock } from "@/lib/trips/format";
 import { loadTripView } from "@/lib/trips/load";
-import { isPlaceKind, type Place } from "@/lib/trips/types";
+import { itemsOnDay } from "@/lib/trips/segments";
+import { isLegKind, isPlaceKind, type Place } from "@/lib/trips/types";
 import { planFrame } from "./anchors";
 import { blocksOfGroup } from "./membership";
 import { orderStops } from "./order";
@@ -20,6 +21,8 @@ export interface PlanTripResult {
   status: "planned" | "needs_confirm";
   unlocated: { companyId: string; name: string }[];
   unscheduled: { companyId: string; name: string }[];
+  /** Days holding a flight, train or event: Plan route leaves them as they are. */
+  skippedDays: string[];
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -127,7 +130,7 @@ export async function planTrip(args: {
     .select("id, kind, day, company_id, status, status_note, place_id, host_contact_id")
     .eq("group_id", groupId);
   const previous: any[] = existing ?? [];
-  if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [] };
+  if (previous.length > 0 && !replace) return { status: "needs_confirm", unlocated: [], unscheduled: [], skippedDays: [] };
 
   // A new route must not undo work already done: supplier answers stay with
   // their company, and nights with a chosen hotel stay as they are.
@@ -142,8 +145,10 @@ export async function planTrip(args: {
   const hosts = new Map<string, string>(
     previous.filter((r) => r.kind === "visit" && r.company_id && r.host_contact_id).map((r) => [r.company_id, r.host_contact_id]),
   );
-  // Hand-placed pickups, stops and drop-offs are never replaced.
-  const oldIds: string[] = previous.filter((r) => !keptNights.includes(r) && !isPlaceKind(r.kind)).map((r) => r.id);
+  // Hand-placed pickups, stops and drop-offs, and flights, trains and events, are never replaced.
+  const oldIds: string[] = previous
+    .filter((r) => !keptNights.includes(r) && !isPlaceKind(r.kind) && !isLegKind(r.kind) && r.kind !== "event")
+    .map((r) => r.id);
 
   const { data: trip } = await admin
     .from("trips")
@@ -156,6 +161,9 @@ export async function planTrip(args: {
     ? planFrame(groupBlocks, { startDate: trip.start_date, endDate: trip.end_date, startPlace: trip.start_place ?? null, endPlace: trip.end_place ?? null })
     : null;
   if (!frame) throw new Error("TRIP_HAS_NO_START");
+  // A day with a flight, train or event is left as it is.
+  const skippedDays = frame.days.filter((d) => itemsOnDay(groupBlocks, d).some((i) => isLegKind(i.kind) || i.kind === "event"));
+  const planDays = frame.days.filter((d) => !skippedDays.includes(d));
   const start: Place = frame.origin;
   const end: Place = frame.destination;
 
@@ -173,6 +181,10 @@ export async function planTrip(args: {
     return [{ id: c.id, label: companyDisplayName(c.name, c.fantasyName), town: at.town, lat: at.lat, lng: at.lng, visitMin: DEFAULT_VISIT_MIN, companyId: c.id, precision: at.precision }];
   });
 
+  if (planDays.length === 0) {
+    return { status: "planned", unlocated, unscheduled: stops.map((s) => ({ companyId: s.id, name: s.label })), skippedDays };
+  }
+
   const matrix = await durations([start, ...stops, end]);
   const order = orderStops(matrix);
   const ordered = order.map((i) => stops[i]);
@@ -182,7 +194,7 @@ export async function planTrip(args: {
   const legs = await Promise.all(points.slice(1).map((to, i) => getLeg(points[i], to)));
 
   const schedule = buildSchedule({
-    days: frame.days,
+    days: planDays,
     start,
     end,
     stops: ordered,
@@ -231,5 +243,6 @@ export async function planTrip(args: {
     status: "planned",
     unlocated,
     unscheduled: schedule.unscheduled.map((s) => ({ companyId: s.id, name: s.label })),
+    skippedDays,
   };
 }

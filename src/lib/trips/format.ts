@@ -27,6 +27,15 @@ export function formatShortDate(day: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** What Plan route says about the days it left alone, e.g. "Wed 16 Sep has a flight or event, so Plan route left it as it is". */
+export function skippedDaysNote(days: string[]): string {
+  const names = days.map(formatShortDate);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  return days.length === 1
+    ? `${list} has a flight or event, so Plan route left it as it is`
+    : `${list} have a flight or event, so Plan route left them as they are`;
+}
+
 /** "Mon, 14 Dec" */
 export function formatDayDate(day: string): string {
   const d = utcDate(day);

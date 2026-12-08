@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, formatShortWhen, formatWhen, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, skippedDaysNote, formatShortWhen, formatWhen, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -72,5 +72,13 @@ describe("formatShortWhen", () => {
 describe("formatDayDate", () => {
   it("reads like Mon, 14 Dec", () => {
     expect(formatDayDate("2026-12-14")).toBe("Mon, 14 Dec");
+  });
+});
+
+describe("skippedDaysNote", () => {
+  it("words one, two and three days", () => {
+    expect(skippedDaysNote(["2027-07-06"])).toBe("Tue 6 Jul has a flight or event, so Plan route left it as it is");
+    expect(skippedDaysNote(["2027-07-06", "2027-07-09"])).toBe("Tue 6 Jul and Fri 9 Jul have a flight or event, so Plan route left them as they are");
+    expect(skippedDaysNote(["2027-07-06", "2027-07-07", "2027-07-09"])).toBe("Tue 6 Jul, Wed 7 Jul and Fri 9 Jul have a flight or event, so Plan route left them as they are");
   });
 });
