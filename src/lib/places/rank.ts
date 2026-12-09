@@ -1,5 +1,6 @@
 import type { LatLng } from "@/lib/routing/google";
 import { haversineKm } from "@/lib/routing/point-key";
+import type { Period } from "./hours";
 
 export interface PlaceHit {
   placeId: string;
@@ -9,9 +10,12 @@ export interface PlaceHit {
   lng: number;
   rating: number | null;
   ratingCount: number;
+  /** Regular opening hours, when Google has them. */
+  hours?: Period[] | null;
 }
 
-export type RankedPlace = PlaceHit & { usedCount: number; distanceKm: number };
+/** `closed`: why it's usually shut at the meal's time ("Closed Sundays"), for a restaurant found by name. */
+export type RankedPlace = PlaceHit & { usedCount: number; distanceKm: number; closed?: string | null };
 
 // Places Wolthers has stayed or eaten at before come first, then the best
 // rated, then the closest.

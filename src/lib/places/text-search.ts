@@ -1,10 +1,11 @@
 import type { LatLng } from "@/lib/routing/google";
 import { logPlacesFailure } from "./log";
 import type { PlaceHit } from "./rank";
+import { parsePeriods } from "./hours";
 
 const TEXT_URL = "https://places.googleapis.com/v1/places:searchText";
 const FIELD_MASK =
-  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents,places.types";
+  "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.addressComponents,places.types,places.regularOpeningHours";
 
 /** `zone`: the IANA zone where the place is, added by the server action (tz-lookup stays off the client). */
 export type TextHit = PlaceHit & { town: string | null; types?: string[]; zone?: string | null };
@@ -62,5 +63,6 @@ export async function searchPlacesText(
       ratingCount: p.userRatingCount ?? 0,
       town: townOf(p.addressComponents),
       types: Array.isArray(p.types) ? p.types : [],
+      hours: parsePeriods(p.regularOpeningHours),
     }));
 }

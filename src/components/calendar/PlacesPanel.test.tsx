@@ -58,6 +58,12 @@ describe("PlacesPanel", () => {
     expect(setOvernightAction).toHaveBeenCalledWith("K", "g1", "2026-12-13", place);
   });
 
+  it("marks a restaurant usually shut at the meal's time", async () => {
+    suggestPlacesAction.mockResolvedValueOnce({ ok: true, value: [{ ...place, name: "Cantina", closed: "Closed Mondays" } as typeof place] });
+    renderPanel({ kind: "meal", day: "2026-12-14", itemId: "m", startMin: 1110 });
+    expect(await screen.findByText("Closed Mondays")).toHaveClass("text-cal-error-ink");
+  });
+
   it("shows no Hotels.com link for lunch", async () => {
     renderPanel({ kind: "meal", day: "2026-12-13", itemId: "i1", startMin: 19 * 60 });
     expect(screen.getByRole("heading").textContent).toBe("Dinner · Sun 13 Dec");

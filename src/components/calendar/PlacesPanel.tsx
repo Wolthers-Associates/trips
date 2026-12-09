@@ -28,6 +28,7 @@ function PlaceRow({ place, hotelsUrl, onPick, withAddress }: { place: RankedPlac
       <button {...listeners} {...attributes} onClick={onPick} className="min-w-0 flex-1 px-2 py-1.5 text-left">
         <p className="truncate text-base font-semibold sm:text-xs">{place.name}</p>
         <p className="truncate text-sm text-cal-ink-3 sm:text-[11px]">{detail(place, withAddress)}</p>
+        {place.closed && <p className="truncate text-sm text-cal-error-ink sm:text-[11px]">{place.closed}</p>}
       </button>
       {hotelsUrl && (
         <a

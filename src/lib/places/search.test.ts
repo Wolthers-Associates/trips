@@ -8,7 +8,7 @@ describe("searchPlaces", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        places: [{ id: "p1", displayName: { text: "Hotel Guaxupé" }, formattedAddress: "Centro", location: { latitude: -21.3, longitude: -46.7 }, rating: 4.4, userRatingCount: 210 }],
+        places: [{ id: "p1", displayName: { text: "Hotel Guaxupé" }, formattedAddress: "Centro", location: { latitude: -21.3, longitude: -46.7 }, rating: 4.4, userRatingCount: 210, regularOpeningHours: { periods: [{ open: { day: 0, hour: 0, minute: 0 } }] } }],
       }),
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -16,7 +16,8 @@ describe("searchPlaces", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.includedTypes).toEqual(["lodging"]);
     expect(body.locationRestriction.circle.radius).toBe(15000);
-    expect(hits).toEqual([{ placeId: "p1", name: "Hotel Guaxupé", address: "Centro", lat: -21.3, lng: -46.7, rating: 4.4, ratingCount: 210 }]);
+    expect(hits).toEqual([{ placeId: "p1", name: "Hotel Guaxupé", address: "Centro", lat: -21.3, lng: -46.7, rating: 4.4, ratingCount: 210, hours: [{ open: { day: 0, hour: 0, minute: 0 }, close: null }] }]);
+    expect(fetchMock.mock.calls[0][1].headers["X-Goog-FieldMask"]).toContain("places.regularOpeningHours");
   });
 
   it("asks for restaurants within 8 km for lunch, and returns nothing on error", async () => {
