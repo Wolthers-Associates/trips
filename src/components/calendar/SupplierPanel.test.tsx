@@ -4,12 +4,60 @@ import { afterEach, beforeEach } from "vitest";
 import { DndContext } from "@dnd-kit/core";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/trips/[key]/actions", () => ({ planTripAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/actions", () => ({ planTripAction: vi.fn(), addNextVisitAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
 
-import { planTripAction } from "@/app/trips/[key]/actions";
+import { addNextVisitAction, planTripAction } from "@/app/trips/[key]/actions";
 import { createCompanyAction } from "@/app/trips/[key]/company-actions";
 import SupplierPanel from "./SupplierPanel";
+
+const twoSuppliers = [
+  { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé", state: "MG", bags: 8200, contracts: 3, lastVisit: null },
+  { companyId: "b", name: "Carpec", legalName: "Carpec", town: "Carmo do Paranaíba", state: "MG", bags: 640, contracts: 1, lastVisit: null },
+  { companyId: "c", name: "Veloso", legalName: "Veloso", town: "Carmo do Paranaíba", state: "MG", bags: 3520, contracts: 1, lastVisit: null },
+];
+
+describe("SupplierPanel: a tick adds the next visit", () => {
+  afterEach(() => vi.mocked(addNextVisitAction).mockReset());
+
+  it("adds a ticked supplier after the last stop, one at a time, once the plan has blocks", async () => {
+    const calls: string[] = [];
+    let release: () => void = () => {};
+    vi.mocked(addNextVisitAction).mockImplementation(async (_k, id) => {
+      calls.push(`start ${id}`);
+      if (id === "b") await new Promise<void>((r) => (release = r));
+      calls.push(`end ${id}`);
+      return { ok: true };
+    });
+    render(<DndContext><SupplierPanel tripKey="K" suggestions={twoSuppliers} planned={[{ companyId: "a", name: "Cooxupé" }]} chaining /></DndContext>);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Include Carpec"));
+      fireEvent.click(screen.getByLabelText("Include Veloso"));
+    });
+    expect(screen.getByText("Adding Carpec, Veloso after the last stop…")).toBeInTheDocument();
+    // Veloso waits for Carpec, so it goes after it.
+    expect(calls).toEqual(["start b"]);
+    await act(async () => release());
+    expect(calls).toEqual(["start b", "end b", "start c", "end c"]);
+    expect(addNextVisitAction).toHaveBeenCalledWith("K", "c");
+    expect(screen.queryByText(/after the last stop/)).toBeNull();
+  });
+
+  it("unticks and says why when it can't be added", async () => {
+    vi.mocked(addNextVisitAction).mockResolvedValue({ ok: false, error: "No day left in the trip for Carpec. Drag it into a day instead." });
+    render(<DndContext><SupplierPanel tripKey="K" suggestions={twoSuppliers} planned={[{ companyId: "a", name: "Cooxupé" }]} chaining /></DndContext>);
+    await act(async () => fireEvent.click(screen.getByLabelText("Include Carpec")));
+    expect(screen.getByText("No day left in the trip for Carpec. Drag it into a day instead.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Include Carpec")).not.toBeChecked();
+  });
+
+  it("only ticks for Plan route while nothing is planned", async () => {
+    render(<DndContext><SupplierPanel tripKey="K" suggestions={twoSuppliers} /></DndContext>);
+    await act(async () => fireEvent.click(screen.getByLabelText("Include Carpec")));
+    expect(addNextVisitAction).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Include Carpec")).toBeChecked();
+  });
+});
 
 describe("SupplierPanel", () => {
   it("pins Plan route outside the scrolling list", () => {

@@ -1,3 +1,4 @@
+import { shortMealDriveIds } from "@/lib/planner/drives";
 import { driveDetail, driveHeadline, eventRange, isWalk, legDayText, visitDuration } from "@/lib/trips/describe";
 import { formatClock, formatDayHeading, formatKm, formatShortDate, tripDays } from "@/lib/trips/format";
 import { formatWeather, WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
@@ -112,7 +113,8 @@ export function renderOverviewEmail(
     html.push(
       `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}${forecastHtml}</td></tr>`,
     );
-    const dayItems = itemsOnDay(items, day).sort(byTime);
+    const quiet = shortMealDriveIds(itemsOnDay(trip.items, day));
+    const dayItems = itemsOnDay(items, day).filter((i) => !quiet.has(i.id)).sort(byTime);
     const groups = split ? trip.groups.filter((g) => dayItems.some((i) => i.groupId === g.id)) : [null];
     for (const group of groups) {
       const rows = dayItems.filter((i) => !group || i.groupId === group.id).flatMap((i) => lines(i, items.find((x) => x.id === i.id) ?? i));

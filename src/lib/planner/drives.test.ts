@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
 import { legKey } from "@/lib/routing/point-key";
 import type { Leg } from "@/lib/routing/google";
-import { arriveByMin, CHECK_IN_MIN, entryPlace, exitPlace, layoutDrives, neededLegs, placedBlocks } from "./drives";
+import { arriveByMin, CHECK_IN_MIN, entryPlace, exitPlace, layoutDrives, neededLegs, placedBlocks, shortMealDriveIds } from "./drives";
 
 const k = (a: { lat: number; lng: number }, b: { lat: number; lng: number }, mode = "drive") => `${mode}:${legKey(a, b)}`;
 const leg = (minutes: number, km: number): Leg => ({ distanceM: km * 1000, durationS: minutes * 60, roadNames: ["Fernão Dias"], polyline: "p", isEstimate: false });
@@ -21,6 +21,26 @@ describe("layoutDrives", () => {
     const drives = layoutDrives(visits, null, null, legs);
     expect(drives).toHaveLength(1);
     expect(drives[0]).toMatchObject({ kind: "drive", startMin: 600, endMin: 765, title: "Depart for Varginha", roadNames: ["Fernão Dias"] });
+  });
+
+  it("drives to a meal so as to arrive when it starts, never before the visit ends", () => {
+    const dinner = item({ id: "d", kind: "meal", startMin: 1140, endMin: 1230, title: "Dinner", place: hotel });
+    const day = [visits[1], dinner];
+    expect(layoutDrives(day, null, null, new Map([[k(exporter, hotel), leg(5, 3)]]))[0]).toMatchObject({ startMin: 1135, endMin: 1140 });
+    // Longer than the gap: it leaves when the visit ends.
+    expect(layoutDrives(day, null, null, new Map([[k(exporter, hotel), leg(165, 190)]]))[0]).toMatchObject({ startMin: 990, endMin: 1155 });
+  });
+
+  it("finds the drives to a meal under half an hour, per group", () => {
+    const lunch = item({ id: "l", kind: "meal", startMin: 720, endMin: 780, title: "Lunch", place: hotel });
+    const toLunch = item({ id: "dl", kind: "drive", startMin: 710, endMin: 720, durationS: 600, sort: 1 });
+    const toExporter = item({ id: "de", kind: "drive", startMin: 795, endMin: 810, durationS: 900, sort: 2 });
+    const day = [visits[0], lunch, visits[1], toLunch, toExporter];
+    expect([...shortMealDriveIds(day)]).toEqual(["dl"]);
+    expect([...shortMealDriveIds(day.map((i) => (i.id === "dl" ? { ...i, durationS: 1800 } : i)))]).toEqual([]);
+    // Another group's blocks don't move the index.
+    const other = item({ id: "o", groupId: "g2", kind: "visit", startMin: 300, endMin: 360, title: "Other", place: farm });
+    expect([...shortMealDriveIds([other, ...day])]).toEqual(["dl"]);
   });
 
   it("adds a morning drive that arrives for the first visit", () => {

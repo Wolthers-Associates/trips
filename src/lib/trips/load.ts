@@ -1,3 +1,4 @@
+import { farmNightTitle } from "./farm-night";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Viewer } from "@/lib/auth/viewer";
 import { clientAccess } from "@/lib/auth/client-access";
@@ -39,7 +40,12 @@ function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
     kind: row.kind,
     startMin: timeToMin(row.starts_at),
     endMin: timeToMin(row.ends_at),
-    title: row.companies ? companyDisplayName(row.companies.name, row.companies.fantasy_name) || row.title : row.title,
+    // A night at a farm carries the farm's company: its title stays a night's, in the company's current name.
+    title: row.companies
+      ? row.kind === "overnight"
+        ? farmNightTitle(companyDisplayName(row.companies.name, row.companies.fantasy_name))
+        : companyDisplayName(row.companies.name, row.companies.fantasy_name) || row.title
+      : row.title,
     subtitle: row.subtitle ?? null,
     companyId: row.company_id ?? null,
     place,

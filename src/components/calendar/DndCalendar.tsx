@@ -7,6 +7,7 @@ import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } 
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings, nightTown } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
+import { farmChoices } from "@/lib/trips/farm-night";
 import { GRID, gridHours, minutesAt } from "@/lib/planner/layout";
 import type { SupplierSuggestion } from "@/lib/suppliers/suggest";
 import { formatClock, formatShortDate, tripDays } from "@/lib/trips/format";
@@ -296,6 +297,9 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     view.kind === "find" && view.purpose.kind === "hotel"
       ? nightTown(blocksOfGroup(trip.items, view.purpose.groupId), view.purpose.day)
       : null;
+  // The farms the night could be at: that day's and the next day's suppliers.
+  const farms =
+    view.kind === "find" && view.purpose.kind === "hotel" ? farmChoices(blocksOfGroup(trip.items, view.purpose.groupId), view.purpose.day) : [];
   // Stable between renders, so PlacesPanel only searches again when the view changes.
   const placeTarget = useMemo<PlaceTarget | null>(() => {
     if (view.kind === "meal") return view;
@@ -344,6 +348,9 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     () => trip.items.flatMap((i) => (i.kind === "visit" && i.companyId ? [{ companyId: i.companyId, name: i.title }] : [])),
     [trip.items],
   );
+
+  // The plan has a block to add a ticked supplier after (a drop-off ends the trip, it doesn't count).
+  const chaining = trip.items.some((i) => i.kind !== "drive" && i.kind !== "overnight" && i.kind !== "finish" && i.place && i.startMin != null);
 
   function onDragStart({ active, activatorEvent }: DragStartEvent) {
     const id = String(active.id);
@@ -476,6 +483,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                 tripKey={trip.key}
                 purpose={view.purpose}
                 adults={adults}
+                farms={farms}
                 onDone={(added) => {
                   toSuppliers();
                   if (added) setJustAdded(added.id);
@@ -497,6 +505,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   suggestions={suggestions}
                   hosts={hosts}
                   planned={planned}
+                  chaining={chaining}
                 />
               )}
             </SupplierSheet>
