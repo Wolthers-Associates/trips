@@ -300,17 +300,15 @@ describe("CalendarPage", () => {
     });
   });
 
-  it("Choose hotel opens the hotel view in the drawer and ← Suppliers returns", () => {
+  it("Choose hotel opens the hotel panel at the mouse, the suppliers staying in the drawer, and Close shuts it", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
-    expect(screen.queryByRole("button", { name: "← Suppliers" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Overnight: Hotel Guaxupé" }));
-    expect(screen.getByRole("heading", { name: "Hotel for this night · Tue 6 Jul" })).toBeInTheDocument();
-    const list = screen.getByRole("heading", { name: "Suggested suppliers", hidden: true });
-    expect(list).toBeInTheDocument();
-    expect(list.closest("[hidden]")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "← Suppliers" }));
-    expect(screen.queryByRole("heading", { name: /Hotel for this night/ })).toBeNull();
+    const panel = screen.getByRole("dialog", { name: "Night · Tue 6 Jul" });
+    expect(panel).toContainElement(screen.getByRole("heading", { name: "Hotel for this night · Tue 6 Jul" }));
+    expect(screen.queryByRole("button", { name: "← Suppliers" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Suggested suppliers" }).closest("[hidden]")).toBeNull();
+    fireEvent.click(within(panel).getAllByRole("button", { name: "Close" })[0]);
+    expect(screen.queryByRole("heading", { name: /Hotel for this night/ })).toBeNull();
   });
 
   describe("the right-click menu", () => {
