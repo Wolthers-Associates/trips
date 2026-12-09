@@ -1,6 +1,7 @@
 import type { LatLng } from "@/lib/routing/google";
 import { logPlacesFailure } from "./log";
 import type { PlaceHit } from "./rank";
+import { parsePeriods } from "./hours";
 
 const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
 const KINDS = {
@@ -20,7 +21,7 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": process.env.GOOGLE_MAPS_SERVER_KEY ?? "",
-        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount",
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours",
       },
       body: JSON.stringify({
         includedTypes,
@@ -43,6 +44,7 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
       lng: p.location?.longitude,
       rating: p.rating ?? null,
       ratingCount: p.userRatingCount ?? 0,
+      hours: parsePeriods(p.regularOpeningHours),
     }));
   } catch (e) {
     await logPlacesFailure("Places nearby search", e);

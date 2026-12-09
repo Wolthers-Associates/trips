@@ -78,7 +78,7 @@ export function usePlanMenus({
       else if (action === "add-meal")
         run(
           () => addMealAction(trip.key, day, startMin),
-          (added) => added && show({ kind: "meal", day, itemId: added.id, startMin }),
+          (added) => added && show({ kind: "meal", day, itemId: added.id, startMin, at }),
         );
     });
   }

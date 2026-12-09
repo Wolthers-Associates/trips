@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import SelectionPanel from "./SelectionPanel";
+import { PointerSheet } from "./PhoneSheet";
 import { besidePointer, clearOf } from "./useOpenAtPointer";
 
 const clickAt = (x: number, y: number) =>
@@ -102,5 +103,40 @@ describe("SelectionPanel beside the click", () => {
     clickAt(500, 300);
     vi.setSystemTime(Date.now() + 5000);
     expect(open().style.left).toBe("");
+  });
+});
+
+describe("PointerSheet, a hotel or restaurant panel", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  const openSheet = (at?: { x: number; y: number }) => {
+    render(
+      <PointerSheet label="Restaurants · Sun 13 Dec" at={at} onClose={() => {}}>
+        <p>Dom na Brasa</p>
+      </PointerSheet>,
+    );
+    return screen.getByRole("dialog", { name: "Restaurants · Sun 13 Dec" });
+  };
+
+  it("opens where the click was", () => {
+    screenIs(true);
+    clickAt(500, 300);
+    expect(openSheet().style.left).toBe("512px");
+  });
+
+  it("opens at the click that asked for it, when it opens only after a save", () => {
+    screenIs(true);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    clickAt(900, 300);
+    vi.setSystemTime(Date.now() + 5000);
+    expect(openSheet({ x: 500, y: 300 }).style.left).toBe("512px");
+  });
+
+  it("on a phone stays the bottom sheet", () => {
+    screenIs(false);
+    expect(openSheet({ x: 500, y: 300 }).style.left).toBe("");
   });
 });

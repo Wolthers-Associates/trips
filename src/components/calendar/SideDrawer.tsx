@@ -8,7 +8,7 @@ import type { FindPurpose } from "./FindPlacePanel";
 export type DrawerView =
   | { kind: "suppliers" }
   | { kind: "find"; purpose: FindPurpose }
-  | { kind: "meal"; day: string; itemId: string; startMin: number }
+  | { kind: "meal"; day: string; itemId: string; startMin: number; at?: { x: number; y: number } }
   | { kind: "leg"; day: string; startMin?: number; afterItemId?: string; afterTitle?: string; item?: PlanItem }
   | { kind: "event"; day: string; startMin: number; item?: PlanItem };
 

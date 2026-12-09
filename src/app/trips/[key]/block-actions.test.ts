@@ -487,6 +487,30 @@ describe("block actions", () => {
       spy.mockRestore();
     });
 
+    // The 14th is a Monday; dinner is at 18:30.
+    const tueToSun = [0, 2, 3, 4, 5, 6].map((day) => ({ open: { day, hour: 11, minute: 0 }, close: { day, hour: 23, minute: 0 } }));
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ open: { day, hour: 11, minute: 0 }, close: { day, hour: 23, minute: 0 } }));
+    const lunchOnly = [1].map((day) => ({ open: { day, hour: 11, minute: 0 }, close: { day, hour: 15, minute: 0 } }));
+
+    it("leaves out restaurants usually shut at the meal's time, keeping those with no hours", async () => {
+      const place = (placeId: string, hours: unknown) => ({ placeId, name: placeId, address: "", lat: -21.3, lng: -46.7, rating: 4, ratingCount: 9, hours });
+      h.searchPlaces.mockResolvedValueOnce([place("shut-mondays", tueToSun), place("open", everyDay), place("lunch-only", lunchOnly), place("unknown", null)] as never);
+      seed(day());
+      const res = await suggestPlacesAction("K", { kind: "meal", day: "2026-12-14", itemId: "m", startMin: 1110 });
+      expect(res.ok && res.value!.map((p) => p.placeId).sort()).toEqual(["open", "unknown"]);
+    });
+
+    it("says when a restaurant found by name is usually shut then", async () => {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        json: async () => ({ places: [{ id: "r1", displayName: { text: "Cantina" }, location: { latitude: -21.31, longitude: -46.7 }, regularOpeningHours: { periods: tueToSun } }] }),
+      } as Response);
+      seed(day());
+      const res = await suggestPlacesAction("K", { kind: "meal", day: "2026-12-14", itemId: "m", startMin: 1110 }, "cantina");
+      expect(res).toMatchObject({ ok: true, value: [{ placeId: "r1", closed: "Closed Mondays" }] });
+      spy.mockRestore();
+    });
+
     it("names the meal by its time when the restaurant is picked", async () => {
       const fake = seed(day());
       const hit = { placeId: "r1", name: "Cantina", address: "a", lat: -21.3, lng: -46.7, rating: null, ratingCount: 0 };

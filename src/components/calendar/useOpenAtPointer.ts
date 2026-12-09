@@ -45,10 +45,12 @@ export function clearOf(at: { left: number; top: number }, w: number, h: number,
  * is), kept on screen as the panel grows or the window changes. Undefined on a phone, or when no click opened
  * it: the panel keeps its own corner.
  */
-export function useOpenAtPointer(ref: RefObject<HTMLElement | null>): React.CSSProperties | undefined {
+export function useOpenAtPointer(ref: RefObject<HTMLElement | null>, at?: { x: number; y: number } | null): React.CSSProperties | undefined {
+  // `at`: the click that asked for the panel, when it opens only after a save (Dinner here, then the restaurants).
   const [anchor] = useState(() => {
-    if (!last || Date.now() - last.at > FRESH_MS) return null;
     if (typeof window.matchMedia !== "function" || !window.matchMedia(FLOATS).matches) return null;
+    if (at) return at;
+    if (!last || Date.now() - last.at > FRESH_MS) return null;
     return { x: last.x, y: last.y };
   });
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);

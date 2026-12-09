@@ -18,6 +18,7 @@ import { daysAround } from "@/lib/planner/days-around";
 import { rankPlaces, type PlaceHit, type RankedPlace } from "@/lib/places/rank";
 import { searchPlaces } from "@/lib/places/search";
 import { searchPlacesText } from "@/lib/places/text-search";
+import { closedNote, openAt, weekdayOf } from "@/lib/places/hours";
 import { haversineKm } from "@/lib/routing/point-key";
 import type { LatLng } from "@/lib/routing/google";
 import { formatClock } from "@/lib/trips/format";
@@ -539,19 +540,24 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget, quer
     const after = (b: PlanItem | undefined) => (b ? exitPlace(b) : undefined);
     let near: LatLng | null | undefined;
     let search: "hotel" | "breakfast" | "lunch" | "dinner" = "hotel";
+    // A meal's weekday and time: a restaurant usually shut then isn't suggested, and one found by name says so.
+    let when: { weekday: number; minute: number } | null = null;
     if (target.kind === "hotel") {
       near = after(blocksOfGroup(day, target.groupId).pop());
     } else {
       const meal = trip.items.find((i) => i.id === target.itemId);
       if (!meal || meal.startMin == null) return [];
       search = mealName(meal.startMin).toLowerCase() as typeof search;
+      when = { weekday: weekdayOf(meal.day), minute: meal.startMin };
       near = meal.place ?? placeAt(blocksOfGroup(trip.items, meal.groupId), meal.day, meal.startMin, trip);
     }
     const text = query?.trim() ?? "";
     if (target.kind === "meal" && text.length >= 3) {
       const hits = await searchPlacesText(text, { lodging: false, bias: near ?? null });
       // No spot to measure from: no distance (-1).
-      return hits.map((h) => ({ ...h, usedCount: 0, distanceKm: near ? haversineKm(near, h) : -1 }));
+      return hits.map((h) => ({
+        ...h, usedCount: 0, distanceKm: near ? haversineKm(near, h) : -1, closed: when ? closedNote(h.hours, when.weekday, when.minute) : null,
+      }));
     }
     if (!near) return [];
 
@@ -562,7 +568,8 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget, quer
     const counts: Record<string, number> = {};
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const row of (used ?? []) as any[]) if (row.place_id) counts[row.place_id] = (counts[row.place_id] ?? 0) + 1;
-    return rankPlaces(await searchPlaces(search, near), counts, near);
+    const ranked = rankPlaces(await searchPlaces(search, near), counts, near);
+    return when ? ranked.filter((h) => openAt(h.hours, when.weekday, when.minute) !== false) : ranked;
   });
 }
 

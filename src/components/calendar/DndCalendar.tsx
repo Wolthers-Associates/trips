@@ -17,7 +17,7 @@ import EventPanel from "./EventPanel";
 import PlacesPanel from "./PlacesPanel";
 import FindPlacePanel from "./FindPlacePanel";
 import LegPanel from "./LegPanel";
-import PhoneSheet from "./PhoneSheet";
+import PhoneSheet, { PointerSheet } from "./PhoneSheet";
 import PlanBlock from "./PlanBlock";
 import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
@@ -274,7 +274,9 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // The Add a leg and Add an event sheets float over the calendar, like a block's edit panel: the drawer under
   // them keeps the suppliers.
   const sheet = view.kind === "leg" || view.kind === "event" ? view : null;
-  const drawer = sheet ? "suppliers" : view.kind;
+  // A restaurant or a night's hotel opens at the mouse (PointerSheet), the drawer keeping the suppliers too.
+  const floating = view.kind === "meal" || (view.kind === "find" && view.purpose.kind === "hotel");
+  const drawer = sheet || floating ? "suppliers" : view.kind;
   const [folded, setFolded] = useDrawerFolded();
   const drawerRef = useRef<HTMLElement>(null);
   // Opens a view in the drawer, unfolding it. From 640px to 1024px the drawer sits under
@@ -282,7 +284,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
   // On a phone the view opens in a drawer over the bottom half of the calendar (PhoneSheet) instead.
   function show(next: DrawerView) {
     setView(next);
-    if (next.kind === "leg" || next.kind === "event") return;
+    if (next.kind === "leg" || next.kind === "event" || next.kind === "meal" || (next.kind === "find" && next.purpose.kind === "hotel")) return;
     setFolded(false);
     if (typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 1024px)").matches) return;
     if (window.matchMedia("(max-width: 639px)").matches) return;
@@ -302,7 +304,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     view.kind === "find" && view.purpose.kind === "hotel" ? farmChoices(blocksOfGroup(trip.items, view.purpose.groupId), view.purpose.day) : [];
   // Stable between renders, so PlacesPanel only searches again when the view changes.
   const placeTarget = useMemo<PlaceTarget | null>(() => {
-    if (view.kind === "meal") return view;
+    if (view.kind === "meal") return { kind: "meal", day: view.day, itemId: view.itemId, startMin: view.startMin };
     if (view.kind === "find" && view.purpose.kind === "hotel") return { kind: "hotel", day: view.purpose.day, groupId: view.purpose.groupId };
     return null;
   }, [view]);
@@ -471,12 +473,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
           />
         </div>
         <SideDrawer ref={drawerRef} folded={folded} onFold={setFolded} back={drawer === "suppliers" ? null : toSuppliers}>
-          {view.kind === "meal" && placeTarget && (
-            <PhoneSheet onClose={toSuppliers}>
-              <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
-            </PhoneSheet>
-          )}
-          {view.kind === "find" && (
+          {view.kind === "find" && !floating && (
             <PhoneSheet onClose={toSuppliers}>
               <FindPlacePanel
                 key={JSON.stringify(view.purpose)}
@@ -514,6 +511,24 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
         </SideDrawer>
       </div>
       {/* Keyed by visit: opening another visit starts its popover afresh, with that visit's status and host. */}
+      {view.kind === "meal" && placeTarget && (
+        <PointerSheet key={view.itemId} label={`Restaurants · ${formatShortDate(view.day)}`} at={view.at} onClose={toSuppliers}>
+          <PlacesPanel tripKey={trip.key} target={placeTarget} town={null} adults={adults} onClose={toSuppliers} />
+        </PointerSheet>
+      )}
+      {view.kind === "find" && floating && (
+        <PointerSheet key={JSON.stringify(view.purpose)} label={`Night · ${formatShortDate(view.purpose.day)}`} onClose={toSuppliers}>
+          <FindPlacePanel
+            tripKey={trip.key}
+            purpose={view.purpose}
+            adults={adults}
+            farms={farms}
+            onDone={toSuppliers}
+          >
+            {placeTarget?.kind === "hotel" && <PlacesPanel tripKey={trip.key} target={placeTarget} town={placeTown} adults={adults} onClose={toSuppliers} />}
+          </FindPlacePanel>
+        </PointerSheet>
+      )}
       {open && <VisitPopover key={open.id} item={currentItem(trip.items, open)} tripKey={trip.key} timeZone={currentItem(trip.items, open).zone ?? timeZone} onClose={() => setOpen(null)} />}
       {sheet?.kind === "leg" && (
         <LegPanel

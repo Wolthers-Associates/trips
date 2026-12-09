@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useOpenAtPointer } from "./useOpenAtPointer";
 
 /** How far down the handle has to be pulled to close the drawer, or take it down a height. */
 export const CLOSE_DRAG_PX = 80;
@@ -198,6 +199,35 @@ export default function PhoneSheet({ onClose, children }: { onClose: () => void;
       >
         <SheetHandle {...drag.handle} />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:contents">{children}</div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * A hotel or restaurant panel (Daniel, 2026-12-08: it opens at the mouse, like a visit's). On a phone the same
+ * drawer as PhoneSheet; from `sm` up it floats beside the click that opened it (useOpenAtPointer), else in the
+ * bottom-right corner, the calendar usable beside it. The panel inside brings its own frame.
+ */
+export function PointerSheet({ label, at, onClose, children }: { label: string; at?: { x: number; y: number } | null; onClose: () => void; children: React.ReactNode }) {
+  const keyboard = useKeyboardInset();
+  const drag = useSheetDrag({ onClose });
+  const atPointer = useOpenAtPointer(drag.ref, at);
+
+  return (
+    <>
+      <div aria-hidden onClick={onClose} className="fixed inset-0 z-40 bg-black/40 sm:hidden" />
+      <div
+        ref={drag.ref}
+        role="dialog"
+        aria-label={label}
+        data-phone-sheet=""
+        data-sheet-size={drag.size}
+        style={{ "--kb": `${keyboard}px`, ...drag.drawer, ...atPointer } as React.CSSProperties}
+        className="fixed inset-x-0 bottom-(--kb) z-40 flex max-h-[var(--sheet-max,min(70dvh,calc(100dvh_-_var(--kb)_-_0.75rem)))] flex-col max-sm:h-(--sheet-h) rounded-t-2xl border border-b-0 border-cal-border bg-cal-card text-base shadow-xl sm:left-auto sm:right-4 sm:bottom-4 sm:max-h-[calc(100dvh-5rem)] sm:w-80 sm:rounded-xl sm:border-0 sm:bg-transparent sm:shadow-2xl lg:bottom-10"
+      >
+        <SheetHandle {...drag.handle} />
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:p-0">{children}</div>
       </div>
     </>
   );
