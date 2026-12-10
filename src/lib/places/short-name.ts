@@ -51,6 +51,9 @@ const isAirport = (p: NamedPlace) =>
 /** The code of the airport a place is at, when it's an airport this knows. */
 export function airportCode(p: NamedPlace): string | null {
   if (isHotel(p) || !isAirport(p)) return null;
+  // Picked from our airport list: "Uberlândia – Ten. Cel. … Airport (UDI)".
+  const named = /\(([A-Z]{3})\)$/.exec(p.name.trim());
+  if (named) return named[1];
   let best: { code: string; km: number } | null = null;
   for (const [code, lat, lng] of AIRPORTS) {
     const km = haversineKm({ lat: p.lat, lng: p.lng }, { lat, lng });

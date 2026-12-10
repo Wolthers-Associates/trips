@@ -23,7 +23,6 @@ import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
 import SupplierSheet from "./SupplierSheet";
-import VisitHostPicker from "./VisitHostPicker";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
@@ -447,8 +446,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   companyId={item.companyId}
                   tripKey={trip.key}
                   host={item.hostName ? { name: item.hostName, role: item.hostRole } : null}
-                  pinned={open?.id === item.id}
-                  hostSlot={<VisitHostPicker key={item.id} item={item} />}
+                  off={open?.id === item.id}
                 >
                   {block}
                 </SupplierHover>

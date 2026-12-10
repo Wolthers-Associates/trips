@@ -6,11 +6,13 @@ const MAX_URL = 15_000;
 // The route image for the email: each drive's road-following polyline, or,
 // when that would exceed Google's URL limit, straight lines between stops.
 export function buildStaticMapUrl(trip: TripView, apiKey: string): string {
-  const stops = trip.items.filter((i) => i.kind === "visit" && i.place).map((i) => i.place!);
-  // A flight or train has no line (its far end is often another continent), only its two ends.
-  const legEnds = trip.items.filter((i) => i.kind === "flight" || i.kind === "train").flatMap((i) => [i.place, i.toPlace].filter((p) => p != null));
-  const points = trip.startPlace ? [trip.startPlace, ...stops] : stops;
   const coord = (p: { lat: number; lng: number }) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+  const stops = trip.items.filter((i) => i.kind === "visit" && i.place).map((i) => i.place!);
+  // A flight or train: its two ends, and a thinner line between them along the great circle (Daniel, 2026-12-09).
+  const legs = trip.items.filter((i) => (i.kind === "flight" || i.kind === "train") && i.place && i.toPlace);
+  const legEnds = legs.flatMap((i) => [i.place!, i.toPlace!]);
+  const hops = legs.map((i) => `weight:3|color:0x2D5A47aa|geodesic:true|${coord(i.place!)}|${coord(i.toPlace!)}`);
+  const points = trip.startPlace ? [trip.startPlace, ...stops] : stops;
 
   const params = (paths: string[]) => {
     const q = new URLSearchParams({ size: "640x360", scale: "2", maptype: "roadmap" });
@@ -25,8 +27,8 @@ export function buildStaticMapUrl(trip: TripView, apiKey: string): string {
   const encoded = trip.items
     .filter((i) => i.kind === "drive" && i.polyline)
     .map((i) => `weight:4|color:0x2D5A47ff|enc:${i.polyline}`);
-  const detailed = params(encoded);
+  const detailed = params([...encoded, ...hops]);
   if (encoded.length && detailed.length <= MAX_URL) return detailed;
 
-  return params(points.length > 1 ? [`weight:4|color:0x2D5A47ff|${points.map(coord).join("|")}`] : []);
+  return params([...(points.length > 1 ? [`weight:4|color:0x2D5A47ff|${points.map(coord).join("|")}`] : []), ...hops]);
 }

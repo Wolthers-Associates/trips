@@ -50,11 +50,11 @@ afterEach(() => {
 });
 
 describe("VisitPopover", () => {
-  it("has no host dropdown on a screen that can hover", async () => {
+  it("has the host dropdown and the supplier's numbers on a screen that can hover too", async () => {
     hover(true);
     render(<VisitPopover item={item} tripKey="K" onClose={() => {}} />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.queryByRole("combobox", { name: "Hosted by" })).toBeNull();
+    expect(await screen.findByRole("combobox", { name: "Hosted by" })).toBeInTheDocument();
   });
 
   it("Save changes saves status and note only", async () => {

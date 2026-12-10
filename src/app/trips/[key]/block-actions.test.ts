@@ -22,7 +22,7 @@ vi.mock("@/lib/auth/viewer", () => ({
   },
 }));
 
-import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
+import { addBlockAction, addMealAction, deleteItemAction, nearbyAirportsAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
 import { addNextVisitAction, addVisitAction, moveItemAction, setFarmNightAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
@@ -349,8 +349,33 @@ describe("block actions", () => {
       const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ places: [zrh] }) } as Response);
       seed();
       const res = await searchPlacesTextAction("K", "zurich", { lodging: false, day: "2026-12-14", kind: "airport" });
-      expect(res).toMatchObject({ ok: true, value: [{ placeId: "zrh", town: "Kloten", zone: "Europe/Zurich" }] });
+      // Our airport list has it; Google's same airport, 1 km off, isn't listed twice.
+      expect(res).toEqual({ ok: true, value: [expect.objectContaining({ placeId: "iata:ZRH", name: "Zürich Airport (ZRH)", zone: "Europe/Zurich" })] });
       expect(JSON.parse((spy.mock.calls[0][1] as RequestInit).body as string).includedType).toBe("airport");
+    });
+
+    it("finds an airport by its town or code when Google doesn't, and keeps Google's others", async () => {
+      const farm = { id: "g1", displayName: { text: "Aeródromo Fazenda X" }, formattedAddress: "Prata", location: { latitude: -19.3, longitude: -48.9 }, types: ["airport"] };
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ places: [farm] }) } as Response);
+      seed();
+      const byTown = await searchPlacesTextAction("K", "Uberlandia airport", { lodging: false, day: "2026-12-14", kind: "airport" });
+      expect(byTown.ok && byTown.value!.map((h) => h.placeId)).toEqual(["iata:UDI", "g1"]);
+      const byCode = await searchPlacesTextAction("K", "udi", { lodging: false, day: "2026-12-14", kind: "airport" });
+      expect(byCode.ok && byCode.value![0]).toMatchObject({ placeId: "iata:UDI", town: "Uberlândia", zone: "America/Sao_Paulo" });
+    });
+
+    it("still finds our airports when Google fails", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: false, status: 500, text: async () => "" } as Response);
+      seed();
+      const res = await searchPlacesTextAction("K", "UDI", { lodging: false, day: "2026-12-14", kind: "airport" });
+      expect(res.ok && res.value![0].placeId).toBe("iata:UDI");
+    });
+
+    it("lists the airports with flights nearest the day's last block", async () => {
+      seed([prev({ id: "b", kind: "stop", starts_at: "11:00", ends_at: "11:30", lat: -18.98, lng: -46.34 })]);
+      const res = await nearbyAirportsAction("K", { day: "2026-12-14" });
+      expect(res.ok && res.value!.map((h) => h.placeId).slice(0, 3)).toEqual(["iata:AAX", "iata:UBA", "iata:UDI"]);
+      expect(res.ok && res.value![0].address).toMatch(/^AAX · Araxá, MG · \d+ km away$/);
     });
 
     it("biases to the after-item's place first", async () => {

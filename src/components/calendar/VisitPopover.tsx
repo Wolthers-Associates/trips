@@ -12,7 +12,6 @@ import ProgrammeEditor, { draftChanged, draftRows, draftToParts, shiftDraft, typ
 import SelectionPanel from "./SelectionPanel";
 import SupplierCard from "./SupplierCard";
 import VisitHostPicker from "./VisitHostPicker";
-import { useCanHover } from "./useCanHover";
 import type { PlanItem, VisitStatus } from "@/lib/trips/types";
 
 const OPTIONS: { value: VisitStatus; label: string }[] = [
@@ -48,7 +47,6 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
   onClose: () => void;
 }) {
   const router = useRouter();
-  const canHover = useCanHover();
   const [status, setStatus] = useState<VisitStatus>(item.status ?? "proposed");
   const [note, setNote] = useState(item.statusNote ?? "");
   const [sites, setSites] = useState<{ id: string; name: string; city: string | null }[]>([]);
@@ -239,9 +237,9 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
         </div>
       )}
       {item.companyId && (
-        // No hover on touch screens: the supplier card shows here instead, under the heading that names the visit.
-        <div className="mt-3 hidden [@media(hover:none)]:block">
-          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={canHover ? undefined : <VisitHostPicker item={item} />} />
+        // The supplier's host and bags, in the panel with the schedule (one view, Daniel 2026-12-09).
+        <div className="mt-3">
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={<VisitHostPicker key={item.id} item={item} />} />
         </div>
       )}
       {addressOpen && item.companyId && (

@@ -12,7 +12,10 @@ vi.mock("resend", () => ({
 
 vi.mock("@/lib/weather/trip-weather", () => ({ tripWeather: async () => ({}) }));
 
-import { sendOverview } from "./send";
+import { pdfFileName, sendOverview } from "./send";
+
+// The route map for the PDF: Google isn't reached in tests, so the PDF goes without it.
+vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
 
 describe("sendOverview", () => {
   it("sends from the Wolthers address with replies to the sender, then marks the trip sent", async () => {
@@ -29,6 +32,22 @@ describe("sendOverview", () => {
     });
     expect(fake.tables.trips[0].stage).toBe("sent");
     expect(fake.tables.trips[0].last_sent_at).toBeTruthy();
+  });
+
+  it("attaches the itinerary as a PDF and says so; the logo sits on top", async () => {
+    h.admin = fakeAdmin({ trips: [{ id: "t1", stage: "draft", last_sent_at: null }] }).client;
+    h.send.mockResolvedValue({ data: { id: "e3" }, error: null });
+    await sendOverview({ trip: johJohTrip(), to: ["roger@johjoh.com"], intro: "Hi Roger.", sender: { name: "Daniel", email: "daniel@wolthers.com" } });
+    const sent = h.send.mock.calls.at(-1)![0];
+    expect(sent.attachments).toHaveLength(1);
+    expect(sent.attachments[0].filename).toBe("JOH-JUL27 Joh Joh origin trip.pdf");
+    expect((sent.attachments[0].content as Buffer).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(sent.html).toContain("attached as a PDF");
+    expect(sent.html).toContain("/images/logos/wolthers-logo-green.png");
+  });
+
+  it("names the PDF without what a file name can't hold", () => {
+    expect(pdfFileName(johJohTrip({ title: "Brazil / Colombia: 2027?" }))).toBe("JOH-JUL27 Brazil Colombia 2027.pdf");
   });
 
   it("keeps a later stage and reports Resend errors", async () => {

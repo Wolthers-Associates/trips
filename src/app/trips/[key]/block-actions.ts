@@ -17,6 +17,7 @@ import { exitPlace, placedBlocks } from "@/lib/planner/drives";
 import { dayEnds } from "@/lib/planner/chain";
 import { searchPlacesText, type TextHit, type TransportKind } from "@/lib/places/text-search";
 import { shortPlaceName } from "@/lib/places/short-name";
+import { mergeAirportHits, nearbyAirports, searchAirports } from "@/lib/places/airports";
 import type { LatLng } from "@/lib/routing/google";
 import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
@@ -145,17 +146,39 @@ export async function searchPlacesTextAction(
     await requireStaff();
     const text = query.trim();
     if (text.length < 3) return [];
-    const { tripId } = await tripForKey(key);
-    const trip = await loadTripView(tripId, { kind: "public" });
-    const mainGroup = trip.groups[0]?.id;
-    const items = mainGroup ? blocksOfGroup(trip.items, mainGroup) : [];
-    // Where the day ends: after a flight or train, where it lands.
-    const last = placedBlocks(itemsOnDay(items, opts.day)).at(-1);
-    const after = opts.afterItemId ? items.find((i) => i.id === opts.afterItemId) : undefined;
-    const bias: LatLng | null =
-      (after ? exitPlace(after) : null) ?? (last ? exitPlace(last) : null) ?? dayEnds(items, opts.day, trip).morningFrom ?? null;
-    const hits = await searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind });
-    // Each hit's clock, so a sheet can say "Leaves (Zürich time)" before anything is saved.
-    return hits.map((h) => ({ ...h, zone: timeZoneAt(h) }));
+    const bias = await whereTheDayIs(key, opts.day, opts.afterItemId);
+    if (opts.kind !== "airport") return withZones(await searchPlacesText(text, { lodging: opts.lodging, bias, kind: opts.kind }));
+    // An airport: our list of airports with flights finds it by code or town; Google's adds what it misses.
+    const ours = searchAirports(text, bias);
+    let google: TextHit[] = [];
+    try {
+      google = await searchPlacesText(text, { lodging: false, bias, kind: "airport" });
+    } catch (e) {
+      if (!ours.length) throw e;
+    }
+    return withZones(mergeAirportHits(ours, google).slice(0, 8));
   });
+}
+
+/** The airports with flights nearest where the day is (or where the block before ends), for an empty From or To. */
+export async function nearbyAirportsAction(key: string, opts: { day: string; afterItemId?: string }): Promise<ActionResult<TextHit[]>> {
+  return attempt(async () => {
+    await requireStaff();
+    const bias = await whereTheDayIs(key, opts.day, opts.afterItemId);
+    return bias ? withZones(nearbyAirports(bias)) : [];
+  });
+}
+
+// Each hit's clock, so a sheet can say "Leaves (Zürich time)" before anything is saved.
+const withZones = (hits: TextHit[]): TextHit[] => hits.map((h) => ({ ...h, zone: timeZoneAt(h) }));
+
+/** Where to look near: after a block, where it ends; else where the day ends (where a flight lands), or starts. */
+async function whereTheDayIs(key: string, day: string, afterItemId?: string): Promise<LatLng | null> {
+  const { tripId } = await tripForKey(key);
+  const trip = await loadTripView(tripId, { kind: "public" });
+  const mainGroup = trip.groups[0]?.id;
+  const items = mainGroup ? blocksOfGroup(trip.items, mainGroup) : [];
+  const last = placedBlocks(itemsOnDay(items, day)).at(-1);
+  const after = afterItemId ? items.find((i) => i.id === afterItemId) : undefined;
+  return (after ? exitPlace(after) : null) ?? (last ? exitPlace(last) : null) ?? dayEnds(items, day, trip).morningFrom ?? null;
 }

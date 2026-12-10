@@ -52,6 +52,15 @@ export default function EmailOverviewDialog({
         </div>
         <iframe title="Email preview" srcDoc={html} className="min-h-[360px] flex-1 border-y border-cal-border bg-[#f4f4f4]" />
         <div className="flex items-center gap-3 px-5 py-3">
+          {/* The email carries the itinerary as a PDF too, for those who'd rather not open the site. */}
+          <a
+            href={`/trips/${encodeURIComponent(tripKey)}/itinerary.pdf?intro=${encodeURIComponent(intro)}`}
+            target="_blank"
+            rel="noopener"
+            className="text-sm text-accent hover:underline"
+          >
+            PDF attached · preview
+          </a>
           {status && <span className="text-sm text-cal-muted">{status}</span>}
           <button onClick={send} disabled={sending} className="ml-auto rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
             {sending ? "Sending…" : "Send"}
