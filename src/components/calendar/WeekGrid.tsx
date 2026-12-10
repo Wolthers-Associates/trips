@@ -12,6 +12,8 @@ import PlanBlock from "./PlanBlock";
 export type BlockRenderer = (item: PlanItem, box: React.CSSProperties) => React.ReactNode;
 export type ColumnRenderer = (day: string, children: React.ReactNode) => React.ReactNode;
 export type OvernightRenderer = (day: string, overnight: PlanItem | undefined) => React.ReactNode;
+/** Staff: what goes before the first day's date ("start") and after the last's ("end"). */
+export type DayEdgeRenderer = (edge: "start" | "end", day: string) => React.ReactNode;
 
 // The day names and the hotel row never scroll; they only keep the gutter. On a
 // phone they're pinned, the day names under the trip's name (--pin-days, see
@@ -92,6 +94,7 @@ export default function WeekGrid({
   renderBlock,
   renderColumn,
   renderOvernight,
+  renderDayEdge,
   weather,
 }: {
   trip: TripView;
@@ -103,6 +106,7 @@ export default function WeekGrid({
   renderBlock?: BlockRenderer;
   renderColumn?: ColumnRenderer;
   renderOvernight?: OvernightRenderer;
+  renderDayEdge?: DayEdgeRenderer;
   weather?: Record<string, DayWeather>;
 }) {
   const days = tripDays(trip.startDate, trip.endDate);
@@ -132,9 +136,17 @@ export default function WeekGrid({
       <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min max-[600px]:min-w-0">
         <div ref={head} data-day-names="" className={`grid ${FIXED_PART} ${DAY_NAMES}`} style={template}>
           <div />
-          {days.map((day) => (
+          {days.map((day, n) => (
             <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
-              {formatShortDate(day)}
+              {renderDayEdge ? (
+                <span className="flex items-center gap-1.5">
+                  {n === 0 && renderDayEdge("start", day)}
+                  <span className="min-w-0 truncate">{formatShortDate(day)}</span>
+                  {n === days.length - 1 && <span className="ml-auto">{renderDayEdge("end", day)}</span>}
+                </span>
+              ) : (
+                formatShortDate(day)
+              )}
               <DayLine route={dayRoute(trip.items.filter((i) => i.day === day))} weather={weather?.[day]} />
             </div>
           ))}

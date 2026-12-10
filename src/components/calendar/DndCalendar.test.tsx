@@ -32,6 +32,7 @@ vi.mock("@/app/trips/[key]/leg-actions", () => ({
   setArriveByAction: vi.fn(),
 }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/day-actions", () => ({ changeTripDaysAction: vi.fn() }));
 
 import type { PlanItem } from "@/lib/trips/types";
 import { currentItem, dragPreview, dropMinutes, landingMin, withMoves } from "./DndCalendar";

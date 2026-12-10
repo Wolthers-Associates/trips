@@ -42,6 +42,7 @@ vi.mock("@/app/trips/[key]/leg-actions", () => ({
   setArriveByAction: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/day-actions", () => ({ changeTripDaysAction: vi.fn() }));
 
 // The list counts its renders: it must not render again while a finger moves on the sheet's handle.
 const renders = vi.hoisted(() => ({ count: 0 }));

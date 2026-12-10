@@ -43,6 +43,7 @@ vi.mock("@/app/trips/[key]/leg-actions", () => ({
   setArriveByAction: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/day-actions", () => ({ changeTripDaysAction: vi.fn() }));
 
 import CalendarPage from "./CalendarPage";
 import { HOLD_MS, LIFTED_Z } from "./DndCalendar";

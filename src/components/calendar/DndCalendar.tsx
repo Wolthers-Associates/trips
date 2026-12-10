@@ -23,6 +23,7 @@ import SideDrawer, { useDrawerFolded, type DrawerView } from "./SideDrawer";
 import SupplierHover from "./SupplierHover";
 import SupplierPanel from "./SupplierPanel";
 import SupplierSheet from "./SupplierSheet";
+import TripDayButtons from "./TripDayButtons";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
@@ -458,6 +459,9 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
               <DroppableColumn day={day} pxPerHour={pxPerHour} fromHour={hours.fromHour} onMenu={menus.openSlot}>
                 {column}
               </DroppableColumn>
+            )}
+            renderDayEdge={(edge, day) => (
+              <TripDayButtons tripKey={trip.key} edge={edge} day={day} items={trip.items} canRemove={trip.startDate < trip.endDate} onError={setError} />
             )}
             renderOvernight={(day, overnight) => (
               <OvernightSlot
