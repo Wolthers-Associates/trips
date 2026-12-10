@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { item } from "@/test/trip-fixture";
-import { blockEntries, nightEntries, slotEntries } from "./menu-entries";
+import { blockBefore, blockEntries, nightEntries, slotEntries } from "./menu-entries";
 
 const labels = (e: { label: string }[]) => e.map((x) => x.label);
 
@@ -13,7 +13,7 @@ describe("menu entries", () => {
       "Add a company visit…",
       "Add an event…",
       "Lunch here",
-      "Finish here (drop off)…",
+      "Drive to the drop-off…",
       "Hotel for this night…",
     ]);
   });
@@ -27,7 +27,7 @@ describe("menu entries", () => {
 
   it("drops Start here once the trip has a start, and Finish here once it has a finish", () => {
     expect(labels(slotEntries([item({ kind: "start" })]))).not.toContain("Start here (pick up)…");
-    expect(labels(slotEntries([item({ kind: "start" })]))).toContain("Finish here (drop off)…");
+    expect(labels(slotEntries([item({ kind: "start" })]))).toContain("Drive to the drop-off…");
     expect(labels(slotEntries([item({ kind: "start" }), item({ kind: "finish" })]))).toEqual([
       "Add a stop (hotel, town or address)…",
       "Add a leg (train, flight, walk)…",
@@ -102,5 +102,29 @@ describe("menu entries", () => {
   it("gives a night Change hotel and Remove, or just Hotel for this night", () => {
     expect(labels(nightEntries(item({ kind: "overnight" })))).toEqual(["Change hotel…", "Remove"]);
     expect(labels(nightEntries(undefined))).toEqual(["Hotel for this night…"]);
+  });
+
+  it("offers a drop-off after a visit, stop, meal or leg while the trip has none", () => {
+    const opts = { canMap: false, canDropOff: true };
+    expect(labels(blockEntries(item({ kind: "visit" }), opts))).toEqual(["Edit…", "Add next destination…", "Drive to the drop-off…", "Delete"]);
+    expect(labels(blockEntries(item({ kind: "stop" }), opts))).toContain("Drive to the drop-off…");
+    expect(labels(blockEntries(item({ kind: "meal" }), opts))).toEqual(["Change restaurant…", "Drive to the drop-off…", "Delete"]);
+    expect(labels(blockEntries(item({ kind: "flight" }), opts))).toContain("Drive to the drop-off…");
+    for (const kind of ["finish", "drive", "event"] as const) expect(labels(blockEntries(item({ kind }), opts))).not.toContain("Drive to the drop-off…");
+    expect(labels(blockEntries(item({ kind: "visit" }), { canMap: false }))).not.toContain("Drive to the drop-off…");
+  });
+
+  it("finds the day's last placed block at or before a time, for a drop-off to follow", () => {
+    const place = { label: "x", lat: 0, lng: 0 };
+    const items = [
+      item({ id: "a", day: "2026-12-19", kind: "visit", startMin: 600, endMin: 810, place }),
+      item({ id: "d", day: "2026-12-19", kind: "drive", startMin: 810, endMin: 910, place }),
+      item({ id: "b", day: "2026-12-19", kind: "meal", startMin: 1140, endMin: 1200, place }),
+      item({ id: "n", day: "2026-12-19", kind: "overnight", startMin: null, place }),
+      item({ id: "c", day: "2026-12-18", kind: "visit", startMin: 900, endMin: 960, place }),
+    ];
+    expect(blockBefore(items, "2026-12-19", 840)?.id).toBe("a");
+    expect(blockBefore(items, "2026-12-19", 1200)?.id).toBe("b");
+    expect(blockBefore(items, "2026-12-19", 540)).toBeUndefined();
   });
 });

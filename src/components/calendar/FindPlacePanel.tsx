@@ -16,7 +16,8 @@ import { formatClock, formatShortDate } from "@/lib/trips/format";
 import type { PlaceKind } from "@/lib/trips/types";
 
 export type FindPurpose =
-  | { kind: "add"; block: PlaceKind; day: string; startMin: number }
+  /** `after`: the block goes where the drive from that one arrives, not at `startMin`. */
+  | { kind: "add"; block: PlaceKind; day: string; startMin: number; after?: { itemId: string; title: string } }
   | { kind: "add-visit"; day: string; startMin: number }
   | { kind: "next"; afterItemId: string; afterTitle: string; day: string }
   | { kind: "hotel"; day: string; groupId: string }
@@ -33,10 +34,11 @@ function tabsFor(p: FindPurpose): Tab[] {
   return ORDER;
 }
 
-const BLOCK_HEADING: Record<PlaceKind, string> = { start: "Start here (pick up)", stop: "Add a stop", finish: "Finish here (drop off)" };
+const BLOCK_HEADING: Record<PlaceKind, string> = { start: "Start here (pick up)", stop: "Add a stop", finish: "Drive to the drop-off" };
 
 function heading(p: FindPurpose): string {
   const when = (day: string, min: number) => `${formatShortDate(day)}, ${formatClock(min)}`;
+  if (p.kind === "add" && p.after) return `${BLOCK_HEADING[p.block]} after ${p.after.title}`;
   if (p.kind === "add") return `${BLOCK_HEADING[p.block]} · ${when(p.day, p.startMin)}`;
   if (p.kind === "add-visit") return `Add a company visit · ${when(p.day, p.startMin)}`;
   if (p.kind === "next") return `Next destination after ${p.afterTitle}`;
@@ -73,7 +75,7 @@ export default function FindPlacePanel({
   const [making, setMaking] = useState(false);
   const busy = useRef(false);
   const q = query.trim();
-  const afterItemId = purpose.kind === "next" ? purpose.afterItemId : undefined;
+  const afterItemId = purpose.kind === "next" ? purpose.afterItemId : purpose.kind === "add" ? purpose.after?.itemId : undefined;
   // A farm house is a company: its tab searches companies, like the Company tab.
   const byCompany = tab === "company" || tab === "farm";
 
@@ -121,7 +123,8 @@ export default function FindPlacePanel({
     guarded(async () => {
       if (purpose.kind === "add" || purpose.kind === "next") {
         const kind: PlaceKind = purpose.kind === "add" ? purpose.block : "stop";
-        const at: BlockAt = purpose.kind === "add" ? { day: purpose.day, startMin: purpose.startMin } : { afterItemId: purpose.afterItemId };
+        const at: BlockAt =
+          purpose.kind === "next" ? { afterItemId: purpose.afterItemId } : purpose.after ? { afterItemId: purpose.after.itemId } : { day: purpose.day, startMin: purpose.startMin };
         const r = await addBlockAction(tripKey, kind, toPlace(h), at);
         return finish(r, r.ok && r.value ? { ...r.value, kind } : null);
       }

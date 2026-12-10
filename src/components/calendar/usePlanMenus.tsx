@@ -15,7 +15,7 @@ import { isLegKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import BlockEditDialog from "./BlockEditDialog";
 import ConfirmDialog from "./ConfirmDialog";
 import ContextMenu, { type MenuEntry } from "./ContextMenu";
-import { blockEntries, nightEntries, slotEntries, type Entry, type MenuAction } from "./menu-entries";
+import { blockBefore, blockEntries, nightEntries, slotEntries, type Entry, type MenuAction } from "./menu-entries";
 import type { DrawerView } from "./SideDrawer";
 
 type At = { x: number; y: number };
@@ -70,7 +70,12 @@ export function usePlanMenus({
     open("Add to this day", at, slotEntries(trip.items, startMin), (action) => {
       if (action === "add-start") show({ kind: "find", purpose: { kind: "add", block: "start", day, startMin } });
       else if (action === "add-stop") show({ kind: "find", purpose: { kind: "add", block: "stop", day, startMin } });
-      else if (action === "add-finish") show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin } });
+      else if (action === "add-finish") {
+        // We drive them to the drop-off: it follows the drive from the day's last block before the click.
+        const before = blockBefore(blocksOfGroup(trip.items, mainGroup), day, startMin);
+        const after = before ? { itemId: before.id, title: before.title } : undefined;
+        show({ kind: "find", purpose: { kind: "add", block: "finish", day, startMin, after } });
+      }
       else if (action === "add-visit") show({ kind: "find", purpose: { kind: "add-visit", day, startMin } });
       else if (action === "hotel-night") show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
       else if (action === "add-leg") show({ kind: "leg", day, startMin });
@@ -100,13 +105,16 @@ export function usePlanMenus({
     // address: the visit is named by its company.
     const lastPlace = last ? exitPlace(last) : null;
     const lastName = last && lastPlace ? (last.kind === "visit" ? last.title : lastPlace.label) : undefined;
-    open(item.title, at, blockEntries(item, { canMap: ends !== null, endsAt: lastName, arrivesAt }), (action) => {
+    const canDropOff = !trip.items.some((i) => i.kind === "finish");
+    open(item.title, at, blockEntries(item, { canMap: ends !== null, endsAt: lastName, arrivesAt, canDropOff }), (action) => {
       if (action === "edit-visit") openVisit(item);
       else if (action === "edit-block") setEditing(item);
       else if (action === "edit-leg" || action === "edit-event") editLeg(item);
       else if (action === "walk-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, "walk"));
       else if (action === "drive-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, null));
       else if (action === "next") show({ kind: "find", purpose: { kind: "next", afterItemId: item.id, afterTitle: item.title, day: item.day } });
+      else if (action === "drop-off-after")
+        show({ kind: "find", purpose: { kind: "add", block: "finish", day: item.endDay ?? item.day, startMin: item.endMin ?? item.startMin ?? 720, after: { itemId: item.id, title: item.title } } });
       else if (action === "delete") setConfirm(item);
       else if (action === "change-restaurant") show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 });
       else if (action === "open-maps" && ends) window.open(mapsUrl(ends.from, ends.to), "_blank", "noopener");
