@@ -17,11 +17,11 @@ describe("TripDayButtons", () => {
     refresh.mockReset();
   });
 
-  it("puts + on the outside: before − at the start, after it at the end", () => {
+  it("stacks + over − at both ends", () => {
     const { container, rerender } = render(<TripDayButtons tripKey="K" edge="start" day="2026-12-13" items={[]} canRemove onError={() => {}} />);
     expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["+", "−"]);
     rerender(<TripDayButtons tripKey="K" edge="end" day="2026-12-18" items={[]} canRemove onError={() => {}} />);
-    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["−", "+"]);
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["+", "−"]);
   });
 
   it("adds a day before the first straight away", async () => {

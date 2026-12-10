@@ -116,7 +116,9 @@ export default function WeekGrid({
   const hourLabels = Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i);
   const height = (toHour - fromHour) * pxPerHour;
   // The hours' column: 44px, and 28px on a phone, where every pixel goes to the days.
-  const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(var(--day-min), 1fr))` };
+  // Staff get a narrow column after the last day for its − and + (the first day's sit over the hours).
+  const edge = renderDayEdge ? " var(--edge-w)" : "";
+  const template = { gridTemplateColumns: `var(--hours-w) repeat(${days.length}, minmax(var(--day-min), 1fr))${edge}` };
   const head = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
   const setBody = (el: HTMLDivElement | null) => {
@@ -129,27 +131,20 @@ export default function WeekGrid({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-x-auto [--day-min:150px] [--hours-w:28px] sm:[--hours-w:44px] max-[600px]:overflow-visible max-[600px]:[--day-min:max(150px,calc((720px_-_var(--hours-w))/var(--days)))]"
+    <div className="flex h-full min-h-0 flex-col overflow-x-auto [--day-min:150px] [--hours-w:28px] sm:[--hours-w:44px] max-[600px]:overflow-visible max-[600px]:[--day-min:max(150px,calc((720px_-_var(--hours-w)_-_var(--edge-w))/var(--days)))]"
       // --day-min is worked out here, so the number of days has to be set here too.
-      style={{ "--days": days.length } as React.CSSProperties}
+      style={{ "--days": days.length, "--edge-w": renderDayEdge ? "28px" : "0px" } as React.CSSProperties}
     >
       <div className="flex min-h-0 min-w-[720px] flex-1 flex-col lg:min-w-min max-[600px]:min-w-0">
         <div ref={head} data-day-names="" className={`grid ${FIXED_PART} ${DAY_NAMES}`} style={template}>
-          <div />
-          {days.map((day, n) => (
+          <div className="grid place-items-center">{renderDayEdge?.("start", days[0])}</div>
+          {days.map((day) => (
             <div key={day} className="border-b border-l border-cal-line px-2 py-2 text-xs font-semibold">
-              {renderDayEdge ? (
-                <span className="flex items-center gap-1.5">
-                  {n === 0 && renderDayEdge("start", day)}
-                  <span className="min-w-0 truncate">{formatShortDate(day)}</span>
-                  {n === days.length - 1 && <span className="ml-auto">{renderDayEdge("end", day)}</span>}
-                </span>
-              ) : (
-                formatShortDate(day)
-              )}
+              {formatShortDate(day)}
               <DayLine route={dayRoute(trip.items.filter((i) => i.day === day))} weather={weather?.[day]} />
             </div>
           ))}
+          {renderDayEdge && <div className="grid place-items-center border-l border-cal-line">{renderDayEdge("end", days[days.length - 1])}</div>}
         </div>
 
         <div ref={setBody} onScroll={follow} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:[scrollbar-gutter:stable] max-[600px]:overflow-x-auto">
@@ -190,6 +185,7 @@ export default function WeekGrid({
               );
               return <div key={day}>{renderColumn ? renderColumn(day, column) : column}</div>;
             })}
+            {renderDayEdge && <div className="border-l border-cal-line" />}
           </div>
         </div>
 
@@ -206,6 +202,7 @@ export default function WeekGrid({
               </div>
             );
           })}
+          {renderDayEdge && <div className="border-l border-t border-cal-line" />}
         </div>
       </div>
     </div>

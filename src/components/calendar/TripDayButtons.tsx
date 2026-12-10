@@ -9,7 +9,7 @@ import type { PlanItem } from "@/lib/trips/types";
 import ConfirmDialog from "./ConfirmDialog";
 
 const BUTTON =
-  "grid h-[18px] w-[18px] flex-none place-items-center rounded border border-cal-field-line text-[13px] font-normal leading-none text-cal-ink-3 hover:bg-cal-chip hover:text-cal-ink disabled:opacity-50 [@media(hover:none)]:h-7 [@media(hover:none)]:w-7";
+  "grid h-[18px] w-[18px] flex-none place-items-center rounded border border-cal-field-line text-[13px] font-normal leading-none text-cal-ink-3 hover:bg-cal-chip hover:text-cal-ink disabled:opacity-50 [@media(hover:none)]:h-[22px] [@media(hover:none)]:w-[22px]";
 
 /** What taking `day` off would remove: everything on it but the drives, which are worked out again. */
 export function plansOnDay(items: PlanItem[], day: string): PlanItem[] {
@@ -21,8 +21,8 @@ export function removeQuestion(day: string, plans: PlanItem[]): string {
   return `Take ${formatShortDate(day)} off the trip? ${plans.length === 1 ? "Its plan goes" : `Its ${plans.length} plans go`} too: ${names}.`;
 }
 
-// Staff only, in the day names: − and + before the first day and after the last, the + always on the
-// outside. + adds the day before (or after); − takes that day off, asking first when something is on it.
+// Staff only, outside the days, + over −: over the hours for the first day, in a narrow column after the
+// last. + adds the day before (or after); − takes that day off, asking first when something is on it.
 export default function TripDayButtons({
   tripKey,
   edge,
@@ -69,18 +69,9 @@ export default function TripDayButtons({
   );
 
   return (
-    <span data-day-buttons={edge} className="flex flex-none items-center gap-1">
-      {edge === "start" ? (
-        <>
-          {add}
-          {minus}
-        </>
-      ) : (
-        <>
-          {minus}
-          {add}
-        </>
-      )}
+    <span data-day-buttons={edge} className="flex flex-none flex-col items-center gap-1">
+      {add}
+      {minus}
       {asking &&
         createPortal(
           <ConfirmDialog
