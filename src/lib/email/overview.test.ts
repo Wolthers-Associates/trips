@@ -40,7 +40,9 @@ describe("renderOverviewEmail", () => {
     expect(text).toContain("Overnight · Hotel Guaxupé");
     expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
-    expect(html.lastIndexOf("map.png")).toBeGreaterThan(html.lastIndexOf("Day "));
+    expect(html.indexOf("map.png")).toBeLessThan(html.indexOf("Day 1 · "));
+    expect(html.indexOf("map.png")).toBeGreaterThan(html.indexOf(">Hi<"));
+    expect(text.indexOf("Route map:")).toBeLessThan(text.indexOf("Day 1 · "));
     expect(html).not.toContain("call João");
     expect(text).not.toContain("call João");
   });
@@ -117,10 +119,8 @@ describe("renderOverviewEmail", () => {
       const { html, text } = renderOverviewEmail(johJohTrip(), { ...opts, weather: { "2027-07-06": w } });
       expect(html.split(credit)).toHaveLength(2);
       expect(html.indexOf(credit)).toBeGreaterThan(html.lastIndexOf("Day "));
-      expect(html.indexOf(credit)).toBeLessThan(html.lastIndexOf("map.png"));
       expect(text.split(credit)).toHaveLength(2);
       expect(text.indexOf(credit)).toBeGreaterThan(text.lastIndexOf("Day "));
-      expect(text.indexOf(credit)).toBeLessThan(text.indexOf("Route map:"));
     });
 
     it("escapes the condition", () => {
