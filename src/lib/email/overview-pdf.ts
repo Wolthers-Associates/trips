@@ -6,7 +6,7 @@ import { overviewModel, type OverviewLine } from "./overview";
 
 // The client overview as a PDF, attached to the email for those who'd rather not open the website, or want to
 // save or print it (Daniel, 2026-12-09). The same days and rows as the email (overviewModel), the logo on top,
-// the route map at the end. Server-only.
+// the route map under the opening, before the days (Daniel, 2026-12-10). Server-only.
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 48;
@@ -68,6 +68,22 @@ export async function renderOverviewPdf(
   doc.fillColor(INK).fontSize(11).text(pdfSafe(opts.intro), { width, lineGap: 2 });
   doc.moveDown(0.6);
 
+  // The route map, as wide as the page, under the opening.
+  if (opts.map) {
+    const mapH = width * (360 / 640);
+    room(mapH + 30);
+    const y = doc.y;
+    try {
+      doc.image(opts.map, M, y, { width, height: mapH });
+      doc.rect(M, y, width, mapH).lineWidth(0.75).strokeColor(LINE).stroke();
+      doc.font("Helvetica").fontSize(9).fillColor(MUTED).text(pdfSafe(mapCaption), M, y + mapH + 6, { width });
+      doc.y = y + mapH + 24;
+    } catch {
+      // Not an image pdfkit can read: the PDF goes without the map.
+      doc.y = y;
+    }
+  }
+
   const row = (r: OverviewLine) => {
     const size = r.muted ? 9 : 10;
     const bodyW = width - TIME_W;
@@ -111,21 +127,6 @@ export async function renderOverviewPdf(
     room(16);
     doc.y += 8;
     doc.font("Helvetica").fontSize(8).fillColor("#888888").text(pdfSafe(WEATHER_CREDIT), M, doc.y, { width });
-  }
-
-  // The route map, as wide as the page, on a new page when it doesn't fit.
-  if (opts.map) {
-    const mapH = width * (360 / 640);
-    room(mapH + 30);
-    doc.y += 14;
-    const y = doc.y;
-    try {
-      doc.image(opts.map, M, y, { width, height: mapH });
-      doc.rect(M, y, width, mapH).lineWidth(0.75).strokeColor(LINE).stroke();
-      doc.font("Helvetica").fontSize(9).fillColor(MUTED).text(pdfSafe(mapCaption), M, y + mapH + 6, { width });
-    } catch {
-      // Not an image pdfkit can read: the PDF goes without the map.
-    }
   }
 
   doc.end();

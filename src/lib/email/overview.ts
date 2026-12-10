@@ -8,7 +8,8 @@ import type { PlanItem, TripView } from "@/lib/trips/types";
 
 // The client overview email agreed with Daniel (mockup email-overview-v2 plus
 // the trip key on top): no emojis, a day-by-day timeline, departures with
-// road names in brackets, then the full route map. Internal notes never appear.
+// road names in brackets. The full route map sits on top, under the opening (Daniel, 2026-12-10).
+// Internal notes never appear.
 
 const TAIL = "Here's a first proposal. Tell us what you'd like to change before we confirm with the suppliers.";
 const GREEN = "#2D5A47";
@@ -133,6 +134,7 @@ export function renderOverviewEmail(
 
   const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
   if (opts.pdfAttached) text.splice(text.length - 1, 0, "", "The itinerary is attached as a PDF, to save or print.");
+  text.push(`Route map: ${opts.mapUrl}`, mapCaption, "");
   const html: string[] = [];
 
   for (const day of days) {
@@ -163,8 +165,6 @@ export function renderOverviewEmail(
     html.push(`<tr><td style="padding:10px 0 0;font-size:11px;color:#888">${esc(WEATHER_CREDIT)}</td></tr>`);
   }
 
-  text.push(`Route map: ${opts.mapUrl}`, mapCaption);
-
   // The logo, centred on top (Daniel, 2026-12-09); the green line of text stands in when there's no logo.
   const brand = opts.logoUrl
     ? `<div style="text-align:center;padding:0 0 14px;border-bottom:1px solid #e6e6e6;margin-bottom:16px"><img src="${esc(opts.logoUrl)}" width="160" height="44" alt="Wolthers &amp; Associates" style="display:inline-block;width:160px;height:44px;border:0"></div>`
@@ -184,13 +184,13 @@ ${brand}
 <p style="font-size:14px;line-height:1.5;margin:14px 0">${esc(opts.intro)}</p>
 ${attached}
 </td></tr>
-<tr><td style="padding:0 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html.join("")}</table></td></tr>
-<tr><td style="padding:18px 24px 24px">
+<tr><td style="padding:0 24px 14px">
 <div style="border:1px solid #e6e6e6;border-radius:8px;overflow:hidden">
 <img src="${esc(opts.mapUrl)}" width="552" alt="Route map" style="display:block;width:100%;height:auto;border:0">
 <div style="padding:6px 10px;font-size:12px;color:#666">${esc(mapCaption)}</div>
 </div>
 </td></tr>
+<tr><td style="padding:0 24px 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html.join("")}</table></td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
