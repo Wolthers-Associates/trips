@@ -37,6 +37,8 @@ export interface PlanItem {
   place: Place | null;
   locationPrecision: LocationPrecision | null;
   status: VisitStatus | null;
+  /** A visit to one of our own (Wolthers) offices: always confirmed, and no supplier figures. */
+  ours?: boolean;
   /** Staff only: null for public viewers. */
   statusNote: string | null;
   /** Staff only: null for public viewers. */

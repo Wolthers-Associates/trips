@@ -10,6 +10,7 @@ import { overviewUrls, sendOverview } from "@/lib/email/send";
 import { loadTripView, timeToMin } from "@/lib/trips/load";
 import { companyDisplayName } from "@/lib/companies/display";
 import { sameCompanyOffices } from "@/lib/companies/offices";
+import { isWolthersCompany } from "@/lib/companies/roles";
 import { geocode, locateCompany, placeOfCompany } from "@/lib/geo/locate";
 import { ADDRESS_LIMITS, STREET_COLUMNS, streetLine, type AddressForm, type AddressOutcome } from "@/lib/companies/address";
 import { DEFAULT_VISIT_MIN } from "@/lib/planner/plan-trip";
@@ -221,7 +222,8 @@ async function addVisit(key: string, companyId: string, at: BlockAt | "next"): P
     trip_id: tripId, group_id: when.groupId, day: when.day, kind: "visit",
     starts_at: formatClock(when.start), ends_at: formatClock(when.end),
     title: displayName, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
-    location_precision: located.precision, status: "proposed",
+    // A stop at our own office needs no one's confirmation.
+    location_precision: located.precision, status: isWolthersCompany(c) || isWolthersCompany({ name: c.fantasy_name }) ? "confirmed" : "proposed",
   });
   if (error) throw new Error(error.message);
   await replanFor(tripId, when.groupId, ["visit"], [when.day]);

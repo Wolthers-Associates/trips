@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { Viewer } from "@/lib/auth/viewer";
 import { clientAccess } from "@/lib/auth/client-access";
 import { companyDisplayName } from "@/lib/companies/display";
+import { isWolthersCompany } from "@/lib/companies/roles";
 import { timeZoneAt } from "./time-zone";
 import { parseProgramme } from "./programme";
 import type { Place, PlanItem, TripPerson, TripView } from "./types";
@@ -33,6 +34,8 @@ function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
     ? { label: row.place_name ?? row.town ?? row.title, lat: row.lat, lng: row.lng, town: row.town ?? null, placeId: row.place_id ?? null }
     : null;
   const toPlaceValue = toPlace(row.to_place);
+  // Our own office: we don't wait on ourselves, so it's confirmed however it was saved.
+  const ours = !!row.companies && (isWolthersCompany({ name: row.companies.name }) || isWolthersCompany({ name: row.companies.fantasy_name }));
   return {
     id: row.id,
     groupId: row.group_id,
@@ -50,7 +53,8 @@ function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
     companyId: row.company_id ?? null,
     place,
     locationPrecision: row.location_precision ?? null,
-    status: row.status ?? null,
+    status: ours && row.kind === "visit" ? "confirmed" : (row.status ?? null),
+    ours,
     statusNote: isStaff ? (row.status_note ?? null) : null,
     notes: isStaff ? (row.notes ?? null) : null,
     distanceM: row.distance_m ?? null,

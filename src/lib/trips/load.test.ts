@@ -157,4 +157,20 @@ describe("loadTripView", () => {
     vi.mocked(clientAccess).mockResolvedValue(null);
     expect(await ref()).toBeNull();
   });
+
+  it("shows a visit to our own office as confirmed, however it was saved", async () => {
+    h.admin = fakeAdmin({
+      trips: [{ id: "t1", access_code: "K", title: "T", description: null, trip_type: "client_visit", start_date: "2027-07-06", end_date: "2027-07-09", stage: "draft", start_place: null, end_place: null, plan_updated_at: null, last_sent_at: null }],
+      trip_clients: [],
+      trip_people: [],
+      trip_groups: [],
+      trip_plan_items: [
+        { id: "w", trip_id: "t1", group_id: null, day: "2027-07-06", kind: "visit", starts_at: "10:00:00", ends_at: "12:00:00", title: "Wolthers", status: "proposed", company_id: "cw", companies: { name: "Wolthers & Associates Ltda", fantasy_name: "Wolthers" }, sort: 0 },
+        { id: "f", trip_id: "t1", group_id: null, day: "2027-07-06", kind: "visit", starts_at: "14:00:00", ends_at: "16:00:00", title: "Farm", status: "proposed", company_id: "cf", companies: { name: "Fazenda Alpha", fantasy_name: null }, sort: 1 },
+      ],
+    }).client;
+    const trip = await loadTripView("t1", { kind: "public" });
+    expect(trip.items.find((i) => i.id === "w")).toMatchObject({ status: "confirmed", ours: true });
+    expect(trip.items.find((i) => i.id === "f")).toMatchObject({ status: "proposed", ours: false });
+  });
 });
