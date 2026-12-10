@@ -349,7 +349,7 @@ describe("CalendarPage", () => {
         "Add a company visit…",
         "Add an event…",
         "Breakfast here",
-        "Finish here (drop off)…",
+        "Drive to the drop-off…",
         "Hotel for this night…",
       ]);
     });
@@ -401,7 +401,7 @@ describe("CalendarPage", () => {
     it("Shift+F10 on a focused visit opens its menu", () => {
       render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
       fireEvent.keyDown(block("Cooxupé"), { key: "F10", shiftKey: true });
-      expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
+      expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Drive to the drop-off…", "Delete"]);
     });
 
     it("Start here (pick up)… opens Find a place in the drawer", () => {
@@ -614,6 +614,28 @@ describe("CalendarPage", () => {
       expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "Exporter", lat: exporter.place!.lat }), { afterItemId: exporter.id });
     });
 
+    it("Drive to the drop-off after a visit puts the drop-off where the drive from it arrives", async () => {
+      const hit = { name: "GRU Airport", placeId: "p-gru", lat: -23.43, lng: -46.47, address: "Guarulhos", rating: null, town: "Guarulhos" };
+      vi.mocked(searchPlacesTextAction).mockResolvedValue({ ok: true, value: [hit] } as never);
+      vi.mocked(addBlockAction).mockResolvedValue({ ok: true, value: { id: "f", title: "Drop off · GRU Airport" } } as never);
+      const trip = johJohTrip();
+      const exporter = trip.items.find((i) => i.title === "Exporter")!;
+      render(<CalendarPage trip={trip} isStaff bar={bar} />);
+      fireEvent.contextMenu(block("Exporter"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Drive to the drop-off…" }));
+      expect(screen.getByRole("heading", { name: "Drive to the drop-off after Exporter" })).toBeInTheDocument();
+      vi.useFakeTimers();
+      fireEvent.change(screen.getByRole("textbox", { name: "Hotel" }), { target: { value: "Gru" } });
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      vi.useRealTimers();
+      await act(async () => {
+        fireEvent.click(await screen.findByText("GRU Airport"));
+      });
+      expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "GRU Airport" }), { afterItemId: exporter.id });
+    });
+
     describe("on a touch screen", () => {
       const touch = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
 
@@ -629,7 +651,7 @@ describe("CalendarPage", () => {
           fireEvent.touchEnd(el, touch(12, 11));
           await act(async () => {});
           fireEvent.click(el);
-          expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Delete"]);
+          expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Edit…", "Add next destination…", "Drive to the drop-off…", "Delete"]);
           expect(screen.queryByRole("dialog", { name: "Visit Cooxupé" })).toBeNull();
           expect(moveItemAction).not.toHaveBeenCalled();
         } finally {
