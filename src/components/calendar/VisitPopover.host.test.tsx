@@ -119,4 +119,23 @@ describe("VisitPopover", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
     expect(sel().value).toBe("p1");
   });
+
+  it("our own office keeps its host, but has no bags, last visit or status to set, and saves as confirmed", async () => {
+    hover(false);
+    h.status.mockResolvedValue({ ok: true });
+    const stats = { name: "Wolthers", town: "Santos", state: "SP", bagsYearAll: 0, contractsYearAll: 0, bagsYearClients: 0, contractsYearClients: 0, bags3yClients: 0, lastVisit: null };
+    const base = fetch as unknown as (url: string) => Promise<unknown>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("/api/suppliers/") ? { ok: true, status: 200, json: async () => ({ stats }) } : base(url),
+    ));
+    const ours = { ...item, title: "Wolthers", status: "confirmed", ours: true } as PlanItem;
+    render(<VisitPopover item={ours} tripKey="K" onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByRole("option", { name: "Paulo" })).toBeInTheDocument());
+    expect(screen.queryByText("3 years")).toBeNull();
+    expect(screen.queryByText(/Last visit/)).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Supplier status" })).toBeNull();
+    expect(screen.queryByPlaceholderText(/Note, e.g./)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.status).toHaveBeenCalledWith("i1", "confirmed", ""));
+  });
 });

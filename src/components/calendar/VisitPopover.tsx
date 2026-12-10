@@ -239,31 +239,36 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       {item.companyId && (
         // The supplier's host and bags, in the panel with the schedule (one view, Daniel 2026-12-09).
         <div className="mt-3">
-          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={<VisitHostPicker key={item.id} item={item} />} />
+          <SupplierCard companyId={item.companyId} tripKey={tripKey} inPanel figures={!item.ours} host={item.hostName ? { name: item.hostName, role: item.hostRole } : null} hostPicker={<VisitHostPicker key={item.id} item={item} />} />
         </div>
       )}
       {addressOpen && item.companyId && (
         <AddressDialog itemId={item.id} companyId={item.companyId} visitName={item.title} onClose={() => setAddressOpen(false)} />
       )}
-      <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Supplier status">
-        {OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            role="radio"
-            aria-checked={status === o.value}
-            onClick={() => setStatus(o.value)}
-            className={`flex-1 rounded-md border px-2 py-1 text-sm sm:text-xs [@media(hover:none)]:min-h-11 ${status === o.value ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      <input
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="Note, e.g. confirmed by João on WhatsApp"
-        className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
-      />
+      {/* Our own office is always confirmed: nothing to propose, confirm or note. */}
+      {!item.ours && (
+        <>
+          <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Supplier status">
+            {OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                role="radio"
+                aria-checked={status === o.value}
+                onClick={() => setStatus(o.value)}
+                className={`flex-1 rounded-md border px-2 py-1 text-sm sm:text-xs [@media(hover:none)]:min-h-11 ${status === o.value ? "border-brand bg-brand text-white" : "border-cal-field-line"}`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Note, e.g. confirmed by João on WhatsApp"
+            className="mt-2 w-full rounded-md border border-cal-field-line px-2 py-1.5 text-base sm:text-xs [@media(hover:none)]:min-h-11"
+          />
+        </>
+      )}
       {item.kind === "visit" && item.companyId && (
         // Another of the company's sites (a farm, a mill), or a new one made here and saved to sys.
         <select

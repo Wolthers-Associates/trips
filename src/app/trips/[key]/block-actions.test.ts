@@ -160,6 +160,22 @@ describe("block actions", () => {
     expect(h.locateCompany).toHaveBeenCalledWith(expect.objectContaining({ address: "Rod. BR 146, 100, Japy" }));
   });
 
+  it("adds a visit to our own office as confirmed, and a supplier's as proposed", async () => {
+    const fake = fakeAdmin({
+      trips: [{ id: "t1", access_code: "K", start_date: "2026-12-13", end_date: "2026-12-18", start_place: { label: "Old", lat: 1, lng: 2 } }],
+      trip_groups: [{ id: "g1", trip_id: "t1", name: "Main", sort: 0 }],
+      companies: [
+        { id: "cw", name: "Wolthers & Associates Ltda", fantasy_name: "Wolthers", city: "Santos", state: "SP" },
+        { id: "c1", name: "Fazenda Alpha", fantasy_name: null, city: "Guaxupe", state: "MG" },
+      ],
+      trip_plan_items: [],
+    });
+    h.admin = fake.client;
+    expect(await addVisitAction("K", "cw", { day: "2026-12-14", startMin: 600 })).toEqual({ ok: true });
+    expect(await addVisitAction("K", "c1", { day: "2026-12-15", startMin: 600 })).toEqual({ ok: true });
+    expect(fake.tables.trip_plan_items.map((r) => [r.company_id, r.status])).toEqual([["cw", "confirmed"], ["c1", "proposed"]]);
+  });
+
   it("moving a pickup rebuilds every day", async () => {
     seed([prev()]);
     expect(await moveItemAction("p", "2026-12-14", 360)).toEqual({ ok: true });

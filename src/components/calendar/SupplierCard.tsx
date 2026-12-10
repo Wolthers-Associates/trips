@@ -95,6 +95,7 @@ export default function SupplierCard({
   host,
   hostPicker,
   inPanel = false,
+  figures = true,
 }: {
   companyId: string;
   tripKey: string;
@@ -102,6 +103,8 @@ export default function SupplierCard({
   hostPicker?: React.ReactNode;
   /** Inside the visit panel: no name or town (the panel's heading gives them) and no frame, so it spans the panel. */
   inPanel?: boolean;
+  /** False for our own office: the host only, no bags or last visit. */
+  figures?: boolean;
 }) {
   const stats = useSupplierStats(companyId, tripKey);
   const year = new Intl.DateTimeFormat("en", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(new Date());
@@ -131,7 +134,7 @@ export default function SupplierCard({
           <div className="text-[12.5px] text-cal-ink-2">No host chosen yet</div>
         )}
       </div>
-      {data && inPanel ? (
+      {!figures ? null : data && inPanel ? (
         // In the panel, the bags only, in one row: everyone this year, this trip's client this year, and over three years.
         <>
           <div data-figures="" className="mt-3 grid grid-cols-3 gap-3">
@@ -153,7 +156,7 @@ export default function SupplierCard({
       ) : (
         <p className={`mt-2.5 text-cal-ink-3 ${inPanel ? "text-sm sm:text-[11px]" : "text-[11px]"}`}>{stats === "loading" ? "Loading…" : "Couldn't load the numbers."}</p>
       )}
-      {!(data && inPanel) && <div className="mt-2.5 border-t border-cal-line pt-2 text-[11px] text-cal-ink-3">Staff only · from sys contracts</div>}
+      {figures && !(data && inPanel) && <div className="mt-2.5 border-t border-cal-line pt-2 text-[11px] text-cal-ink-3">Staff only · from sys contracts</div>}
     </div>
   );
 }
