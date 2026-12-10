@@ -17,7 +17,11 @@ export function johJohTrip(overrides: Partial<TripView> = {}): TripView {
     startPlace: { label: "Santos", lat: -23.96, lng: -46.33 }, endPlace: null,
     clients: [{ id: "c1", name: "Joh Joh" }],
     staff: [{ id: "s1", name: "Daniel Wolthers", email: null }],
-    travellers: [{ id: "p1", name: "Thomas", email: null, companyName: "Joh Joh" }, { id: "p2", name: "Roger", email: null, companyName: "Joh Joh" }],
+    travellers: [
+      { id: "p1", name: "Thomas", email: null, companyName: "Joh Joh", contactId: null, fromSys: false },
+      { id: "p2", name: "Roger", email: null, companyName: "Joh Joh", contactId: null, fromSys: false },
+    ],
+    copied: [],
     groups: [{ id: "g1", name: "Main" }],
     items: [
       item({ kind: "drive", startMin: 420, endMin: 750, title: "Depart Santos", distanceM: 440_000, durationS: 19_800,

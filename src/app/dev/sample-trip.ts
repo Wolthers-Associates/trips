@@ -44,7 +44,8 @@ export function sampleOverseasTrip(): TripView {
     key: "SCTA-SEP27", title: "SCTA week, Switzerland and Copenhagen", tripType: "overseas", stage: "sent",
     startDate: "2026-09-14", endDate: "2026-09-17", startPlace: null, endPlace: null,
     clients: [{ id: "c1", name: "Swiss Coffee Trade Association" }],
-    travellers: [{ id: "p1", name: "Daniel Wolthers", email: null, companyName: "Wolthers & Associates" }],
+    travellers: [{ id: "p1", name: "Daniel Wolthers", email: null, companyName: "Wolthers & Associates", contactId: null, fromSys: false }],
+    copied: [],
   });
   const gru = { label: "Guarulhos airport (GRU)", lat: -23.4356, lng: -46.4731, town: "Guarulhos" };
   const cph = { label: "Copenhagen Airport (CPH)", lat: 55.618, lng: 12.6508, town: "Copenhagen" };

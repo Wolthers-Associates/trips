@@ -84,7 +84,22 @@ export interface TripView {
   endPlace: Place | null;
   clients: { id: string; name: string }[];
   staff: { id: string; name: string; email: string | null }[];
-  travellers: { id: string; name: string; email: string | null; companyName: string | null }[];
+  travellers: TripPerson[];
+  /** Get the trip's emails but don't travel. */
+  copied: TripPerson[];
   groups: { id: string; name: string }[];
   items: PlanItem[];
+}
+
+/** A traveller, or someone copied on the trip's emails. */
+export interface TripPerson {
+  id: string;
+  name: string;
+  /** Staff only: null for everyone else. */
+  email: string | null;
+  companyName: string | null;
+  /** The sys contact this person is, if any. */
+  contactId: string | null;
+  /** Name and email come from sys (a contact or a user), so they are changed there, not on the trip. */
+  fromSys: boolean;
 }

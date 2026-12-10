@@ -9,6 +9,7 @@ import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import CalendarHeader, { PHONE_BUTTON } from "./CalendarHeader";
 import DndCalendar from "./DndCalendar";
 import EmailOverviewDialog from "./EmailOverviewDialog";
+import PeopleDialog from "./PeopleDialog";
 import { useHourScale } from "./useHourScale";
 import WeekGrid from "./WeekGrid";
 
@@ -58,7 +59,9 @@ export default function CalendarPage({
   timeZone?: string;
 }) {
   const [emailOpen, setEmailOpen] = useState(false);
-  const travellerEmails = trip.travellers.flatMap((t) => (t.email ? [t.email] : []));
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  // Everyone travelling or copied, once each; the greeting names only those travelling.
+  const recipientEmails = [...new Set([...trip.travellers, ...trip.copied].flatMap((t) => (t.email ? [t.email] : [])))];
   const firstNames = trip.travellers.map((t) => t.name.split(" ")[0]);
   return (
     <div
@@ -76,9 +79,17 @@ export default function CalendarPage({
             isStaff={isStaff}
             actions={
               isStaff && (
-                <button onClick={() => setEmailOpen(true)} className={`rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white ${PHONE_BUTTON}`}>
-                  Email overview
-                </button>
+                <>
+                  <button
+                    onClick={() => setPeopleOpen(true)}
+                    className={`rounded-lg border border-cal-field-line px-3 py-1.5 text-[13px] font-semibold text-cal-ink ${PHONE_BUTTON}`}
+                  >
+                    People
+                  </button>
+                  <button onClick={() => setEmailOpen(true)} className={`rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white ${PHONE_BUTTON}`}>
+                    Email overview
+                  </button>
+                </>
               )
             }
           />
@@ -104,9 +115,18 @@ export default function CalendarPage({
       {emailOpen && (
         <EmailOverviewDialog
           tripKey={trip.key}
-          defaultTo={travellerEmails}
+          defaultTo={recipientEmails}
           defaultIntro={makeDefaultIntro(firstNames)}
           onClose={() => setEmailOpen(false)}
+        />
+      )}
+      {peopleOpen && (
+        <PeopleDialog
+          tripKey={trip.key}
+          travellers={trip.travellers}
+          copied={trip.copied}
+          clientIds={trip.clients.map((c) => c.id)}
+          onClose={() => setPeopleOpen(false)}
         />
       )}
     </div>
