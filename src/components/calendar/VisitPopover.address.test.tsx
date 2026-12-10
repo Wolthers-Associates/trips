@@ -93,7 +93,7 @@ describe("VisitPopover new site", () => {
   it("makes a new site of the company in sys and moves the visit there, even with no other sites", async () => {
     site.mockResolvedValue({ ok: true });
     render(<VisitPopover item={visit()} tripKey="K" onClose={() => {}} />);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "__new-site" } });
+    fireEvent.change(screen.getByDisplayValue("Visit another site…"), { target: { value: "__new-site" } });
     const dialog = screen.getByRole("dialog", { name: "New site of Cooxupé" });
     fireEvent.change(screen.getByLabelText("Site name, e.g. Fazenda Boa Vista"), { target: { value: "Fazenda Boa Vista" } });
     fireEvent.change(screen.getByLabelText("Town"), { target: { value: "Guaxupé" } });

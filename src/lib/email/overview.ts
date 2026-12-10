@@ -82,10 +82,12 @@ function lines(item: PlanItem, whole: PlanItem = item): Line[] {
   }
 }
 
-export function renderOverviewEmail(
-  trip: TripView,
-  opts: { intro: string; onlineUrl: string; mapUrl: string; weather?: Record<string, DayWeather> },
-): { subject: string; html: string; text: string } {
+/** A day of the overview: its heading, the forecast, and the rows of each group (one unnamed group unless split). */
+export type OverviewDay = { heading: string; forecast: string; groups: { name: string | null; rows: Line[] }[] };
+export type { Line as OverviewLine };
+
+/** What the email and the PDF both show: one model, so they never disagree. */
+export function overviewModel(trip: TripView, weather?: Record<string, DayWeather>) {
   const items = sendable(trip.items);
   const drives = items.filter((i) => i.kind === "drive" && !isWalk(i));
   const flights = items.filter((i) => i.kind === "flight").length;
@@ -95,34 +97,56 @@ export function renderOverviewEmail(
   const visits = items.filter((i) => i.kind === "visit").length;
   const days = tripDays(trip.startDate, trip.endDate);
   const summary = `${dateRange(trip.startDate, trip.endDate)} · ${days.length} ${days.length === 1 ? "day" : "days"} · ${visits} ${visits === 1 ? "visit" : "visits"} · ~${formatKm(totalM)} by road${flights ? ` · ${flights} ${flights === 1 ? "flight" : "flights"}` : ""}${trains ? ` · ${trains} ${trains === 1 ? "train" : "trains"}` : ""}`;
-  const subject = `${trip.title} · draft itinerary`;
   const planDays = [...new Set(items.flatMap((i) => (i.endDay ? tripDays(i.day, i.endDay) : [i.day])))].sort();
   const split = trip.groups.length > 1;
 
-  const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
-  const html: string[] = [];
-
-  let hasWeather = false;
-  planDays.forEach((day, index) => {
+  const out: OverviewDay[] = planDays.map((day, index) => {
     const heading = formatDayHeading(day, days.indexOf(day) >= 0 ? days.indexOf(day) : index);
-    const w = opts.weather?.[day];
-    const forecast = w ? `${w.condition} · ${formatWeather(w)}` : "";
-    if (w) hasWeather = true;
-    text.push(forecast ? `${heading} · ${forecast}` : heading);
-    const forecastHtml = forecast ? ` <span style="font-weight:400;color:#555">· ${esc(forecast)}</span>` : "";
-    html.push(
-      `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(heading)}${forecastHtml}</td></tr>`,
-    );
+    const w = weather?.[day];
     const quiet = shortMealDriveIds(itemsOnDay(trip.items, day));
     const dayItems = itemsOnDay(items, day).filter((i) => !quiet.has(i.id)).sort(byTime);
     const groups = split ? trip.groups.filter((g) => dayItems.some((i) => i.groupId === g.id)) : [null];
-    for (const group of groups) {
-      const rows = dayItems.filter((i) => !group || i.groupId === group.id).flatMap((i) => lines(i, items.find((x) => x.id === i.id) ?? i));
-      if (group && groups.length > 1) {
+    return {
+      heading,
+      forecast: w ? `${w.condition} · ${formatWeather(w)}` : "",
+      groups: groups.map((group) => ({
+        name: group && groups.length > 1 ? group.name : null,
+        rows: dayItems.filter((i) => !group || i.groupId === group.id).flatMap((i) => lines(i, items.find((x) => x.id === i.id) ?? i)),
+      })),
+    };
+  });
+
+  return {
+    subject: `${trip.title} · draft itinerary`,
+    summary,
+    days: out,
+    hasWeather: out.some((d) => d.forecast),
+    mapCaption: `Full route · ${formatKm(totalM)} · about ${Math.round(totalH)}h driving`,
+  };
+}
+
+export function renderOverviewEmail(
+  trip: TripView,
+  opts: { intro: string; onlineUrl: string; mapUrl: string; logoUrl?: string; pdfAttached?: boolean; weather?: Record<string, DayWeather> },
+): { subject: string; html: string; text: string } {
+  const { subject, summary, days, hasWeather, mapCaption } = overviewModel(trip, opts.weather);
+
+  const text: string[] = ["WOLTHERS ASSOCIATES", trip.title, `Trip key ${trip.key}: ${opts.onlineUrl}`, summary, "", opts.intro, ""];
+  if (opts.pdfAttached) text.splice(text.length - 1, 0, "", "The itinerary is attached as a PDF, to save or print.");
+  const html: string[] = [];
+
+  for (const day of days) {
+    text.push(day.forecast ? `${day.heading} · ${day.forecast}` : day.heading);
+    const forecastHtml = day.forecast ? ` <span style="font-weight:400;color:#555">· ${esc(day.forecast)}</span>` : "";
+    html.push(
+      `<tr><td style="border-top:1px solid #e6e6e6;padding:14px 0 4px;font-weight:600;font-size:14px;color:#1a1a1a">${esc(day.heading)}${forecastHtml}</td></tr>`,
+    );
+    for (const group of day.groups) {
+      if (group.name) {
         text.push(`  ${group.name}`);
         html.push(`<tr><td style="padding:6px 0 2px;font-size:12px;font-weight:600;color:${GREEN}">${esc(group.name)}</td></tr>`);
       }
-      const cells = rows
+      const cells = group.rows
         .map((r) => {
           text.push(`  ${r.time.padEnd(6)}${r.strong ?? ""}${r.text}`);
           const body = `${r.strong ? `<b>${esc(r.strong)}</b>` : ""}${esc(r.text)}`;
@@ -132,25 +156,33 @@ export function renderOverviewEmail(
       html.push(`<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;line-height:1.5;color:#1a1a1a">${cells}</table></td></tr>`);
     }
     text.push("");
-  });
+  }
 
   if (hasWeather) {
     text.push(WEATHER_CREDIT, "");
     html.push(`<tr><td style="padding:10px 0 0;font-size:11px;color:#888">${esc(WEATHER_CREDIT)}</td></tr>`);
   }
 
-  const mapCaption = `Full route · ${formatKm(totalM)} · about ${Math.round(totalH)}h driving`;
   text.push(`Route map: ${opts.mapUrl}`, mapCaption);
+
+  // The logo, centred on top (Daniel, 2026-12-09); the green line of text stands in when there's no logo.
+  const brand = opts.logoUrl
+    ? `<div style="text-align:center;padding:0 0 14px;border-bottom:1px solid #e6e6e6;margin-bottom:16px"><img src="${esc(opts.logoUrl)}" width="160" height="44" alt="Wolthers &amp; Associates" style="display:inline-block;width:160px;height:44px;border:0"></div>`
+    : `<div style="font-size:11px;letter-spacing:.08em;color:${GREEN};font-weight:600">WOLTHERS ASSOCIATES</div>`;
+  const attached = opts.pdfAttached
+    ? `<p style="font-size:12px;color:#666;margin:0 0 14px">The itinerary is attached as a PDF, to save or print.</p>`
+    : "";
 
   const document = `<!doctype html><html><body style="margin:0;background:#f4f4f4">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1a1a1a">
 <tr><td style="padding:24px 24px 0">
-<div style="font-size:11px;letter-spacing:.08em;color:${GREEN};font-weight:600">WOLTHERS ASSOCIATES</div>
+${brand}
 <div style="font-size:20px;font-weight:600;margin:6px 0 2px">${esc(trip.title)}</div>
 <div style="font-size:13px;margin:4px 0">Trip key <a href="${esc(opts.onlineUrl)}" style="color:${GREEN};font-family:Menlo,monospace;font-weight:600">${esc(trip.key)}</a> · <a href="${esc(opts.onlineUrl)}" style="color:${GREEN}">view the trip online</a></div>
 <div style="color:#666;font-size:13px">${esc(summary)}</div>
 <p style="font-size:14px;line-height:1.5;margin:14px 0">${esc(opts.intro)}</p>
+${attached}
 </td></tr>
 <tr><td style="padding:0 24px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html.join("")}</table></td></tr>
 <tr><td style="padding:18px 24px 24px">

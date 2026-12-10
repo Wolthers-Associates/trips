@@ -112,6 +112,39 @@ describe("SupplierPanel", () => {
     expect(screen.getByRole("button", { name: /Plan route with 1 supplier/ })).toBeInTheDocument();
   });
 
+  it("the search sits on top of the greyed ones and narrows them as you type; a tick adds the visit", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ json: async () => ({ groups: [] }) }));
+    vi.mocked(addNextVisitAction).mockResolvedValue({ ok: true });
+    render(
+      <DndContext>
+        <SupplierPanel
+          tripKey="K"
+          chaining
+          planned={[{ companyId: "a", name: "Cooxupé" }]}
+          suggestions={[
+            { companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: "Guaxupé", state: "MG", bags: 8200, contracts: 3, lastVisit: null },
+            { companyId: "o", name: "DaTerra", legalName: "DaTerra Coffee", town: "Patrocínio", state: "MG", bags: 0, contracts: 0, lastVisit: null, other: { bagsYear: 12800, visits: 2 } },
+            { companyId: "p", name: "Prospera", legalName: "Prospera", town: "Carmo do Paranaíba", state: "MG", bags: 0, contracts: 0, lastVisit: null, other: { bagsYear: 88540, visits: 0 } },
+          ]}
+        />
+      </DndContext>,
+    );
+    const box = screen.getByRole("searchbox", { name: "Search suppliers" });
+    expect(screen.getByText(/Not selling to this client yet/).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.compareDocumentPosition(screen.getByText("DaTerra")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Accents don't matter; the town counts too. The ranked ones stay.
+    fireEvent.change(box, { target: { value: "paranaiba" } });
+    expect(screen.queryByText("DaTerra")).toBeNull();
+    expect(screen.getByText("Prospera")).toBeInTheDocument();
+    expect(screen.getByText("Cooxupé")).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByLabelText("Include Prospera")); });
+    expect(addNextVisitAction).toHaveBeenCalledWith("K", "p");
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(screen.getByText("None of the suggested ones match.")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+    vi.mocked(addNextVisitAction).mockReset();
+  });
+
   it("has no line for others when there are none", () => {
     render(<DndContext><SupplierPanel tripKey="K" suggestions={[{ companyId: "a", name: "Cooxupé", legalName: "Cooxupé", town: null, state: null, bags: 1, contracts: 1, lastVisit: null }]} /></DndContext>);
     expect(screen.queryByText(/Not selling to this client yet/)).toBeNull();
@@ -140,7 +173,7 @@ describe("SupplierPanel", () => {
       const { container, rerender } = render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} peek /></DndContext>);
       const list = container.querySelector<HTMLElement>("[data-scroll]")!;
       expect(list).toHaveClass("max-[600px]:hidden");
-      expect(list).toContainElement(screen.getByPlaceholderText("+ Add a supplier"));
+      expect(list).toContainElement(screen.getByPlaceholderText("Search or add a supplier"));
       expect(list).not.toContainElement(screen.getByRole("button", { name: /^Plan route/ }));
       rerender(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
       expect(list).not.toHaveClass("max-[600px]:hidden");
@@ -192,7 +225,7 @@ describe("SupplierPanel", () => {
     async function search(companies: unknown[], q: string) {
       fetchMock.mockResolvedValue({ json: async () => ({ companies, groups: (companies as { id: string }[]).map((c) => ({ key: `id:${c.id}`, label: "", offices: [c] })) }) });
       render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
-      fireEvent.change(screen.getByPlaceholderText("+ Add a supplier"), { target: { value: q } });
+      fireEvent.change(screen.getByPlaceholderText("Search or add a supplier"), { target: { value: q } });
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     }
     const hit = (o: object) => ({ id: "a", name: "Cooperativa Agropecuária X", fantasyName: "CARPEC", city: null, state: null, country: null, address: null, lat: null, lng: null, individual: false, ...o });
@@ -237,7 +270,7 @@ describe("SupplierPanel", () => {
       const offices = [hit({ id: "o1", name: "COOXUPE", fantasyName: null, city: "Guaxupé", state: "MG", address: "Av. Um, 1" }), hit({ id: "o2", name: "COOXUPE", fantasyName: null, city: "Santos", state: "SP", address: "Rua Brasil, 100" })];
       fetchMock.mockResolvedValue({ json: async () => ({ companies: offices, groups: [{ key: "cooxupe", label: "COOXUPE", offices }] }) });
       render(<DndContext><SupplierPanel tripKey="K" suggestions={sug} /></DndContext>);
-      fireEvent.change(screen.getByPlaceholderText("+ Add a supplier"), { target: { value: "coox" } });
+      fireEvent.change(screen.getByPlaceholderText("Search or add a supplier"), { target: { value: "coox" } });
       await act(async () => { await vi.advanceTimersByTimeAsync(300); });
       expect(screen.getByText("2 locations")).toBeInTheDocument();
       fireEvent.click(screen.getByText("COOXUPE"));

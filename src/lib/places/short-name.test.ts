@@ -4,6 +4,9 @@ import { airportCode, hotelName, shortPlaceName } from "./short-name";
 const gru = { lat: -23.4322, lng: -46.4692 };
 
 describe("shortPlaceName", () => {
+  it("takes the code an airport picked from our list carries in its name", () => {
+    expect(shortPlaceName({ name: "Araxá – Romeu Zema Airport (AAX)", lat: -19.56, lng: -46.96, types: ["airport"] })).toBe("AAX");
+  });
   it("calls an airport by its code", () => {
     expect(shortPlaceName({ name: "Aeroporto Internacional de São Paulo/Guarulhos–Governador André Franco Montoro", ...gru, types: ["international_airport", "airport"] })).toBe("GRU");
     // Without Google's types, the name says it's an airport.

@@ -4,33 +4,29 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useDndContext } from "@dnd-kit/core";
 import SupplierCard from "./SupplierCard";
-import { useCanHover } from "./useCanHover";
 
 const CARD_W = 260;
 const GAP = 8;
-// VisitPopover is `fixed right-4 w-80`: a pinned card stays left of it.
-const PANEL_RESERVE = 320 + 16;
 
 type Pos = { top: number; left: number };
 
 // Staff only: shows the supplier card beside its child on hover or focus (after ~200 ms),
 // or from an (i) button on touch screens. Never intercepts the pointer, so dragging and
-// clicking the child work as before; the card is hidden while anything is being dragged.
+// clicking the child work as before; the card is hidden while anything is being dragged,
+// and while `off` (the visit's panel is open: it shows the same numbers).
 export default function SupplierHover({
   companyId,
   tripKey,
   host,
   touchButton = false,
-  pinned = false,
-  hostSlot,
+  off = false,
   children,
 }: {
   companyId: string;
   tripKey: string;
   host: { name: string; role: string | null } | null;
   touchButton?: boolean;
-  pinned?: boolean;
-  hostSlot?: React.ReactNode;
+  off?: boolean;
   children: React.ReactNode;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -39,16 +35,11 @@ export default function SupplierHover({
   const [pos, setPos] = useState<Pos | null>(null);
   const { active } = useDndContext();
   const dragging = active != null;
-  const canHover = useCanHover();
-  // Pinned (the visit is open): stays put and takes clicks, on screens that can hover.
-  const stuck = pinned && canHover;
 
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   }, []);
-  const stuckRef = useRef(stuck);
-  stuckRef.current = stuck;
   // Where the anchor put the card last (before refit moves it up), so unchanged measurements set nothing.
   const placed = useRef<Pos | null>(null);
   const close = useCallback(() => {
@@ -56,16 +47,13 @@ export default function SupplierHover({
     placed.current = null;
     setPos(null);
   }, [clear]);
-  // Every close path except un-pinning and dragging goes through here.
-  const dismiss = useCallback(() => {
-    if (!stuckRef.current) close();
-  }, [close]);
+  const dismiss = close;
   const place = useCallback(() => {
     const el = wrap.current;
     const anchor = el?.firstElementChild ?? el;
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
-    const limit = window.innerWidth - GAP - (stuckRef.current ? PANEL_RESERVE : 0);
+    const limit = window.innerWidth - GAP;
     let left = r.right + GAP;
     if (left + CARD_W > limit) left = Math.max(GAP, r.left - GAP - CARD_W);
     // The card's measured height keeps a re-place from undoing the fit (292 until it has been measured).
@@ -104,26 +92,8 @@ export default function SupplierHover({
 
   useEffect(() => clear, [clear]);
   useEffect(() => {
-    if (dragging) dismiss();
-  }, [dragging, dismiss]);
-
-  // Pinned: show at once, follow the anchor on scroll and resize, close when un-pinned.
-  useEffect(() => {
-    if (!stuck) return;
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-      close();
-    };
-  }, [stuck, place, close]);
-
-  // Pinned: after every render, follow the anchor (a drag or a refresh may have moved the visit).
-  useLayoutEffect(() => {
-    if (stuck && !dragging && pos) place();
-  });
+    if (dragging || off) dismiss();
+  }, [dragging, off, dismiss]);
 
   useEffect(() => {
     if (!pos) return;
@@ -143,13 +113,13 @@ export default function SupplierHover({
     <div
       ref={wrap}
       className={touchButton ? "relative" : "contents"}
-      onPointerEnter={(e) => e.pointerType !== "touch" && !dragging && openSoon()}
+      onPointerEnter={(e) => e.pointerType !== "touch" && !dragging && !off && openSoon()}
       onPointerLeave={(e) => e.pointerType !== "touch" && dismiss()}
       onFocus={(e) => {
         // Keyboard focus only: a tap focuses too, and must not open the card.
         let keyboard = false;
         try { keyboard = (e.target as Element).matches(":focus-visible"); } catch { /* old engines */ }
-        if (keyboard && !dragging) openSoon();
+        if (keyboard && !dragging && !off) openSoon();
       }}
       onBlur={(e) => {
         if (e.relatedTarget instanceof Node && wrap.current?.contains(e.relatedTarget)) return;
@@ -168,11 +138,11 @@ export default function SupplierHover({
           ⓘ
         </button>
       )}
-      {pos && !dragging &&
+      {pos && !dragging && !off &&
         createPortal(
-          <div ref={cardRef} data-supplier-info="" data-pinned-card={stuck ? "" : undefined} className={`fixed z-50 ${stuck ? "" : "pointer-events-none"}`} style={{ top: pos.top, left: pos.left, width: CARD_W }}>
-            <div className={`shadow-xl rounded-xl ${stuck ? "max-h-[calc(100dvh-16px)] overflow-y-auto" : ""}`}>
-              <SupplierCard companyId={companyId} tripKey={tripKey} host={host} hostPicker={stuck ? hostSlot : undefined} />
+          <div ref={cardRef} data-supplier-info="" className="pointer-events-none fixed z-50" style={{ top: pos.top, left: pos.left, width: CARD_W }}>
+            <div className="rounded-xl shadow-xl">
+              <SupplierCard companyId={companyId} tripKey={tripKey} host={host} />
             </div>
           </div>,
           document.body,

@@ -65,7 +65,7 @@ export async function previewOverviewAction(key: string, intro: string): Promise
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const trip = await loadTripView(tripId, { kind: "public" });
-  return renderOverviewEmail(trip, { intro, ...overviewUrls(trip), weather: await tripWeather(trip) }).html;
+  return renderOverviewEmail(trip, { intro, ...overviewUrls(trip), weather: await tripWeather(trip), pdfAttached: true }).html;
 }
 
 export async function sendOverviewAction(key: string, args: { to: string[]; intro: string }): Promise<{ ok: boolean; error?: string }> {

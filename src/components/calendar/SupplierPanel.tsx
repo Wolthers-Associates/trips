@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useEffect, useRef, useState, useTransition } from "react";
+import { memo, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
 import { addNextVisitAction, planTripAction } from "@/app/trips/[key]/actions";
@@ -19,6 +19,9 @@ type Host = { name: string; role: string | null };
 type Row = { companyId: string; name: string; detail: string; other?: boolean };
 
 /** A phone: 600px and under, where the list is a sheet over the calendar and a tap anywhere on a row ticks it. */
+/** Lower case, no accents: "Patrocínio" is found by "patrocinio". */
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 const isPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 600px)").matches;
 
 function DraggableSupplier({ row, checked, onToggle, highlighted }: { row: Row; checked: boolean; onToggle: () => void; highlighted?: boolean }) {
@@ -136,9 +139,11 @@ function SupplierPanel({
     })),
     ...extra,
   ];
-  // The ranked ones and the ones added by hand, then the greyed others under a line of their own.
+  // The ranked ones and the ones added by hand, then the search, then the greyed others, narrowed as you type.
   const main = rows.filter((r) => !r.other);
-  const others = rows.filter((r) => r.other);
+  const allOthers = rows.filter((r) => r.other);
+  const typed = fold(query).split(/\s+/).filter(Boolean);
+  const others = allOthers.filter((r) => typed.every((t) => fold(`${r.name} ${r.detail}`).includes(t)));
   function pickSearched(h: CompanyHit) {
     if (rows.some((r) => r.companyId === h.id)) return goTo(h.id);
     const display = companyDisplayName(h.name, h.fantasyName);
@@ -146,6 +151,20 @@ function SupplierPanel({
     setSelected([...selected, h.id]);
     setQuery("");
     addNext(h.id, display);
+  }
+
+  // Wider screens: the rows run edge to edge across the panel, joined by their lines. Phone: one rounded card.
+  // A plain function, not a component: a component made in here would be new each render, remounting the rows.
+  function supplierRows(list: Row[]) {
+    return (
+      <div data-supplier-list="" className="-mx-3 mt-2 border-t border-cal-line max-[600px]:mx-0 max-[600px]:divide-y max-[600px]:divide-cal-line max-[600px]:overflow-hidden max-[600px]:rounded-xl max-[600px]:border max-[600px]:border-cal-line max-[600px]:bg-cal-card">
+        {list.map((r) => (
+          <SupplierHover key={r.companyId} companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
+            <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
+          </SupplierHover>
+        ))}
+      </div>
+    );
   }
 
   function addNext(id: string, name: string) {
@@ -199,38 +218,36 @@ function SupplierPanel({
       <h3 className="text-xs font-semibold max-[600px]:hidden">Suggested suppliers</h3>
       <p className="text-[11px] text-cal-ink-3 max-[600px]:hidden">Ranked by bags shipped to this client, from sys contracts</p>
       {main.length === 0 && <p className="mt-2 text-[11px] text-cal-ink-3">No contracts found for this client in the last 3 years.</p>}
-      {rows.length > 0 && (
-        // Wider screens: the rows run edge to edge across the panel, joined by their lines. Phone: one rounded card.
-        <div data-supplier-list="" className="-mx-3 mt-2 border-t border-cal-line max-[600px]:mx-0 max-[600px]:mt-0 max-[600px]:divide-y max-[600px]:divide-cal-line max-[600px]:overflow-hidden max-[600px]:rounded-xl max-[600px]:border max-[600px]:border-cal-line max-[600px]:bg-cal-card">
-          {[...main, ...others].map((r, i) => (
-            <Fragment key={r.companyId}>
-              {r.other && i === main.length && (
-                <p data-other-suppliers="" className="border-b border-cal-line bg-cal-panel px-3 pb-1 pt-3 text-[11px] text-cal-ink-3">
-                  Not selling to this client yet · active with us or often visited
-                </p>
-              )}
-              <SupplierHover companyId={r.companyId} tripKey={tripKey} host={hosts[r.companyId] ?? null} touchButton>
-                <DraggableSupplier row={r} checked={selected.includes(r.companyId)} onToggle={() => toggle(r.companyId)} highlighted={flash === r.companyId} />
-              </SupplierHover>
-            </Fragment>
-          ))}
-        </div>
+      {main.length > 0 && supplierRows(main)}
+      {/* Search on top of the greyed ones: it narrows them as you type, and finds any other supplier in sys.
+          A tick, here or on a match, puts the supplier in the calendar after the last stop. */}
+      {allOthers.length > 0 && (
+        <p data-other-suppliers="" className="mt-3 text-[11px] text-cal-ink-3">Not selling to this client yet · active with us or often visited</p>
       )}
       <input
+        type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="+ Add a supplier"
+        placeholder="Search or add a supplier"
+        aria-label="Search suppliers"
         className="mt-2 w-full rounded-md border border-dashed border-accent bg-cal-card px-2 py-1.5 text-base placeholder:text-accent sm:text-xs max-[600px]:rounded-xl max-[600px]:px-3 max-[600px]:py-2.5"
       />
+      {others.length > 0 && supplierRows(others)}
+      {query.trim() && allOthers.length > 0 && others.length === 0 && (
+        <p className="mt-2 text-[11px] text-cal-ink-3">None of the suggested ones match.</p>
+      )}
       {hits && (
-        <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
-          <li><CompanyGroupList groups={hits} onPick={pickSearched} listedIds={rows.map((r) => r.companyId)} /></li>
-          <li>
-            <button type="button" onClick={() => setMaking(query)} className="block w-full px-2 py-1.5 text-left text-accent hover:bg-cal-chip">
-              + New supplier
-            </button>
-          </li>
-        </ul>
+        <>
+          <p className="mt-3 text-[11px] text-cal-ink-3">Other suppliers in sys</p>
+          <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-cal-line bg-cal-card text-xs">
+            <li><CompanyGroupList groups={hits} onPick={pickSearched} listedIds={rows.map((r) => r.companyId)} /></li>
+            <li>
+              <button type="button" onClick={() => setMaking(query)} className="block w-full px-2 py-1.5 text-left text-accent hover:bg-cal-chip">
+                + New supplier
+              </button>
+            </li>
+          </ul>
+        </>
       )}
       </div>
       {making !== null && (
