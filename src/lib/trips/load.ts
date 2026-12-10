@@ -5,7 +5,7 @@ import { clientAccess } from "@/lib/auth/client-access";
 import { companyDisplayName } from "@/lib/companies/display";
 import { timeZoneAt } from "./time-zone";
 import { parseProgramme } from "./programme";
-import type { Place, PlanItem, TripView } from "./types";
+import type { Place, PlanItem, TripPerson, TripView } from "./types";
 
 // Explicit column lists: a new commercial column never reaches the page by default.
 // From `companies` only the two name columns are embedded.
@@ -85,7 +85,7 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
     admin.from("trip_clients").select("company_id, companies(name, fantasy_name)").eq("trip_id", tripId),
     admin
       .from("trip_people")
-      .select("id, role, sort, guest_name, guest_email, user_profiles(full_name, email), contacts(name, email), companies(name, fantasy_name)")
+      .select("id, role, sort, contact_id, user_profile_id, guest_name, guest_email, user_profiles(full_name, email), contacts(name, email), companies(name, fantasy_name)")
       .eq("trip_id", tripId)
       .order("sort"),
     admin.from("trip_groups").select("id, name, sort").eq("trip_id", tripId).order("sort"),
@@ -103,6 +103,14 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
 
   const personName = (p: any) => p.user_profiles?.full_name ?? p.contacts?.name ?? p.guest_name ?? "Guest";
   const personEmail = (p: any) => (isStaff ? (p.user_profiles?.email ?? p.contacts?.email ?? p.guest_email ?? null) : null);
+  const tripPerson = (p: any): TripPerson => ({
+    id: p.id,
+    name: personName(p),
+    email: personEmail(p),
+    companyName: p.companies ? companyDisplayName(p.companies.name, p.companies.fantasy_name) : null,
+    contactId: p.contact_id ?? null,
+    fromSys: !!(p.contact_id || p.user_profile_id),
+  });
 
   return {
     id: t.id,
@@ -120,9 +128,8 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
     staff: people
       .filter((p) => p.role === "staff")
       .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p) })),
-    travellers: people
-      .filter((p) => p.role === "traveller")
-      .map((p) => ({ id: p.id, name: personName(p), email: personEmail(p), companyName: p.companies ? companyDisplayName(p.companies.name, p.companies.fantasy_name) : null })),
+    travellers: people.filter((p) => p.role === "traveller").map(tripPerson),
+    copied: people.filter((p) => p.role === "copied").map(tripPerson),
     groups: (groupsRes.data ?? []).map((g: any) => ({ id: g.id, name: g.name })),
     items: (itemsRes.data ?? []).map((row: any) => toItem(row, isStaff, seesBookings)),
   };

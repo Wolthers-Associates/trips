@@ -7,6 +7,7 @@ import { item, johJohTrip } from "@/test/trip-fixture";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn(), createSiteAction: vi.fn() }));
+vi.mock("@/app/trips/[key]/people-actions", () => ({ addTripPersonAction: vi.fn(), updateTripPersonAction: vi.fn(), removeTripPersonAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitAction: vi.fn(),
   moveItemAction: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/app/trips/[key]/actions", () => ({
   setVisitLocationAction: vi.fn(),
   setMealPlaceAction: vi.fn(),
   suggestPlacesAction: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+  previewOverviewAction: vi.fn().mockResolvedValue(""),
 }));
 vi.mock("@/app/trips/[key]/block-actions", () => ({
   addBlockAction: vi.fn(),
@@ -229,6 +231,27 @@ describe("CalendarPage", () => {
     expect(screen.queryByRole("button", { name: "Delete trip" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Email overview" })).toBeNull();
     expect(within(line).getByRole("link", { name: "Itinerary view" })).toHaveAttribute("href", "/trips/JOH-JUL27");
+  });
+
+  it("gives staff a People list, and emails the overview to everyone travelling or copied", () => {
+    const person = { companyName: null, contactId: null, fromSys: false };
+    const trip = johJohTrip({
+      travellers: [
+        { ...person, id: "p1", name: "Thomas", email: "thomas@joh.com" },
+        { ...person, id: "p2", name: "Roger", email: null },
+      ],
+      copied: [{ ...person, id: "p3", name: "Carla", email: "carla@joh.com" }],
+    });
+    render(<CalendarPage trip={trip} isStaff bar={bar} />);
+    fireEvent.click(within(headerLine()).getByRole("button", { name: "People" }));
+    const people = screen.getByRole("dialog", { name: "People on this trip" });
+    expect(within(people).getByText("Carla")).toBeInTheDocument();
+    fireEvent.click(within(people).getByRole("button", { name: "Close" }));
+
+    fireEvent.click(within(headerLine()).getByRole("button", { name: "Email overview" }));
+    const email = screen.getByRole("dialog", { name: "Email overview" });
+    expect(within(email).getAllByRole("textbox")[0]).toHaveValue("thomas@joh.com, carla@joh.com");
+    expect((within(email).getAllByRole("textbox")[1] as HTMLTextAreaElement).value).toContain("Hi Thomas, hi Roger.");
   });
 
   it("shows the legend with the four kinds", () => {
