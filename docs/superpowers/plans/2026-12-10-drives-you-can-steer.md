@@ -33,6 +33,21 @@
 
 ---
 
+### Task 0: A drive says from where to where
+
+Asked by Daniel on 2026-12-10, on the overview email: "depart from city name to city name (we need that too)".
+
+**Files:** Create `src/lib/planner/drive-titles.ts` + test. Modify `drives.ts`, `load.ts`, `types.ts` (`PlanItem.route?: { from: string; to: string } | null`), `PlanBlock.tsx`.
+
+**Interfaces:**
+```ts
+/** Every drive's title and route, worked out from the blocks around it: rows saved earlier read the same. */
+export function withDriveTitles(items: PlanItem[], trip: { startPlace: Place | null; endPlace: Place | null }): PlanItem[];
+```
+
+- [ ] Tests: "Depart from Guaxupe to Carmo do Paranaíba"; into a flight "Depart from Patrocínio to UDI (check-in)"; a restaurant without a town takes the town of a place within 15 km; within one town "Depart for COOXUPE"; walks keep "Walk to …"; a drive whose ends can't be found keeps its stored title; the calendar block shows "Guaxupe → Carmo do Paranaíba".
+- [ ] Implement, run, commit.
+
 ### Task 1: What moves with a drive, and the action that moves it
 
 **Files:** Create `src/lib/planner/reroute.ts`, `src/app/trips/[key]/reroute-actions.ts`. Modify `action-helpers.ts` (MESSAGES), `actions.ts` (`suggestPlacesAction`). Tests beside each.
