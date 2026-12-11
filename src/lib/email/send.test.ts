@@ -46,6 +46,22 @@ describe("sendOverview", () => {
     expect(sent.html).toContain("/images/logos/wolthers-logo-green.png");
   });
 
+  it("blind-copies trading@ and the sender, leaving out whoever is already a recipient", async () => {
+    h.admin = fakeAdmin({ trips: [{ id: "t1", stage: "sent", last_sent_at: null }] }).client;
+    h.send.mockResolvedValue({ data: { id: "e4" }, error: null });
+    const bccFor = async (to: string[], email = "daniel@wolthers.com") => {
+      await sendOverview({ trip: johJohTrip(), to, intro: "", sender: { name: "Daniel", email } });
+      return h.send.mock.calls.at(-1)![0].bcc;
+    };
+    expect(await bccFor(["roger@johjoh.com"])).toEqual(["trading@wolthers.com", "daniel@wolthers.com"]);
+    expect(await bccFor(["roger@johjoh.com", "Daniel@Wolthers.com"])).toEqual(["trading@wolthers.com"]);
+    expect(await bccFor(["Trading@wolthers.com"])).toEqual(["daniel@wolthers.com"]);
+    expect(await bccFor(["trading@wolthers.com", "daniel@wolthers.com"])).toBeUndefined();
+    // Sent by trading@ itself, or from a profile without an email: one copy, to trading@.
+    expect(await bccFor(["roger@johjoh.com"], "Trading@wolthers.com")).toEqual(["trading@wolthers.com"]);
+    expect(await bccFor(["roger@johjoh.com"], "")).toEqual(["trading@wolthers.com"]);
+  });
+
   it("names the PDF without what a file name can't hold", () => {
     expect(pdfFileName(johJohTrip({ title: "Brazil / Colombia: 2027?" }))).toBe("JOH-JUL27 Brazil Colombia 2027.pdf");
   });
