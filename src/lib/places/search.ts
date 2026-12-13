@@ -2,6 +2,7 @@ import type { LatLng } from "@/lib/routing/google";
 import { logPlacesFailure } from "./log";
 import type { PlaceHit } from "./rank";
 import { parsePeriods } from "./hours";
+import { townOf } from "./text-search";
 
 const NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
 const KINDS = {
@@ -21,7 +22,7 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": process.env.GOOGLE_MAPS_SERVER_KEY ?? "",
-        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours",
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.regularOpeningHours,places.addressComponents",
       },
       body: JSON.stringify({
         includedTypes,
@@ -44,6 +45,8 @@ export async function searchPlaces(kind: keyof typeof KINDS, near: LatLng): Prom
       lng: p.location?.longitude,
       rating: p.rating ?? null,
       ratingCount: p.userRatingCount ?? 0,
+      // A hotel's night is filed under its own town (the trips page's route), not where the day's drive ended.
+      town: townOf(p.addressComponents),
       hours: parsePeriods(p.regularOpeningHours),
     }));
   } catch (e) {
