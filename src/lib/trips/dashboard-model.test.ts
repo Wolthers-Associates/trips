@@ -70,6 +70,11 @@ describe("toTripCard", () => {
     expect(c.route).toMatchObject([{ town: "Guaxupé", nights: 1 }]);
   });
 
+  it("counts one town however its accents are written", () => {
+    const c = toTripCard(dashboardTrip({ items: [night("Guaxupé", "2026-12-14"), night("Guaxupe", "2026-12-15")] }), NOW);
+    expect(c.route).toMatchObject([{ town: "Guaxupé", nights: 2 }]);
+  });
+
   it("leaves walks out of the driving", () => {
     const leg = (title: string, distanceM: number): DashboardItem => ({
       kind: "drive", day: "2026-12-13", title, town: null, lat: null, lng: null, distanceM, status: null, hosts: [],

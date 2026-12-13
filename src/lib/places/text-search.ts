@@ -16,7 +16,8 @@ const INCLUDED_TYPE: Record<TransportKind, string> = { airport: "airport", stati
 
 type Component = { longText?: string; types?: string[] };
 
-function townOf(components: Component[] | undefined): string | null {
+/** The place's town from Google's address parts: its locality, else its município. */
+export function townOf(components: Component[] | undefined): string | null {
   const find = (type: string) => components?.find((c) => c.types?.includes(type))?.longText;
   return find("locality") ?? find("administrative_area_level_2") ?? null;
 }

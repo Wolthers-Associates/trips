@@ -12,6 +12,8 @@ export interface PlaceHit {
   ratingCount: number;
   /** Regular opening hours, when Google has them. */
   hours?: Period[] | null;
+  /** The town the place is in, from Google's address parts. */
+  town?: string | null;
 }
 
 /** `closed`: why it's usually shut at the meal's time ("Closed Sundays"), for a restaurant found by name. */

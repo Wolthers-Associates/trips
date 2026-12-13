@@ -118,12 +118,14 @@ function routeOf(items: DashboardItem[]): RouteStop[] {
   const nights = items.filter((i) => i.kind === "overnight").sort((a, b) => a.day.localeCompare(b.day));
   for (const night of nights) {
     const town = night.town ?? night.title.replace(/^Overnight · /, "");
-    if (seen.has(`${night.day}|${town}`)) continue;
-    seen.add(`${night.day}|${town}`);
-    const stop = stops.get(town) ?? { town, nights: 0, days: [], lat: night.lat, lng: night.lng };
+    // "Guaxupé" from Google and "Guaxupe" from a supplier's address are one town: it keeps the name seen first.
+    const id = normalise(town);
+    if (seen.has(`${night.day}|${id}`)) continue;
+    seen.add(`${night.day}|${id}`);
+    const stop = stops.get(id) ?? { town, nights: 0, days: [], lat: night.lat, lng: night.lng };
     stop.nights++;
     stop.days.push(night.day);
-    stops.set(town, stop);
+    stops.set(id, stop);
   }
   return [...stops.values()];
 }
