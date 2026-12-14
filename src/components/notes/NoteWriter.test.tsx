@@ -57,6 +57,8 @@ const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "te
 const h2 = (text: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 const serverNote = (extra: Partial<VisitNote> = {}): VisitNote => ({
   id: SERVER_ID,
+  kind: "visit",
+  meeting: null,
   planItemId: "i1",
   companyId: "c1",
   content: doc(p("Saved text")),
@@ -1283,5 +1285,75 @@ describe("NoteWriter: the live transcript", () => {
     expect(within(panel()).getByText("The cups were clean.")).toBeInTheDocument();
     fireEvent.click(within(panel()).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
+  });
+});
+
+describe("NoteWriter: a meeting note", () => {
+  const ANCHOR = "meeting:5f0e6d7c-8b9a-4c1d-9e2f-3a4b5c6d7e8f:2027-07-09";
+  const DAY = { title: "Meeting", when: "Fri 9 Jul" };
+  const meetingScreen = (name = "Meeting") => screen.getByRole("dialog", { name: `Meeting note: ${name}` });
+  const searchReplies = (reply: () => unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (String(url).startsWith("/api/companies/search") ? reply() : { ok: true, status: 200, json: async () => ({}) })),
+    );
+
+  it("asks what it was and who it was with, and Who can read in place of Share with host; it starts Wolthers only", async () => {
+    write({ itemId: ANCHOR, visit: DAY, surface: "trip" });
+    await box();
+    const bar = meetingScreen().querySelector("[data-note-status]") as HTMLElement;
+    expect(within(bar).queryByRole("checkbox", { name: "Share with host" })).toBeNull();
+    expect(within(bar).getByRole("combobox", { name: "Who can read" })).toHaveValue("staff");
+    expect(screen.getByRole("textbox", { name: "What was it?" })).toHaveValue("");
+    expect(screen.getByRole("searchbox", { name: "With" })).toHaveValue("");
+  });
+
+  it("a visit note has neither", async () => {
+    write();
+    await box();
+    expect(screen.queryByRole("textbox", { name: "What was it?" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Who can read" })).toBeNull();
+  });
+
+  it("sends its title, company and readers with the note, and the top bar takes the title", async () => {
+    searchReplies(() => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ companies: [{ id: "c9", name: "Nordic Roasters AB", fantasyName: "Nordic", city: "Malmö", state: null, country: "Sweden" }] }),
+    }));
+    write({ itemId: ANCHOR, visit: DAY, surface: "trip" });
+    paste(await box(), "Push them on the 17/18 screen");
+    fireEvent.change(screen.getByRole("textbox", { name: "What was it?" }), { target: { value: "Dinner with the buyers" } });
+    expect(meetingScreen("Dinner with the buyers")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "With" }), { target: { value: "nord" } });
+    fireEvent.click(await within(await screen.findByRole("list", { name: "Companies found" })).findByRole("button", { name: /Nordic/ }));
+    expect(screen.getByRole("button", { name: "Remove Nordic" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Who can read" }), { target: { value: "trip" } });
+    fireEvent.click(within(meetingScreen("Dinner with the buyers")).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    expect(h.save).toHaveBeenCalledWith(ANCHOR, {
+      newId: anId,
+      content: doc(p("Push them on the 17/18 screen")),
+      shareWithHost: true,
+      template: null,
+      meeting: { title: "Dinner with the buyers", companyId: "c9" },
+    });
+  });
+
+  it("keeps the title and company on the device with the note", async () => {
+    write({ itemId: ANCHOR, visit: DAY, surface: "trip", draftOwner: OWNER });
+    paste(await box(), "Car to Varginha");
+    fireEvent.change(screen.getByRole("textbox", { name: "What was it?" }), { target: { value: "Car to Varginha" } });
+    await waitFor(async () => expect((await storedNotes(OWNER))[0]?.meeting).toEqual({ title: "Car to Varginha", companyId: null, companyName: null }));
+  });
+
+  it("with no signal, the company search says so, and the note goes on without one", async () => {
+    searchReplies(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    write({ itemId: ANCHOR, visit: DAY, surface: "trip" });
+    await box();
+    fireEvent.change(screen.getByRole("searchbox", { name: "With" }), { target: { value: "cooxupe" } });
+    expect(await screen.findByText("No signal to search. Add the company later.")).toBeInTheDocument();
   });
 });

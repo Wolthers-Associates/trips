@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isMeetingAnchor } from "@/lib/notes/anchor";
 import { docText } from "@/lib/notes/doc";
 import { deletePrompt } from "@/lib/notes/format";
 import { dropLive } from "@/lib/notes/live-store";
@@ -18,6 +19,7 @@ import AddSectionMenu from "./AddSectionMenu";
 import { deleteNoteEverywhere } from "./delete-note";
 import LazyNoteEditor from "./LazyNoteEditor";
 import LivePanel from "./LivePanel";
+import MeetingDetails from "./MeetingDetails";
 import type { NoteEditorHandle } from "./NoteEditor";
 import NoteMore, { type MoreItem } from "./NoteMore";
 import NotePhotos, { CameraIcon, COPY } from "./NotePhotos";
@@ -32,6 +34,12 @@ import { TAP, TONES, type NotesSurface } from "./tone";
 import { useWide } from "./useWide";
 
 export const NOT_KEPT = "This note isn't saved yet and this device can't keep it. Close anyway?";
+
+/** Who reads a meeting note: the note's share flag, off for Wolthers only (the default). */
+export const AUDIENCES = [
+  { label: "Wolthers only", trip: false },
+  { label: "Everyone on the trip", trip: true },
+] as const;
 
 // Writes a note, new or saved, on the full-screen note screen. There is no Save: the session (useNoteSession) keeps
 // every change on the device at once and sends it a few seconds later, and the top bar says where the note stands.
@@ -54,6 +62,7 @@ export default function NoteWriter({
   onDeleted,
   onNoteId,
 }: {
+  /** Where the note is written (lib/notes/anchor.ts): a visit's id, or a trip's day of meeting notes. */
   itemId: string;
   /** The note as the server has it, once the list has it; null for a new one. */
   note: VisitNote | null;
@@ -77,6 +86,8 @@ export default function NoteWriter({
 }) {
   const tone = TONES[surface];
   const owner = draftOwner;
+  // A meeting note on a trip's day: its title and company above the text, and "Who can read" for "Share with host".
+  const isMeeting = isMeetingAnchor(itemId);
   const picker = useRef<{ open(): void }>(null);
   const recorder = useRef<{ stop(): Promise<{ allKept: boolean }> }>(null);
   const [recording, setRecording] = useState(false);
@@ -292,7 +303,13 @@ export default function NoteWriter({
     // Below 900 px the top bar has no room for these. Not before the note has opened: they would change a note whose
     // saved copy on this device has not been read yet.
     if (!leaving) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
-    moreItems.push({ label: "Share with host", checked: session.shareWithHost, onSelect: () => session.setShareWithHost(!session.shareWithHost) });
+    if (isMeeting) {
+      AUDIENCES.forEach((a, i) =>
+        moreItems.push({ label: a.label, checked: session.shareWithHost === a.trip, radio: true, heading: i === 0 ? "Who can read" : undefined, onSelect: () => session.setShareWithHost(a.trip) }),
+      );
+    } else {
+      moreItems.push({ label: "Share with host", checked: session.shareWithHost, onSelect: () => session.setShareWithHost(!session.shareWithHost) });
+    }
   }
   if (canDelete) moreItems.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
   const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={leaving} />;
@@ -302,6 +319,24 @@ export default function NoteWriter({
       Share with host
     </label>
   );
+  // A meeting note's "Share with host": Wolthers only (the default), or everyone on the trip.
+  const audience = (
+    <select
+      aria-label="Who can read"
+      value={session.shareWithHost ? "trip" : "staff"}
+      disabled={!ready || leaving}
+      onChange={(e) => session.setShareWithHost(e.target.value === "trip")}
+      className={`rounded-md border px-2 py-1 text-xs ${tone.field} ${TAP}`}
+    >
+      {AUDIENCES.map((a) => (
+        <option key={a.label} value={a.trip ? "trip" : "staff"}>
+          {a.label}
+        </option>
+      ))}
+    </select>
+  );
+  // What the top bar calls the note: a meeting note by its title as it is typed, once it has one.
+  const heading = isMeeting ? session.meeting?.title.trim() || visit.title : visit.title;
   const saveLine = (
     <SaveState
       status={session.status}
@@ -342,8 +377,8 @@ export default function NoteWriter({
   );
   return (
     <NoteScreen
-      label={`Note on ${visit.title}`}
-      title={visit.title}
+      label={isMeeting ? `Meeting note: ${heading}` : `Note on ${visit.title}`}
+      title={heading}
       when={visit.when}
       surface={surface}
       wide
@@ -355,7 +390,7 @@ export default function NoteWriter({
         wide ? (
           <div className="flex items-center gap-3">
             {ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
-            {ready && share}
+            {ready && (isMeeting ? audience : share)}
             {saveLine}
           </div>
         ) : (
@@ -442,6 +477,7 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
+          {isMeeting && ready && session.meeting && <MeetingDetails value={session.meeting} onChange={session.setMeeting} surface={surface} disabled={leaving} />}
           <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} fill />
           <NotePhotos
             noteId={session.onServer ? noteId : null}

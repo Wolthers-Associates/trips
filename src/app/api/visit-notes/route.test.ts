@@ -168,4 +168,33 @@ describe("GET /api/visit-notes", () => {
     seed({ "company_visit_notes:select": "boom" });
     expect((await call()).status).toBe(500);
   });
+
+  it("lists a day's meeting notes: staff get all and may write; a client on the trip gets those open to it, and may not", async () => {
+    const TRIP = "5b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b";
+    const meeting = (id: string, extra: Record<string, unknown>) =>
+      note(id, { kind: "meeting", trip_id: TRIP, plan_item_id: null, company_id: null, visit_day: "2027-07-07", visit_title: "", author_profile_id: "u1", ...extra });
+    fake = fakeAdmin({
+      trips: [{ id: TRIP }],
+      company_visit_notes: [meeting("m1", { audience: "staff" }), meeting("m2", { audience: "trip" }), meeting("m3", { audience: "trip", visit_day: "2027-07-08" })],
+      company_visit_note_photos: [],
+      company_visit_note_recordings: [],
+    });
+    h.admin = fake.client;
+    const anchor = encodeURIComponent(`meeting:${TRIP}:2027-07-07`);
+    let res = await call(anchor);
+    expect(res.status).toBe(200);
+    let body = await res.json();
+    expect(body.notes.map((n: { id: string }) => n.id).sort()).toEqual(["m1", "m2"]);
+    expect(body.canWrite).toBe(true);
+    h.viewer = { kind: "client", userId: "x", email: "ola@buyer.com" };
+    h.access = { tripIds: [TRIP], companyIds: [], name: "Ola" };
+    res = await call(anchor);
+    body = await res.json();
+    expect(body.notes.map((n: { id: string }) => n.id)).toEqual(["m2"]);
+    expect(body.canWrite).toBe(false);
+    // A client on another trip learns nothing, not even that the trip has meeting notes.
+    h.access = { tripIds: ["t1"], companyIds: [], name: "Ola" };
+    expect((await call(anchor)).status).toBe(404);
+  });
 });
+

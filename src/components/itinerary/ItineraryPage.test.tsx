@@ -259,6 +259,8 @@ describe("ItineraryPage", () => {
   describe("visit notes", () => {
     const visitNote = (id: string, text: string, extra: Partial<VisitNote> = {}): VisitNote => ({
       id,
+      kind: "visit",
+      meeting: null,
       planItemId: null,
       companyId: "c-coox",
       content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },

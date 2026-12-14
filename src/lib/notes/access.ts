@@ -8,9 +8,13 @@ export type NoteReader =
 
 interface ReadFields {
   trip_id: string | null;
-  company_id: string;
+  company_id: string | null;
   share_with_host: boolean;
   author_email: string | null;
+  /** A meeting note on a trip's day, not on a visit; a row read before the column existed counts as a visit note. */
+  kind?: string | null;
+  /** "staff": Wolthers only. "trip" (and a row from before the column): everyone on the trip, as visit notes. */
+  audience?: string | null;
 }
 interface AuthorFields {
   author_profile_id: string | null;
@@ -41,11 +45,20 @@ export function isAuthor(r: NoteReader, n: AuthorFields): boolean {
   return n.author_email !== null && normaliseEmail(n.author_email) === r.email;
 }
 
+/** Only staff write meeting notes (meeting-notes-on-trips design: Daniel asked for it for himself). */
+export function canWriteMeetings(r: NoteReader): boolean {
+  return r.kind === "staff";
+}
+
 export function canReadNote(r: NoteReader, n: ReadFields): boolean {
   if (r.kind === "staff") return true;
   // Every client read needs a trip they can see; a note with no trip is staff-only.
   if (n.trip_id === null || !r.tripIds.includes(n.trip_id)) return false;
-  if (r.companyIds.includes(n.company_id)) {
+  // Wolthers only: never a client's, whoever wrote it. Anything but "trip" counts as Wolthers only.
+  if ((n.audience ?? "trip") !== "trip") return false;
+  // A meeting's company is who it was with, not a host to keep it from: everyone on the trip reads it.
+  if (n.kind === "meeting") return true;
+  if (n.company_id !== null && r.companyIds.includes(n.company_id)) {
     // The host, not an attendee: only what was shared with them, and their own.
     return n.share_with_host || (n.author_email !== null && normaliseEmail(n.author_email) === r.email);
   }

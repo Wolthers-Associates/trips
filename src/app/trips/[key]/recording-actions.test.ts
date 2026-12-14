@@ -260,3 +260,29 @@ describe("deleteRecordingTakeAction", () => {
     expect(fake.storageCalls).toEqual([]);
   });
 });
+
+describe("recordingUploadAction: meeting notes", () => {
+  const TRIP = "5b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b";
+  const anchor = `meeting:${TRIP}:2027-07-07`;
+
+  it("a meeting recorded before its text arrives makes a Wolthers-only meeting note on the day", async () => {
+    const fake = seed({ trips: [{ id: TRIP }] });
+    const r = await send(anchor, NOTE, meta());
+    expect(r.ok).toBe(true);
+    const noteInsert = fake.calls.find((c) => c.table === "company_visit_notes" && c.op === "insert");
+    expect(noteInsert?.payload).toMatchObject({ id: NOTE, kind: "meeting", audience: "staff", trip_id: TRIP, plan_item_id: null, visit_day: "2027-07-07", company_id: null, share_with_host: false });
+  });
+
+  it("a visit's note is not this day's meeting note, and clients can't record one", async () => {
+    let fake = seed({ trips: [{ id: TRIP }] });
+    expect(await send(anchor, OTHER_NOTE, meta())).toEqual({ ok: false, error: "That note is no longer there. Reload the page." });
+    expect(writes(fake)).toEqual([]);
+    fake = seed({ trips: [{ id: TRIP }] });
+    h.viewer = { kind: "client", userId: "x", email: "ann@x.com" };
+    h.access = { tripIds: [TRIP], companyIds: [], name: "Ann" };
+    const r = await send(anchor, NOTE, meta(), ownerOf("client:ann@x.com"));
+    expect(r.ok).toBe(false);
+    expect(writes(fake)).toEqual([]);
+  });
+});
+

@@ -10,6 +10,7 @@ import {
   canDeleteNote,
   canEditNote,
   canReadNote,
+  canWriteMeetings,
   canWriteOnTrip,
   readerFor,
   type NoteReader,
@@ -103,5 +104,37 @@ describe("readerFor", () => {
     expect(await readerFor({ kind: "client", userId: "u", email: "A@b.com" })).toEqual({
       kind: "client", email: "a@b.com", name: "Ola", tripIds: ["t1"], companyIds: ["c"],
     });
+  });
+});
+
+describe("canReadNote: meeting notes and who they are for", () => {
+  const meeting = (o: Record<string, unknown> = {}) => ({ ...note({ company_id: "buyer" }), kind: "meeting", audience: "staff", ...o });
+
+  it("staff read every meeting note", () => {
+    expect(canReadNote(staff, meeting())).toBe(true);
+    expect(canReadNote(staff, meeting({ audience: "trip" }))).toBe(true);
+  });
+
+  it("a client on the trip reads one open to the trip, even with their own company on it", () => {
+    expect(canReadNote(client(), meeting({ audience: "trip" }))).toBe(true);
+    expect(canReadNote(client(), meeting({ audience: "trip", company_id: null }))).toBe(true);
+  });
+
+  it("Wolthers only is never a client's, nor is a meeting note on another trip", () => {
+    expect(canReadNote(client(), meeting())).toBe(false);
+    expect(canReadNote(client(), meeting({ audience: "something new" }))).toBe(false);
+    expect(canReadNote(client({ tripIds: ["t2"] }), meeting({ audience: "trip" }))).toBe(false);
+  });
+
+  it("a visit note made Wolthers only is hidden from clients too; one from before the column reads as before", () => {
+    expect(canReadNote(client(), { ...note(), audience: "staff" })).toBe(false);
+    expect(canReadNote(client(), note())).toBe(true);
+  });
+});
+
+describe("canWriteMeetings", () => {
+  it("staff only", () => {
+    expect(canWriteMeetings(staff)).toBe(true);
+    expect(canWriteMeetings(client())).toBe(false);
   });
 });

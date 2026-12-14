@@ -45,6 +45,7 @@ async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<{ resul
       ...(note.isNew ? { newId: note.noteId } : { noteId: note.noteId, baseUpdatedAt: note.baseUpdatedAt }),
       content: note.doc,
       shareWithHost: note.shareWithHost,
+      ...(note.meeting ? { meeting: { title: note.meeting.title, companyId: note.meeting.companyId } } : {}),
       template: note.template,
       ...(opts.expectPhotos ? { expectPhotos: true } : {}),
       ...(opts.keepMine ? { keepMine: true } : {}),

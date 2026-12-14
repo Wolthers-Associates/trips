@@ -2,11 +2,12 @@
 
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
+import { canDeleteNote, canEditNote, readerFor } from "@/lib/notes/access";
 import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
-import { insertNoteRow, noteHasMedia } from "@/lib/notes/note-rows";
+import { noteHasMedia } from "@/lib/notes/note-rows";
+import { canWriteAt, insertNoteAt, isAt, knownCompany, meetingFields, placeFor, PLACE_COLUMNS } from "@/lib/notes/place";
 import { removeAudioObjects } from "@/lib/notes/recordings";
 import { PHOTO_BUCKET, removePhotoObjects, thumbPathOf } from "@/lib/notes/photos";
 import { companyDisplayName } from "@/lib/companies/display";
@@ -24,10 +25,16 @@ async function requireReader() {
   return reader;
 }
 
+/**
+ * Saves a note at its anchor (lib/notes/anchor.ts): a visit's plan item id, or a trip's day of meeting notes. For a
+ * meeting note, shareWithHost is who reads it (on: everyone on the trip; off: Wolthers only), and `meeting` its title
+ * and company.
+ */
 export async function saveVisitNoteAction(
-  itemId: string,
+  anchor: string,
   input: {
     noteId?: string; newId?: string; content: unknown; shareWithHost: boolean;
+    meeting?: { title: string; companyId: string | null } | null;
     template?: string | null; expectPhotos?: boolean;
     /** The note's updated_at this device last loaded or was given; omitted = don't check. */
     baseUpdatedAt?: string | null;
@@ -39,15 +46,11 @@ export async function saveVisitNoteAction(
     const reader = await requireReader();
     const admin = createAdminClient();
 
-    const { data: item, error: itemError } = await admin
-      .from("trip_plan_items")
-      .select("id, trip_id, kind, company_id, day, title")
-      .eq("id", itemId)
-      .maybeSingle();
-    if (itemError) throw new Error(`Item read failed: ${itemError.message}`);
-    if (!item) throw new Error("ITEM_NOT_FOUND");
-    if (item.kind !== "visit" || !item.company_id) throw new Error("NOT_A_COMPANY_VISIT");
-    if (!canWriteOnTrip(reader, item.trip_id)) throw new Error("SIGN_IN_FOR_NOTES");
+    const place = await placeFor(anchor);
+    if (!canWriteAt(reader, place)) throw new Error("SIGN_IN_FOR_NOTES");
+    // A meeting note's title and company, checked once: a company sys no longer has is dropped, never the note.
+    const meeting = place.kind === "meeting" ? meetingFields(input.meeting) : null;
+    if (meeting) meeting.companyId = await knownCompany(meeting.companyId);
 
     const doc = cleanDoc(input.content) ?? EMPTY_DOC;
     const text = docText(doc);
@@ -61,12 +64,12 @@ export async function saveVisitNoteAction(
     if (targetId) {
       const { data: note, error } = await admin
         .from("company_visit_notes")
-        .select("id, trip_id, plan_item_id, author_profile_id, author_email, template, updated_at")
+        .select(`${PLACE_COLUMNS}, template, updated_at`)
         .eq("id", targetId)
         .maybeSingle();
       if (error) throw new Error(`Note read failed: ${error.message}`);
       if (note || input.noteId) {
-        if (!note || note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
+        if (!note || !isAt(note, place)) throw new Error("NOTE_NOT_FOUND");
         if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
         // As for a new note: no text is fine with a photo on its way, or a photo or recording already on it.
         if (text.trim() === "" && !input.expectPhotos && !(await noteHasMedia(note.id))) throw new Error("EMPTY_NOTE");
@@ -79,9 +82,13 @@ export async function saveVisitNoteAction(
         // A valid template given replaces the note's: the writer may switch it later. An unknown one leaves it as it was.
         const template = typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
         const updatedAt = new Date().toISOString();
+        // A meeting note's flag is who reads it; its share_with_host stays false.
+        const who = meeting
+          ? { audience: share ? "trip" : "staff", visit_title: meeting.title, company_id: meeting.companyId }
+          : { share_with_host: share };
         const { error: updateError } = await admin
           .from("company_visit_notes")
-          .update({ content: doc, body_text: text, share_with_host: share, updated_at: updatedAt, ...template })
+          .update({ content: doc, body_text: text, updated_at: updatedAt, ...who, ...template })
           .eq("id", note.id);
         if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
         return { noteId: note.id, updatedAt };
@@ -89,12 +96,13 @@ export async function saveVisitNoteAction(
     }
 
     if (text.trim() === "" && !input.expectPhotos) throw new Error("EMPTY_NOTE");
-    const created = await insertNoteRow({ ...item, company_id: item.company_id }, reader, {
+    const created = await insertNoteAt(place, reader, {
       id: input.newId,
       content: doc,
       text,
       template: typeof input.template === "string" && templateById(input.template) ? input.template : null,
       share,
+      ...(meeting ? { meeting } : {}),
     });
     return { noteId: created.id, updatedAt: created.updatedAt };
   });

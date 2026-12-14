@@ -10,6 +10,7 @@ import { programmeRows } from "@/lib/trips/programme";
 import { isLegKind, isPlaceKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import { scrollTarget } from "@/lib/trips/scroll-target";
 import type { ThemePref } from "@/lib/prefs";
+import { meetingAnchor } from "@/lib/notes/anchor";
 import type { VisitNote } from "@/lib/notes/types";
 import VisitNotes from "@/components/notes/VisitNotes";
 import DayWeatherLine from "@/components/weather/DayWeatherLine";
@@ -139,9 +140,22 @@ function Row({ item, whole, isStaff, dim }: { item: PlanItem; whole: PlanItem; i
 /** What the Notes sections need; absent (link-only visitors) means none show. */
 type NotesFor = { notes: Record<string, VisitNote[]>; writer: boolean; timeZone: string; draftOwner: string | null };
 
-function DayCard({ trip, day, index, items, isStaff, today, first, last, weather, notes }: {
+/** The trip's meeting notes, by day anchor (lib/notes/anchor.ts), and whether this reader writes them (staff). */
+export type MeetingsFor = { tripId: string; notes: Record<string, VisitNote[]>; writer: boolean };
+
+/**
+ * A day has a Meetings part when it has meeting notes this reader may see, or, for staff, when it is today or
+ * before: a meeting has happened or is happening, so a future day doesn't offer one.
+ */
+function hasMeetings(meetings: MeetingsFor | undefined, day: string, today: string): boolean {
+  if (!meetings) return false;
+  return (meetings.notes[meetingAnchor(meetings.tripId, day)]?.length ?? 0) > 0 || (meetings.writer && day <= today);
+}
+
+function DayCard({ trip, day, index, items, isStaff, today, first, last, weather, notes, meetings }: {
   weather?: DayWeather; trip: TripView; day: string; index: number; items: PlanItem[]; isStaff: boolean; today: string; first: boolean; last: boolean;
   notes?: NotesFor;
+  meetings?: MeetingsFor;
 }) {
   const status = day < today ? "past" : day === today ? "current" : "future";
   const header =
@@ -219,26 +233,52 @@ function DayCard({ trip, day, index, items, isStaff, today, first, last, weather
             </div>
           </div>
         ))}
+        {notes && meetings && hasMeetings(meetings, day, today) && (
+          // Notes outside the visits: in the car, over dinner, between meetings. Lined up with the visits' text from md up.
+          <div className="px-3 py-3 md:py-4 md:pl-24 md:pr-4">
+            <VisitNotes
+              itemId={meetingAnchor(meetings.tripId, day)}
+              tripKey={trip.key}
+              initial={meetings.notes[meetingAnchor(meetings.tripId, day)] ?? []}
+              canWrite={meetings.writer}
+              surface="trip"
+              timeZone={notes.timeZone}
+              headingLevel={4}
+              draftOwner={notes.draftOwner}
+              visit={{ title: "Meeting", when: formatDayDate(day) }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, notes, noteWriter = false, draftOwner = null, children }: {
+export default function ItineraryPage({ trip, isStaff, account = null, theme = "auto", weather, notes, noteWriter = false, draftOwner = null, meetings, children }: {
   trip: TripView; isStaff: boolean; account?: TripAccount | null; theme?: ThemePref; weather?: Record<string, DayWeather>;
   /** Notes by visit, for staff and signed-in clients only; absent means no Notes section. */
   notes?: Record<string, VisitNote[]>;
   noteWriter?: boolean;
   /** Whose drafts a composer keeps on this device (an opaque id from the server); none without it. */
   draftOwner?: string | null;
+  /** Meeting notes by day, for the same readers as notes; absent means no Meetings parts. */
+  meetings?: MeetingsFor;
   children?: React.ReactNode;
 }) {
-  const days = [...new Set(trip.items.flatMap((i) => (i.endDay ? tripDays(i.day, i.endDay) : [i.day])))].sort();
   // Day numbers follow the trip's calendar (as in the email), even when a day has nothing planned.
   const calendar = tripDays(trip.startDate, trip.endDate);
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
   const timeZone = tripTimeZone(trip);
   const today = tripToday(trip, timeZone);
+  // The planned days, and the days with meeting notes. Staff get today's card during the trip, plan or not, for a meeting note.
+  const meetingDays =
+    notes && meetings
+      ? [
+          ...calendar.filter((d) => meetings.notes[meetingAnchor(meetings.tripId, d)]?.length),
+          ...(meetings.writer && calendar.includes(today) ? [today] : []),
+        ]
+      : [];
+  const days = [...new Set([...trip.items.flatMap((i) => (i.endDay ? tripDays(i.day, i.endDay) : [i.day])), ...meetingDays])].sort();
   const notesFor = notes ? { notes, writer: noteWriter, timeZone, draftOwner } : undefined;
   const hasMap = trip.items.some((i) => i.place) || trip.items.some((i) => i.polyline);
 
@@ -306,6 +346,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
               last={i === days.length - 1}
               weather={weather?.[day]}
               notes={notesFor}
+              meetings={meetings}
             />
           ))}
           {weather && Object.keys(weather).length > 0 && (

@@ -44,7 +44,7 @@ const NOTE_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 const doc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] });
 const server = (o: Partial<VisitNote> = {}): VisitNote => ({
-  id: NOTE_ID, planItemId: "i1", companyId: "c1", content: doc("server"), text: "server", template: "visit", shareWithHost: true,
+  id: NOTE_ID, kind: "visit", meeting: null, planItemId: "i1", companyId: "c1", content: doc("server"), text: "server", template: "visit", shareWithHost: true,
   authorName: "Ann", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-10T10:00:00Z",
   photos: [], recordings: [], cropEstimate: null, ...o,
 });

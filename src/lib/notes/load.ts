@@ -3,28 +3,71 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canReadNote, isAuthor, type NoteReader } from "./access";
 import { signPhotoUrls, thumbPathOf } from "./photos";
 import { signAudioUrls } from "./recordings";
+import { companyDisplayName } from "@/lib/companies/display";
+import { meetingAnchor } from "./anchor";
 import { cleanDoc, EMPTY_DOC } from "./doc";
 import type { NotePhoto, NoteRecording, TranscriptStatus, VisitNote } from "./types";
 
 type CropEstimate = NonNullable<VisitNote["cropEstimate"]>;
 
+const NOTE_COLUMNS =
+  "id, kind, audience, plan_item_id, company_id, trip_id, visit_day, visit_title, content, body_text, template, share_with_host, author_profile_id, author_email, author_name, created_at, updated_at, crop_estimate_id";
+
 /** The notes on these visits that this reader may see, newest first, keyed by plan item id. */
 export async function notesForItems(itemIds: string[], reader: NoteReader): Promise<Record<string, VisitNote[]>> {
   if (itemIds.length === 0) return {};
-  const admin = createAdminClient();
-  const { data, error } = await admin
+  const { data, error } = await createAdminClient()
     .from("company_visit_notes")
-    .select(
-      "id, plan_item_id, company_id, trip_id, content, body_text, template, share_with_host, author_profile_id, author_email, author_name, created_at, updated_at, crop_estimate_id",
-    )
+    .select(NOTE_COLUMNS)
     .in("plan_item_id", itemIds)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`Notes read failed: ${error.message}`);
+  const out: Record<string, VisitNote[]> = {};
+  for (const { row, note } of await buildNotes((data ?? []) as Row[], reader)) {
+    if (row.plan_item_id) (out[row.plan_item_id] ??= []).push(note);
+  }
+  return out;
+}
 
-  const rows = (data ?? [])
+/** A trip's meeting notes (on one day, or all) that this reader may see, newest first, keyed by their day's anchor. */
+export async function meetingNotesFor(tripId: string, reader: NoteReader, day?: string): Promise<Record<string, VisitNote[]>> {
+  let query = createAdminClient().from("company_visit_notes").select(NOTE_COLUMNS).eq("trip_id", tripId).eq("kind", "meeting");
+  if (day) query = query.eq("visit_day", day);
+  const { data, error } = await query.order("created_at", { ascending: false });
+  if (error) throw new Error(`Meeting notes read failed: ${error.message}`);
+  const out: Record<string, VisitNote[]> = {};
+  for (const { row, note } of await buildNotes((data ?? []) as Row[], reader)) (out[meetingAnchor(tripId, row.visit_day)] ??= []).push(note);
+  return out;
+}
+
+interface Row {
+  id: string;
+  kind?: string | null;
+  audience?: string | null;
+  plan_item_id: string | null;
+  company_id: string | null;
+  trip_id: string | null;
+  visit_day: string;
+  visit_title: string | null;
+  content: unknown;
+  body_text: string;
+  template: string | null;
+  share_with_host: boolean;
+  author_profile_id: string | null;
+  author_email: string | null;
+  author_name: string;
+  created_at: string;
+  updated_at: string;
+  crop_estimate_id: string | null;
+}
+
+/** The rows this reader may see, newest first, each with what the page shows of it: its photos, recordings, links. */
+async function buildNotes(data: Row[], reader: NoteReader): Promise<{ row: Row; note: VisitNote }[]> {
+  const admin = createAdminClient();
+  const rows = data
     .filter((n) => canReadNote(reader, n))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-  if (rows.length === 0) return {};
+  if (rows.length === 0) return [];
 
   const { data: photoRows, error: photoError } = await admin
     .from("company_visit_note_photos")
@@ -106,19 +149,24 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
 
   // sys's crop estimates are internal: only staff get the one a note sent.
   const estimates =
-    reader.kind === "staff" ? await estimatesFor(rows.map((n) => n.crop_estimate_id).filter(Boolean)) : new Map<string, CropEstimate>();
+    reader.kind === "staff" ? await estimatesFor(rows.flatMap((n) => (n.crop_estimate_id ? [n.crop_estimate_id] : []))) : new Map<string, CropEstimate>();
+  const companies = await companyNames(rows.flatMap((n) => (n.kind === "meeting" && n.company_id ? [n.company_id] : [])));
 
-  const out: Record<string, VisitNote[]> = {};
-  for (const n of rows) {
-    if (!n.plan_item_id) continue;
-    (out[n.plan_item_id] ??= []).push({
+  return rows.map((n) => {
+    const meeting = n.kind === "meeting";
+    const note: VisitNote = {
       id: n.id,
-      planItemId: n.plan_item_id,
-      companyId: n.company_id,
+      kind: meeting ? "meeting" : "visit",
+      planItemId: n.plan_item_id ?? null,
+      companyId: n.company_id ?? null,
+      meeting: meeting
+        ? { title: n.visit_title ?? "", companyId: n.company_id ?? null, companyName: n.company_id ? (companies.get(n.company_id) ?? null) : null }
+        : null,
       content: cleanDoc(n.content) ?? EMPTY_DOC,
       text: n.body_text,
       template: n.template ?? null,
-      shareWithHost: n.share_with_host,
+      // A meeting note's flag is who reads it: on, everyone on the trip. Its share_with_host stays false.
+      shareWithHost: meeting ? n.audience === "trip" : n.share_with_host,
       authorName: n.author_name,
       mine: isAuthor(reader, n),
       canEdit: canEditNote(reader, n),
@@ -127,10 +175,18 @@ export async function notesForItems(itemIds: string[], reader: NoteReader): Prom
       updatedAt: n.updated_at,
       photos: photosOf.get(n.id) ?? [],
       recordings: recordingsOf.get(n.id) ?? [],
-      cropEstimate: estimates.get(n.crop_estimate_id) ?? null,
-    });
-  }
-  return out;
+      cropEstimate: (n.crop_estimate_id && estimates.get(n.crop_estimate_id)) || null,
+    };
+    return { row: n, note };
+  });
+}
+
+/** Companies' names as the planner shows them, by id, read in one query. */
+async function companyNames(ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await createAdminClient().from("companies").select("id, name, fantasy_name").in("id", [...new Set(ids)]);
+  if (error) throw new Error(`Companies read failed: ${error.message}`);
+  return new Map((data ?? []).map((c) => [c.id as string, companyDisplayName(c.name, c.fantasy_name) || (c.name as string)]));
 }
 
 /** The sys estimates these notes sent, by id, read in one query. */

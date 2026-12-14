@@ -4,11 +4,12 @@
 // device has refused to keep, the hook holds the note itself and sends it with sendNote; it is then never "on the
 // device", and a send that fails says "not kept".
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isMeetingAnchor } from "./anchor";
 import { EMPTY_DOC } from "./doc";
 import { newNoteId } from "./ids";
 import { adoptDraft, dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
 import { holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
-import type { NoteDoc, VisitNote } from "./types";
+import type { MeetingInfo, NoteDoc, VisitNote } from "./types";
 import { RETRY_MS } from "./use-recording-queue";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "on-device" | "not-kept" | "empty" | "conflict" | "refused";
@@ -40,6 +41,8 @@ interface Live {
   doc: NoteDoc;
   template: string | null;
   shareWithHost: boolean;
+  /** A meeting note's title and company; null on a visit note. */
+  meeting: MeetingInfo | null;
   /** The device is keeping the note (an owner, and the last keep worked). */
   kept: boolean;
   /** Counts changes, so a send can tell that typing arrived while it was out. */
@@ -51,6 +54,13 @@ interface Live {
   changedAt: number;
 }
 
+/** A new meeting note: no title and no company yet. */
+export const NO_MEETING_INFO: MeetingInfo = { title: "", companyId: null, companyName: null };
+
+/** What the note says of its meeting: the server's, or, for a new note at a meeting anchor, nothing yet. */
+const meetingOf = (anchor: string, note: VisitNote | null): MeetingInfo | null =>
+  note?.meeting ?? (isMeetingAnchor(anchor) ? NO_MEETING_INFO : null);
+
 export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const live = useRef<Live | null>(null);
   if (live.current === null) {
@@ -61,6 +71,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       doc: note?.content ?? EMPTY_DOC,
       template: note?.template ?? null,
       shareWithHost: note?.shareWithHost ?? false,
+      meeting: meetingOf(itemId, note),
       kept: owner !== null,
       version: 0,
       serverVersion: 0,
@@ -78,6 +89,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const [doc, setDocState] = useState<NoteDoc>(live.current.doc);
   const [template, setTemplateState] = useState<string | null>(live.current.template);
   const [shareWithHost, setShareState] = useState(live.current.shareWithHost);
+  const [meeting, setMeetingState] = useState<MeetingInfo | null>(live.current.meeting);
   const [status, setStatus] = useState<SaveStatus>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [onServer, setOnServer] = useState(note !== null);
@@ -119,6 +131,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     setDocState(l.doc);
     setTemplateState(l.template);
     setShareState(l.shareWithHost);
+    setMeetingState(l.meeting);
     setOnServer(!l.isNew);
   }, []);
 
@@ -151,6 +164,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       doc: server?.content ?? EMPTY_DOC,
       template: server?.template ?? null,
       shareWithHost: server?.shareWithHost ?? false,
+      meeting: meetingOf(itemId, server),
       kept: owner !== null,
     });
     void (async () => {
@@ -189,7 +203,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           const newer = !!kept && !!server && !!kept.baseUpdatedAt && Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt);
           if (kept && (kept.dirty || newer)) {
             dirty = kept.dirty;
-            next = { ...next, noteId: kept.noteId, isNew: kept.isNew, baseUpdatedAt: kept.baseUpdatedAt, doc: kept.doc, template: kept.template, shareWithHost: kept.shareWithHost };
+            next = { ...next, noteId: kept.noteId, isNew: kept.isNew, baseUpdatedAt: kept.baseUpdatedAt, doc: kept.doc, template: kept.template, shareWithHost: kept.shareWithHost, meeting: kept.meeting ?? next.meeting };
           }
         } catch {
           // The device can't be read: the server's version is shown.
@@ -239,7 +253,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       // Built when it is its turn, so a keep that waited still writes the newest text on the newest base.
       const ver = l.version;
       const copy: StoredNote = {
-        owner: who, itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
+        owner: who, itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost, meeting: l.meeting,
         isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: l.changedAt,
       };
       return keepNote(copy).then((ok) => {
@@ -350,7 +364,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
         ownSettled.current += 1;
       } else {
         const sent: StoredNote = {
-          owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
+          owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost, meeting: l.meeting,
           isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: l.changedAt,
         };
         const { result, next } = await sendNote(sent, { hasMedia: media, ...opts });
@@ -398,7 +412,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
 
   /** One change: shown, kept on the device now, and sent after the wait. */
   const change = useCallback(
-    (patch: Partial<Pick<Live, "doc" | "template" | "shareWithHost">>) => {
+    (patch: Partial<Pick<Live, "doc" | "template" | "shareWithHost" | "meeting">>) => {
       const l = live.current!;
       Object.assign(l, patch);
       halted.current = false;
@@ -421,6 +435,12 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const setDoc = useCallback((next: NoteDoc) => { if (!readyRef.current) return; setDocState(next); change({ doc: next }); }, [change]);
   const setTemplate = useCallback((id: string | null) => { if (!readyRef.current) return; setTemplateState(id); change({ template: id }); }, [change]);
   const setShareWithHost = useCallback((on: boolean) => { if (!readyRef.current) return; setShareState(on); change({ shareWithHost: on }); }, [change]);
+  // A meeting note's title and company. Nothing on a visit note, which has none.
+  const setMeeting = useCallback((next: MeetingInfo) => {
+    if (!readyRef.current || live.current!.meeting === null) return;
+    setMeetingState(next);
+    change({ meeting: next });
+  }, [change]);
 
   const flush = useCallback(
     (opts?: { expectPhotos?: boolean }) => {
@@ -470,7 +490,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       // The caller reloads the list; until the new version arrives, the one the page already had is shown.
       Object.assign(l, {
         noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
-        kept: who !== null, version: l.version + 1,
+        meeting: server.meeting ?? l.meeting, kept: who !== null, version: l.version + 1,
       });
       // What is on screen is the server's now, and the device holds no copy.
       l.serverVersion = l.version;
@@ -490,7 +510,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     if (!server || awaitingTheirs.current === null || awaitingTheirs.current.stamp === server.updatedAt) return;
     awaitingTheirs.current = null;
     const l = live.current!;
-    Object.assign(l, { baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost });
+    Object.assign(l, { baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost, meeting: server.meeting ?? l.meeting });
     showLive(l);
   }, [serverStamp, showLive]);
 
@@ -509,5 +529,5 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     };
   }, [waiting, send]);
 
-  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, status, message, onServer, flush, keepMine, loadTheirs, keepAsIs, halt };
+  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, meeting, setMeeting, status, message, onServer, flush, keepMine, loadTheirs, keepAsIs, halt };
 }

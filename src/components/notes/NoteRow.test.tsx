@@ -5,6 +5,8 @@ import NoteRow from "./NoteRow";
 
 const note = (extra: Partial<VisitNote> = {}): VisitNote => ({
   id: "n1",
+  kind: "visit",
+  meeting: null,
   planItemId: "i1",
   companyId: "c1",
   content: { type: "doc", content: [] },
@@ -62,5 +64,34 @@ describe("NoteRow", () => {
     expect(row).toHaveTextContent("Waiting to upload");
     expect(row.outerHTML).toContain("it-");
     expect(row.outerHTML).not.toContain("cal-");
+  });
+});
+
+describe("NoteRow: a meeting note", () => {
+  const meeting = (extra: Partial<VisitNote> = {}) =>
+    note({ kind: "meeting", planItemId: null, companyId: null, meeting: { title: "Car to Varginha", companyId: null, companyName: null }, ...extra });
+
+  it("leads with its title, and says Wolthers only unless everyone on the trip may read it", () => {
+    const { rerender } = render(<NoteRow note={meeting()} surface="trip" timeZone="America/Sao_Paulo" waitingHere={false} onOpen={() => {}} />);
+    const button = screen.getByRole("button", { name: "Car to Varginha meeting note by Ann, 7 Jul 2027, 10:05" });
+    expect(button).toHaveTextContent("Car to Varginha");
+    expect(button).toHaveTextContent("Wolthers only");
+    expect(button).not.toHaveTextContent("Shared with host");
+    rerender(<NoteRow note={meeting({ shareWithHost: true })} surface="trip" timeZone="America/Sao_Paulo" waitingHere={false} onOpen={() => {}} />);
+    expect(screen.getByRole("button")).not.toHaveTextContent("Wolthers only");
+    expect(screen.getByRole("button")).not.toHaveTextContent("Shared with host");
+  });
+
+  it("names the company it was with, and is called Meeting with no title", () => {
+    render(
+      <NoteRow
+        note={meeting({ companyId: "c9", meeting: { title: "  ", companyId: "c9", companyName: "Nordic" } })}
+        surface="trip"
+        timeZone="America/Sao_Paulo"
+        waitingHere={false}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /^Meeting note by Ann/ })).toHaveTextContent("Meeting · with Nordic");
   });
 });
