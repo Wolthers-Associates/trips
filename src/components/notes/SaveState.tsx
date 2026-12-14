@@ -13,6 +13,17 @@ export function deviceName(): string {
   return "computer";
 }
 
+/**
+ * A line that needs the writer's answer (a conflict's two choices) or reading in full (a refusal's reason): it has its
+ * own row under the top bar, where it can wrap. The others are short and stay in the bar.
+ */
+export function needsAnswer(status: SaveStatus): boolean {
+  return status === "conflict" || status === "refused";
+}
+
+// The short lines give way first when the bar is tight: cut off with an ellipsis, never pushing Done off the screen.
+const SHORT = "block truncate text-xs";
+
 export default function SaveState({
   status,
   message,
@@ -32,13 +43,13 @@ export default function SaveState({
     case "empty":
       return null;
     case "saving":
-      return <span className={`text-xs ${t.dim}`}>Saving…</span>;
+      return <span className={`${SHORT} ${t.dim}`}>Saving…</span>;
     case "saved":
-      return <span className={`text-xs ${t.dim}`}>Saved</span>;
+      return <span className={`${SHORT} ${t.dim}`}>Saved</span>;
     case "on-device":
-      return <span className={`text-xs ${t.dim}`}>Saved on this {deviceName()} · uploads when there&apos;s signal</span>;
+      return <span className={`${SHORT} ${t.dim}`}>Saved on this {deviceName()} · uploads when there&apos;s signal</span>;
     case "not-kept":
-      return <span className={`text-xs ${t.error}`}>Not saved yet · no signal</span>;
+      return <span className={`${SHORT} ${t.error}`}>Not saved yet · no signal</span>;
     case "refused":
       return (
         <span role="alert" className={`text-xs ${t.error}`}>

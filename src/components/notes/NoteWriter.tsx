@@ -22,7 +22,7 @@ import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
 import NoteScreen from "./NoteScreen";
 import NoteTypeMenu from "./NoteTypeMenu";
 import RecordButton from "./RecordButton";
-import SaveState from "./SaveState";
+import SaveState, { needsAnswer } from "./SaveState";
 import SectionChips from "./SectionChips";
 import SectionList from "./SectionList";
 import { TAP, TONES, type NotesSurface } from "./tone";
@@ -291,6 +291,7 @@ export default function NoteWriter({
       Share with host
     </label>
   );
+  const asking = needsAnswer(session.status);
   const saveLine = (
     <SaveState
       status={session.status}
@@ -313,17 +314,23 @@ export default function NoteWriter({
       onClose={() => void leave("close")}
       closeDisabled={busy}
       // From 900 px the bar reads: the note type, Share with host, the save line, then Done and More; below that the first two are in More.
+      // A conflict or a refusal has its own row under the bar at every width: in the bar it would push Done and More off.
       status={
         wide ? (
-          <div className="flex items-center gap-3">
-            {ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
-            {ready && share}
-            {saveLine}
+          <div className="flex min-w-0 items-center gap-3">
+            {ready && (
+              <div className="flex-none">
+                <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />
+              </div>
+            )}
+            {ready && <div className="flex-none whitespace-nowrap">{share}</div>}
+            {!asking && <div className="min-w-0">{saveLine}</div>}
           </div>
-        ) : (
+        ) : asking ? null : (
           saveLine
         )
       }
+      notice={asking ? saveLine : undefined}
       side={wide && ready ? <SectionList {...sectionProps} add={add} /> : undefined}
       strip={
         (cropLine || (!wide && ready)) && (

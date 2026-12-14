@@ -45,6 +45,7 @@ export default function NoteScreen({
   actions,
   footer,
   status,
+  notice,
   strip,
   side,
   wide = false,
@@ -71,6 +72,11 @@ export default function NoteScreen({
    * its own row under the bar, full width, wrapping. It takes no room while it renders nothing.
    */
   status?: ReactNode;
+  /**
+   * What needs the writer's answer or a full read (a conflict and its choices, a refusal's reason): a row of its own
+   * in the top bar, under its first row, full width at every width, where it can wrap. None when not given.
+   */
+  notice?: ReactNode;
   /** A full-width band under the top bar; any height, as later tasks stack more than one thing in it. */
   strip?: ReactNode;
   /** A 208 px column left of the page, shown at 900 px and wider. */
@@ -136,18 +142,25 @@ export default function NoteScreen({
           >
             Close
           </button>
-          <div className="min-w-0 flex-1">
+          {/* From 640 px it keeps room for the visit's day and time: the save line beside it gives way first. */}
+          <div className="min-w-0 flex-1 sm:min-w-36">
             <p className={`truncate text-sm font-semibold ${tone.ink}`}>{title}</p>
             {by && <p className={`truncate text-xs ${tone.ink2}`}>by {by}</p>}
             {when && <p className={`truncate text-xs ${tone.dim}`}>{when}</p>}
           </div>
           {status !== undefined && (
-            <div data-note-status="" className="order-last min-w-0 basis-full pb-0.5 pt-1 text-xs empty:hidden sm:order-none sm:flex-none sm:basis-auto sm:p-0">
+            // In the bar it may shrink (its short line cuts off) before Done and More would leave the screen.
+            <div data-note-status="" className="order-last min-w-0 basis-full pb-0.5 pt-1 text-xs empty:hidden sm:order-none sm:flex-initial sm:basis-auto sm:p-0">
               {status}
             </div>
           )}
           <div className="flex flex-none items-center gap-2">{actions}</div>
         </div>
+        {notice && (
+          <div data-note-notice="" className={`mx-auto w-full ${span} px-2 pb-1.5 text-xs sm:px-4`}>
+            {notice}
+          </div>
+        )}
       </div>
       {strip && (
         <div data-note-strip="" className={`flex-none border-b ${tone.line}`}>

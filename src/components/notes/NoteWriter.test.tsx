@@ -1198,6 +1198,33 @@ describe("NoteWriter: sections", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toBeInTheDocument();
   });
 
+  it("a conflict has its own row under the top bar at every width, with its two buttons; Done stays in the bar", async () => {
+    h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
+    for (const width of [1024, 390]) {
+      viewport(width);
+      const view = await typed(" and more", { note: serverNote() });
+      done();
+      const line = await within(screenEl()).findByText(CHANGED_ELSEWHERE);
+      const notice = screenEl().querySelector("[data-note-notice]") as HTMLElement;
+      expect(notice).toContainElement(line);
+      expect(within(notice).getByRole("button", { name: "Load that version" })).toBeInTheDocument();
+      expect(within(notice).getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+      const status = screenEl().querySelector("[data-note-status]") as HTMLElement;
+      expect(status).not.toHaveTextContent(CHANGED_ELSEWHERE);
+      expect(status.parentElement).toContainElement(top("Done"));
+      await waitFor(() => expect(top("Done")).toBeEnabled());
+      view.unmount();
+    }
+  });
+
+  it("the short states stay in the bar", async () => {
+    viewport(1024);
+    write({ note: serverNote() });
+    paste(await box(), " and more");
+    expect(within(screenEl().querySelector("[data-note-status]") as HTMLElement).getByText("Saving…")).toBeInTheDocument();
+    expect(screenEl().querySelector("[data-note-notice]")).toBeNull();
+  });
+
   it("from 900 px the top bar reads Note type, Share with host, the save line, then Done and More", async () => {
     viewport(1024);
     write({ note: twoNote() });

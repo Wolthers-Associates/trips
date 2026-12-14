@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import TopBarSample from "@/components/notes/dev/TopBarSample";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 
@@ -94,8 +95,11 @@ const TRIP_SAMPLE: VisitNote[] = SAMPLE.map((n) => ({ ...n, id: "6c1d4a1f-ad2b-4
 
 // Development only: one visit's Notes section with sample data, to look at the note screen and Record without
 // signing in or a database. Saving and uploading fail here (no session); recordings then wait on this browser.
-export default function DevNotesPage() {
+// ?bar=conflict (or ?bar=on-device) shows the writer's top bar in that state instead, over the whole page.
+export default async function DevNotesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (process.env.NODE_ENV === "production") notFound();
+  const { bar } = await searchParams;
+  if (bar === "conflict" || bar === "on-device") return <TopBarSample status={bar} />;
   return (
     <main className="min-h-dvh bg-cal-page p-4 text-cal-ink">
       <div className="mx-auto max-w-md rounded-xl border border-cal-border bg-cal-card p-4">
