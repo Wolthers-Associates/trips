@@ -122,13 +122,25 @@ describe("adoptDraft", () => {
     expect(await adoptDraft(OWNER, "i1", { noteId: NOTE_A, baseUpdatedAt: "x", shareWithHost: false })).toBeNull();
   });
 
-  it("leaves the store alone when it already has that note, and still removes the old draft", async () => {
-    await keepNote(note({ doc: doc("newer in store") }));
+  it("leaves the store alone when it already has a dirty copy of that note, and still removes the old draft", async () => {
+    await keepNote(note({ doc: doc("newer in store"), dirty: true }));
     const key = newNoteDraftKey(OWNER, "i1");
     seed(key, { doc: doc("older draft"), template: null, noteId: NOTE_A });
     const got = await adoptDraft(OWNER, "i1", null);
     expect(got).toBeNull();
     expect(JSON.stringify((await storedNote(OWNER, NOTE_A))?.doc)).toContain("newer in store");
+    expect(localStorage.getItem(key!)).toBeNull();
+  });
+
+  it("adopts an edit draft over a clean kept copy, so its typing isn't lost", async () => {
+    await keepNote(note({ doc: doc("server version"), isNew: false, baseUpdatedAt: "2026-11-01T10:00:00Z", dirty: false }));
+    const key = editDraftKey(OWNER, NOTE_A);
+    seed(key, { doc: doc("unsent typing"), template: null, noteId: null });
+    const got = await adoptDraft(OWNER, "i1", { noteId: NOTE_A, baseUpdatedAt: "2026-12-01T10:00:00Z", shareWithHost: false });
+    expect(got).toMatchObject({ dirty: true, isNew: false, baseUpdatedAt: "2026-12-01T10:00:00Z" });
+    const stored = await storedNote(OWNER, NOTE_A);
+    expect(stored?.dirty).toBe(true);
+    expect(JSON.stringify(stored?.doc)).toContain("unsent typing");
     expect(localStorage.getItem(key!)).toBeNull();
   });
 

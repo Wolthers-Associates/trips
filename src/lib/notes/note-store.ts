@@ -150,8 +150,8 @@ export function subscribeNoteStore(onChange: () => void): () => void {
 
 /**
  * Moves an old localStorage draft for this visit (a new note) or this note (an edit) into the store, once. Returns
- * what it made, or null: no draft, the store already has that note (its copy is newer, so the draft is only
- * removed), or the store can't keep it (the draft stays where it is).
+ * what it made, or null: no draft, the store already has a dirty copy of that note (newer, so the draft is only
+ * removed; a clean copy is adopted over), or the store can't keep it (the draft stays where it is).
  */
 export async function adoptDraft(
   owner: string,
@@ -163,7 +163,10 @@ export async function adoptDraft(
   if (!draft) return null;
   // A draft from before planned ids has none: it becomes a new note under a fresh id.
   const noteId = editing ? editing.noteId : (draft.noteId ?? newNoteId());
-  if (await storedNote(owner, noteId)) {
+  // A dirty copy in the store is newer than the old draft. A clean one is only the server's version, so the draft's
+  // typing is adopted over it rather than dropped.
+  const existing = await storedNote(owner, noteId);
+  if (existing?.dirty) {
     removeDraft(key);
     return null;
   }
