@@ -3,12 +3,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { NoteReader } from "./access";
 import type { NoteDoc } from "./types";
 
-/** Shared by the note actions and the recording actions: the insert for a new note on a visit. Returns the note's id. */
+/** Shared by the note actions and the recording actions: the insert for a new note on a visit. Returns the note's id and the updated_at it was saved with. */
 export async function insertNoteRow(
   item: { id: string; trip_id: string; company_id: string; day: string; title: string },
   reader: NoteReader,
   fields: { id?: string; content: NoteDoc; text: string; template: string | null; share: boolean },
-): Promise<string> {
+): Promise<{ id: string; updatedAt: string }> {
+  // Written, not left to the column default, so the one the device is told is the one stored.
+  const updatedAt = new Date().toISOString();
   const { data: created, error } = await createAdminClient()
     .from("company_visit_notes")
     .insert({
@@ -25,11 +27,12 @@ export async function insertNoteRow(
       author_profile_id: reader.kind === "staff" ? reader.profileId : null,
       author_email: reader.kind === "client" ? reader.email : null,
       author_name: reader.name,
+      updated_at: updatedAt,
     })
     .select("id")
     .single();
   if (error || !created) throw new Error(`Note insert failed: ${error?.message ?? "no row"}`);
-  return created.id as string;
+  return { id: created.id as string, updatedAt };
 }
 
 /** Whether the note has any photo or recording. */

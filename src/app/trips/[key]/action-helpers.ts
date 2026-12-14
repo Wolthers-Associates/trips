@@ -64,6 +64,7 @@ export const MESSAGES: Record<string, string> = {
   EMPTY_NOTE: "Write something, or add a photo or a recording.",
   NOTE_TOO_LONG: "Keep a note under 20,000 characters.",
   NOT_NOTE_AUTHOR: "Only the author can change this note.",
+  NOTE_CHANGED_ELSEWHERE: "This note was changed on another device.",
   NOTE_NOT_FOUND: "That note is no longer there. Reload the page.",
   TOO_MANY_PHOTOS: "Up to 10 photos per note.",
   BAD_PHOTO_SIZE: "That photo's size couldn't be read. Try another photo.",

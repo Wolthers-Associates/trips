@@ -26,8 +26,15 @@ async function requireReader() {
 
 export async function saveVisitNoteAction(
   itemId: string,
-  input: { noteId?: string; content: unknown; shareWithHost: boolean; template?: string | null; expectPhotos?: boolean; newId?: string },
-): Promise<ActionResult<{ noteId: string }>> {
+  input: {
+    noteId?: string; newId?: string; content: unknown; shareWithHost: boolean;
+    template?: string | null; expectPhotos?: boolean;
+    /** The note's updated_at this device last loaded or was given; omitted = don't check. */
+    baseUpdatedAt?: string | null;
+    /** Save over a note changed elsewhere. */
+    keepMine?: boolean;
+  },
+): Promise<ActionResult<{ noteId: string; updatedAt: string }>> {
   return attempt(async () => {
     const reader = await requireReader();
     const admin = createAdminClient();
@@ -54,7 +61,7 @@ export async function saveVisitNoteAction(
     if (targetId) {
       const { data: note, error } = await admin
         .from("company_visit_notes")
-        .select("id, trip_id, plan_item_id, author_profile_id, author_email, template")
+        .select("id, trip_id, plan_item_id, author_profile_id, author_email, template, updated_at")
         .eq("id", targetId)
         .maybeSingle();
       if (error) throw new Error(`Note read failed: ${error.message}`);
@@ -63,26 +70,33 @@ export async function saveVisitNoteAction(
         if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
         // As for a new note: no text is fine with a photo on its way, or a photo or recording already on it.
         if (text.trim() === "" && !input.expectPhotos && !(await noteHasMedia(note.id))) throw new Error("EMPTY_NOTE");
-        // A note first saved for its photos has no template yet; the first one picked is kept. A set one never changes.
-        const template = note.template == null && typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
+        // Another device saved since this one last loaded: say so before anything is written, unless the writer chose to keep theirs.
+        // Compared as instants: the database writes "+00:00", the browser sends "Z" and milliseconds.
+        if (typeof input.baseUpdatedAt === "string" && !input.keepMine) {
+          const base = Date.parse(input.baseUpdatedAt);
+          if (Number.isNaN(base) || Date.parse(note.updated_at as string) > base) throw new Error("NOTE_CHANGED_ELSEWHERE");
+        }
+        // A valid template given replaces the note's: the writer may switch it later. An unknown one leaves it as it was.
+        const template = typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};
+        const updatedAt = new Date().toISOString();
         const { error: updateError } = await admin
           .from("company_visit_notes")
-          .update({ content: doc, body_text: text, share_with_host: share, updated_at: new Date().toISOString(), ...template })
+          .update({ content: doc, body_text: text, share_with_host: share, updated_at: updatedAt, ...template })
           .eq("id", note.id);
         if (updateError) throw new Error(`Note update failed: ${updateError.message}`);
-        return { noteId: note.id };
+        return { noteId: note.id, updatedAt };
       }
     }
 
     if (text.trim() === "" && !input.expectPhotos) throw new Error("EMPTY_NOTE");
-    const noteId = await insertNoteRow({ ...item, company_id: item.company_id }, reader, {
+    const created = await insertNoteRow({ ...item, company_id: item.company_id }, reader, {
       id: input.newId,
       content: doc,
       text,
       template: typeof input.template === "string" && templateById(input.template) ? input.template : null,
       share,
     });
-    return { noteId };
+    return { noteId: created.id, updatedAt: created.updatedAt };
   });
 }
 
