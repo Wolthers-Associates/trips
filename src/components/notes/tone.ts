@@ -20,6 +20,8 @@ export interface Tone {
   placeholder: string;
   /** The editor's toolbar stays at the top of the note screen's body while a long note scrolls under it. */
   stick: string;
+  /** Behind highlighted text. */
+  highlight: string;
 }
 
 export const TONES: Record<NotesSurface, Tone> = {
@@ -40,6 +42,7 @@ export const TONES: Record<NotesSurface, Tone> = {
     focus: "focus-within:border-cal-ink-3",
     placeholder: "[&_p.is-editor-empty:first-child]:before:text-cal-faint",
     stick: "top-0 bg-cal-card",
+    highlight: "[&_mark]:bg-cal-meal [&_mark]:text-inherit",
   },
   trip: {
     ink: "text-it-ink",
@@ -58,6 +61,7 @@ export const TONES: Record<NotesSurface, Tone> = {
     focus: "focus-within:border-it-dim",
     placeholder: "[&_p.is-editor-empty:first-child]:before:text-it-faint",
     stick: "top-0 bg-it-field",
+    highlight: "[&_mark]:bg-it-review [&_mark]:text-inherit",
   },
 };
 

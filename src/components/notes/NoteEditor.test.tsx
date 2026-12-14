@@ -6,7 +6,7 @@ import { EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
 import type { NoteDoc } from "@/lib/notes/types";
 
-const LABELS = ["Bold", "Italic", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
+const LABELS = ["Bold", "Italic", "Underline", "Highlight", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
 
 const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -71,6 +71,47 @@ describe("NoteEditor", () => {
     expect(screen.getByRole("button", { name: "Italic" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("the toolbar has Underline and Highlight, and they toggle aria-pressed", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    const names = Array.from(toolbar.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    expect(names.slice(0, 4)).toEqual(["Bold", "Italic", "Underline", "Highlight"]);
+    for (const name of ["Underline", "Highlight"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+    // Typing under both marks stores them without any colour attribute.
+    fireEvent.click(screen.getByRole("button", { name: "Underline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+    act(() => {
+      (box() as HTMLElement & { editor: { commands: { insertContent: (t: string) => void } } }).editor.commands.insertContent("hi");
+    });
+    expect(lastDoc(onChange).content![0].content![0]).toEqual({
+      type: "text",
+      text: "hi",
+      marks: [{ type: "underline" }, { type: "highlight" }],
+    });
+  });
+
+  it("shows underline and highlight on a note read-only, with no toolbar", () => {
+    const marked = doc({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "under", marks: [{ type: "underline" }] },
+        { type: "text", text: "light", marks: [{ type: "highlight" }] },
+      ],
+    });
+    render(<NoteEditor editable={false} value={marked} />);
+    expect(screen.getByText("under").tagName).toBe("U");
+    expect(screen.getByText("light").tagName).toBe("MARK");
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
   it("turns the line into a level-2 heading, a bullet list, a numbered list and a tick-box list", () => {
     const onChange = vi.fn();
     render(<NoteEditor editable value={doc(p("Next steps"))} onChange={onChange} />);
@@ -95,18 +136,18 @@ describe("NoteEditor", () => {
     expect(screen.getByRole("button", { name: "Tick boxes" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("keeps bold, italic and lists when pasting, and drops quotes, code, strike, underline, links, rules and images", () => {
+  it("keeps bold, italic and lists when pasting, and drops quotes, code, strike, links, rules and images", () => {
     const onChange = vi.fn();
     render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
     paste(box(), {
       html:
         '<blockquote><p>quoted</p></blockquote>' +
-        '<p><s>s</s><u>u</u><code>c</code><a href="https://x.test">link</a><strong>b</strong><em>i</em></p>' +
+        '<p><s>s</s><code>c</code><a href="https://x.test">link</a><strong>b</strong><em>i</em></p>' +
         '<pre><code>block</code></pre><hr><img src="https://x.test/a.png">' +
         "<ul><li>bullet</li></ul><ol><li>number</li></ol>",
     });
     const json = JSON.stringify(lastDoc(onChange));
-    for (const gone of ["blockquote", "codeBlock", "horizontalRule", "image", '"strike"', '"underline"', '"code"', '"link"', "https://x.test"]) {
+    for (const gone of ["blockquote", "codeBlock", "horizontalRule", "image", '"strike"', '"code"', '"link"', "https://x.test"]) {
       expect(json).not.toContain(gone);
     }
     expect(json).toContain('"marks":[{"type":"bold"}],"text":"b"');
@@ -114,8 +155,8 @@ describe("NoteEditor", () => {
     expect(json).toContain('"type":"bulletList"');
     expect(json).toContain('"type":"orderedList"');
     expect(json).toContain('"text":"quoted"');
-    // Struck, underlined, code and linked text stays, as plain text.
-    expect(json).toContain('"text":"suclink"');
+    // Struck, code and linked text stays, as plain text.
+    expect(json).toContain('"text":"sclink"');
   });
 
   it("turns a pasted level-1 heading into a plain paragraph (headings are levels 2 and 3 only)", () => {
