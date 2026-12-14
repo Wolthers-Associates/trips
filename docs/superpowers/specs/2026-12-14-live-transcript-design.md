@@ -5,6 +5,8 @@ Status: decided by Daniel on 2026-12-14, in chat, after trying the note page on 
 - "recording could be transcribing instantly and translating? Saving and auto organizing into sections as we go"
 - Translation: "Translate always into English yes", with the language worked out by itself.
 - What the AI picks out: "Ai into side panel". Nothing goes into the note until he taps it.
+- A section of suggestions can be hidden: "if in sections, I can click to hide it".
+- It goes live as soon as it is ready ("Yes"), for the meetings that week.
 
 Everything else is Claude's call. This builds on the [note page](2026-12-13-notes-page-design.md) and changes none of its rules: the note, its recordings and their transcripts after upload work as they do.
 
@@ -60,6 +62,7 @@ The live transcript is a help during the meeting, not the record. The 5-minute p
 - Two tabs: **Transcript** (open first) and **Suggestions**, with the number waiting.
   - Transcript: the lines in order, the time each slice started, the original line, and the English under it in a quieter colour. It follows the newest line unless you have scrolled up.
   - Suggestions: grouped by section, in the note's section order, then new section titles. Each point has **Add** and **×**. **Add all** per section.
+  - Tapping a section's heading folds it (its count stays beside the title) and tapping again unfolds it, as sections fold in the note. What is folded is remembered on the device for that note.
 - Under the tabs, one line says where it stands: "Listening…", "Typing up…", the no-signal line, or nothing.
 
 ### Adding a point

@@ -320,6 +320,7 @@ export default function NoteWriter({
       points={live.points}
       status={live.status}
       sections={sectionTitles}
+      noteId={noteId}
       surface={surface}
       timeZone={timeZone}
       sheet={sheet}

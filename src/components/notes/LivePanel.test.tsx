@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LivePoint } from "@/lib/notes/live-store";
 import { LIVE_COPY, type LiveStatus } from "@/lib/notes/use-live-transcript";
-import LivePanel, { groupPoints, PANEL_COPY } from "./LivePanel";
+import LivePanel, { groupPoints, liveFoldKey, PANEL_COPY } from "./LivePanel";
 
 const AT = Date.parse("2027-07-09T13:00:00Z"); // 10:00 in São Paulo
 const point = (id: string, section: string, text = id): LivePoint => ({ id, at: AT, section, text });
@@ -22,6 +22,7 @@ function show(o: { points?: LivePoint[]; status?: LiveStatus; lines?: typeof LIN
       points={o.points ?? []}
       status={o.status ?? "listening"}
       sections={["Crop and volumes", "Quality"]}
+      noteId="n1"
       surface="trip"
       timeZone="America/Sao_Paulo"
       sheet={o.sheet}
@@ -43,6 +44,8 @@ describe("groupPoints", () => {
 });
 
 describe("LivePanel", () => {
+  beforeEach(() => localStorage.clear());
+
   it("opens on the transcript: each line as said, English under the ones that weren't, the time when the minute changes", () => {
     show();
     expect(screen.getByRole("tab", { name: "Transcript" })).toHaveAttribute("aria-selected", "true");
@@ -58,7 +61,7 @@ describe("LivePanel", () => {
     const cases: [LiveStatus, string][] = [["listening", LIVE_COPY.listening], ["typing", LIVE_COPY.typing], ["offline", LIVE_COPY.offline], ["failed", LIVE_COPY.failed]];
     for (const [status, copy] of cases) {
       const { unmount } = render(
-        <LivePanel lines={[]} points={[]} status={status} sections={[]} surface="calendar" timeZone="UTC" onAdd={vi.fn()} onDismiss={vi.fn()} onClose={vi.fn()} />,
+        <LivePanel lines={[]} points={[]} status={status} sections={[]} noteId="n1" surface="calendar" timeZone="UTC" onAdd={vi.fn()} onDismiss={vi.fn()} onClose={vi.fn()} />,
       );
       expect(screen.getByRole("status")).toHaveTextContent(copy);
       unmount();
@@ -95,5 +98,30 @@ describe("LivePanel", () => {
     const sheet = show({ sheet: true });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(sheet.onClose).toHaveBeenCalled();
+  });
+
+  it("folds a section of suggestions by its heading, and remembers it on the device for the note", () => {
+    const points = [point("q1", "Quality", "Clean cups."), point("q2", "Quality", "Big beans."), point("c1", "Crop and volumes", "Late harvest.")];
+    show({ points });
+    fireEvent.click(screen.getByRole("tab", { name: /Suggestions/ }));
+    const quality = screen.getByRole("button", { name: /^Quality/ });
+    expect(quality).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(quality);
+    expect(quality).toHaveAttribute("aria-expanded", "false");
+    expect(quality).toHaveTextContent("Quality· 2");
+    expect(screen.queryByText("Clean cups.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add all" })).toBeNull();
+    expect(screen.getByText("Late harvest.")).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(liveFoldKey("n1"))!)).toEqual(["quality"]);
+  });
+
+  it("opens folded what was folded before, and unfolds with a second click", () => {
+    localStorage.setItem(liveFoldKey("n1"), JSON.stringify(["quality"]));
+    show({ points: [point("q1", "Quality", "Clean cups.")] });
+    fireEvent.click(screen.getByRole("tab", { name: /Suggestions/ }));
+    expect(screen.queryByText("Clean cups.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Quality/ }));
+    expect(screen.getByText("Clean cups.")).toBeInTheDocument();
+    expect(localStorage.getItem(liveFoldKey("n1"))).toBeNull();
   });
 });
