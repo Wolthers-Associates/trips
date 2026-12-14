@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ count: vi.fn() }));
+const h = vi.hoisted(() => ({ count: vi.fn(), clearNotes: vi.fn() }));
 vi.mock("@/lib/notes/recording-queue", () => ({ recordingsOnDevice: h.count }));
+vi.mock("@/lib/notes/note-store", () => ({ clearSavedNotes: h.clearNotes }));
 
 import SignOutForm from "./SignOutForm";
 
@@ -18,6 +19,8 @@ beforeEach(() => {
   confirm = vi.fn();
   vi.stubGlobal("confirm", confirm);
   h.count.mockReset();
+  h.clearNotes.mockReset();
+  h.clearNotes.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -43,6 +46,15 @@ describe("SignOutForm", () => {
     signOut();
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
+    expect(localStorage.getItem(DRAFT)).toBeNull();
+  });
+
+  it("sign-out calls clearSavedNotes alongside clearAllDrafts, and a failing clear doesn't stop it", async () => {
+    h.count.mockResolvedValue(0);
+    h.clearNotes.mockRejectedValue(new Error("NO_STORAGE"));
+    signOut();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.clearNotes).toHaveBeenCalledTimes(1));
     expect(localStorage.getItem(DRAFT)).toBeNull();
   });
 

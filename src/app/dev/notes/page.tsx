@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import VisitNotes from "@/components/notes/VisitNotes";
-import type { VisitNote } from "@/lib/notes/types";
+import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -25,19 +25,33 @@ function silentWav(): string {
   return `data:audio/wav;base64,${Buffer.concat([head, data]).toString("base64")}`;
 }
 
+const heading = (t: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: t }] });
+const text = (t: string, marks?: string[]): NoteDoc => ({ type: "text", text: t, ...(marks ? { marks: marks.map((type) => ({ type })) } : {}) });
+const para = (...c: NoteDoc[]): NoteDoc => ({ type: "paragraph", content: c });
+
+// A few sections, an underlined phrase and a highlighted one, so both can be looked at on each surface.
+const sampleDoc = (): NoteDoc => ({
+  type: "doc",
+  content: [
+    para(text("Visit with the cooperative's technical team.")),
+    heading("Crop"),
+    para(text("Expect 2027 down about "), text("8% on the 2026 crop", ["highlight"]), text(" after the dry spell in September.")),
+    heading("Quality"),
+    para(text("Screen 17/18 is "), text("holding at about 70%", ["underline"]), text("; the lower plots were picked first.")),
+    heading("Next steps"),
+    { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [para(text("Send the 2027 offer sheet"))] }] },
+  ],
+});
+const SAMPLE_TEXT =
+  "Visit with the cooperative's technical team.\nCrop\nExpect 2027 down about 8% on the 2026 crop after the dry spell in September.\nQuality\nScreen 17/18 is holding at about 70%; the lower plots were picked first.\nNext steps\nSend the 2027 offer sheet";
+
 const SAMPLE: VisitNote[] = [
   {
     id: "5b0c3f0e-9c1a-4d3e-8f7a-2a1b3c4d5e6f",
     planItemId: "dev-item",
     companyId: "co-cooxupe",
-    content: {
-      type: "doc",
-      content: [
-        { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Crop" }] },
-        { type: "paragraph", content: [{ type: "text", text: "Expect 2027 down about 8% on the 2026 crop after the dry spell in September." }] },
-      ],
-    },
-    text: "Crop\nExpect 2027 down about 8% on the 2026 crop after the dry spell in September.",
+    content: sampleDoc(),
+    text: SAMPLE_TEXT,
     template: null,
     shareWithHost: false,
     authorName: "Daniel Wolthers",
@@ -75,6 +89,9 @@ const SAMPLE: VisitNote[] = [
   },
 ];
 
+// The same note for the trip page's section: its own id, and no recordings.
+const TRIP_SAMPLE: VisitNote[] = SAMPLE.map((n) => ({ ...n, id: "6c1d4a1f-ad2b-4e4f-9a8b-3b2c4d5e6f70", planItemId: "dev-item-trip", recordings: [] }));
+
 // Development only: one visit's Notes section with sample data, to look at the note screen and Record without
 // signing in or a database. Saving and uploading fail here (no session); recordings then wait on this browser.
 export default function DevNotesPage() {
@@ -90,6 +107,23 @@ export default function DevNotesPage() {
           initial={SAMPLE}
           canWrite
           surface="calendar"
+          timeZone="America/Sao_Paulo"
+          draftOwner="dev-owner"
+          // Staff data, so the Crop estimate item and panel can be looked at (today: a visit too far ahead offers none).
+          crop={{ visitDay: new Date().toISOString().slice(0, 10), companyName: "Cooxupé" }}
+          visit={{ title: "Cooxupé", when: "Tue 6 Jul · 14:00–16:30" }}
+        />
+      </div>
+      {/* The trip page's own colours (it-*), in the page's light or dark appearance. */}
+      <div className="mx-auto mt-6 max-w-md rounded-xl border border-it-line bg-it-card p-4 text-it-ink">
+        <h2 className="text-lg font-semibold">Cooxupé</h2>
+        <p className="mb-3 text-sm text-it-dim">Tue 6 Jul · 14:00–16:30</p>
+        <VisitNotes
+          itemId="dev-item-trip"
+          tripKey="JOH-JUL27"
+          initial={TRIP_SAMPLE}
+          canWrite
+          surface="trip"
           timeZone="America/Sao_Paulo"
           draftOwner="dev-owner"
           visit={{ title: "Cooxupé", when: "Tue 6 Jul · 14:00–16:30" }}

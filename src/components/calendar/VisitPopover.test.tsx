@@ -1,5 +1,8 @@
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { storedNotes } from "@/lib/notes/note-store";
 import type { VisitNote } from "@/lib/notes/types";
 import { item } from "@/test/trip-fixture";
 
@@ -55,6 +58,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const notesCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/visit-notes"));
 
 beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
   h.setStatus.mockReset().mockResolvedValue({ ok: true });
   h.refresh.mockReset();
   replies = {};
@@ -95,7 +99,10 @@ describe("VisitPopover notes", () => {
     try {
       replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
       render(<VisitPopover item={{ ...companyVisit, day: "2026-12-14" }} tripKey="RIC-DEC26" onClose={() => {}} />);
-      fireEvent.click(await screen.findByRole("button", { name: "Add crop estimate" }));
+      // The note is opened to read, and the box is in a panel from More.
+      fireEvent.click(await screen.findByRole("button", { name: /^Note by Daniel/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Crop estimate" }));
       expect(screen.getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
       expect(screen.getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
     } finally {
@@ -155,13 +162,14 @@ describe("VisitPopover notes", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("calls its own Save button Save changes, so it isn't taken for a note's Save", async () => {
+  it("calls its own Save button Save changes, and the note writer has no Save to be taken for it", async () => {
     show();
     await screen.findByRole("region", { name: "Notes" });
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
-    // The composer's Save is the only one called Save.
-    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    // The writer saves itself: it has Done, and no Save, so the popover's own is the only one that saves.
+    expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("keeps a note being typed under the owner the server gave, so a closed popover doesn't lose it", async () => {
@@ -173,7 +181,8 @@ describe("VisitPopover notes", () => {
     const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
     event.clipboardData = { getData: (t: string) => (t === "text/plain" ? "Halfway" : ""), types: ["text/plain"], files: [] };
     box.dispatchEvent(event);
-    await waitFor(() => expect(localStorage.getItem("trips:note-draft:0123456789abcdef:new:v1")).toContain("Halfway"));
+    // Kept on this device under the owner the server gave, the moment it is typed.
+    await waitFor(async () => expect(JSON.stringify(await storedNotes("0123456789abcdef", { itemId: "v1" }))).toContain("Halfway"));
     first.unmount();
     show();
     expect(await screen.findByRole("button", { name: "Continue your note" })).toBeInTheDocument();

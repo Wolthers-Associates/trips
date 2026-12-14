@@ -16,6 +16,7 @@ vi.mock("@/lib/auth/client-access", () => ({
 }));
 
 import { revalidatePath } from "next/cache";
+import { MESSAGES } from "./action-helpers";
 import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
@@ -26,6 +27,7 @@ const ownClientNote = {
   author_profile_id: null, author_email: "ann@x.com", author_name: "Ann", created_at: "a", updated_at: "a",
 };
 
+const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
 const client = { kind: "client", userId: "x", email: "  Ann@X.com " };
 const doc = (t: string) => ({ type: "doc", content: [{ type: "paragraph", content: t ? [{ type: "text", text: t }] : undefined }] });
@@ -89,7 +91,7 @@ describe("saveVisitNoteAction: create", () => {
       author_profile_id: "u1", author_email: null, author_name: "Daniel",
     });
     expect(row.content).toEqual(doc("Hello"));
-    expect(r.ok && r.value).toEqual({ noteId: row.id });
+    expect(r.ok && r.value).toEqual({ noteId: row.id, updatedAt: row.updated_at });
   });
 
   it("saves a client note with the normalised email and the clientAccess name", async () => {
@@ -161,9 +163,9 @@ describe("saveVisitNoteAction: edit", () => {
   it("updates content, text, sharing and updated_at only", async () => {
     const fake = seed();
     const r = await saveVisitNoteAction("i1", { noteId: "n1", content: doc("new"), shareWithHost: true, template: "swot" });
-    expect(r).toEqual({ ok: true, value: { noteId: "n1" } });
+    expect(r).toEqual({ ok: true, value: { noteId: "n1", updatedAt: fake.tables.company_visit_notes[0].updated_at } });
     const n = fake.tables.company_visit_notes[0];
-    expect(n).toMatchObject({ body_text: "new", share_with_host: true, template: "minutes", author_profile_id: "u1", author_email: null, author_name: "Daniel", visit_title: "Finca Sol" });
+    expect(n).toMatchObject({ body_text: "new", share_with_host: true, template: "swot", author_profile_id: "u1", author_email: null, author_name: "Daniel", visit_title: "Finca Sol" });
     expect(n.updated_at).not.toBe("a");
   });
 
@@ -204,18 +206,79 @@ describe("saveVisitNoteAction: edit", () => {
     expect(fake.tables.company_visit_notes.find((n) => n.id === "n4")).toMatchObject({ template: "swot", body_text: "Strengths" });
   });
 
-  it("never changes a stored template, and ignores an unknown or missing one", async () => {
+  it("ignores an unknown or missing template, leaving the stored one", async () => {
     const fake = seed();
     fake.tables.company_visit_notes.push({ ...fake.tables.company_visit_notes[0], id: "n4", template: null });
-    await saveVisitNoteAction("i1", { noteId: "n1", content: doc("a"), shareWithHost: false, template: "swot" });
+    await saveVisitNoteAction("i1", { noteId: "n1", content: doc("a"), shareWithHost: false, template: "x".repeat(50) });
+    await saveVisitNoteAction("i1", { noteId: "n1", content: doc("a2"), shareWithHost: false, template: null });
     await saveVisitNoteAction("i1", { noteId: "n4", content: doc("b"), shareWithHost: false, template: "x".repeat(50) });
     await saveVisitNoteAction("i1", { noteId: "n4", content: doc("c"), shareWithHost: false, template: null });
     await saveVisitNoteAction("i1", { noteId: "n4", content: doc("d"), shareWithHost: false });
     expect(fake.tables.company_visit_notes.find((n) => n.id === "n1")?.template).toBe("minutes");
     expect(fake.tables.company_visit_notes.find((n) => n.id === "n4")?.template).toBeNull();
     const updates = fake.calls.filter((c) => c.table === "company_visit_notes" && c.op === "update");
-    expect(updates).toHaveLength(4);
+    expect(updates).toHaveLength(5);
     for (const u of updates) expect(Object.keys(u.payload as object)).not.toContain("template");
+  });
+
+  it("a later template replaces the note's template", async () => {
+    const fake = seed();
+    expect((await saveVisitNoteAction("i1", { noteId: "n1", content: doc("a"), shareWithHost: false, template: "swot" })).ok).toBe(true);
+    const update = fake.calls.find((c) => c.table === "company_visit_notes" && c.op === "update");
+    expect(update?.payload).toMatchObject({ template: "swot" });
+    expect(fake.tables.company_visit_notes[0].template).toBe("swot");
+  });
+
+  it("returns the note's new updatedAt on insert and on update", async () => {
+    const fake = seed();
+    const created = await saveVisitNoteAction("i1", { content: doc("new"), shareWithHost: false });
+    const made = fake.tables.company_visit_notes.at(-1)!;
+    expect(created.ok && created.value?.updatedAt).toBe(made.updated_at);
+    expect(new Date(made.updated_at as string).toISOString()).toBe(made.updated_at);
+    const edited = await saveVisitNoteAction("i1", { noteId: "n1", content: doc("edit"), shareWithHost: false });
+    const row = fake.tables.company_visit_notes[0];
+    expect(edited.ok && edited.value?.updatedAt).toBe(row.updated_at);
+    expect(new Date(row.updated_at as string).toISOString()).toBe(row.updated_at);
+  });
+
+  describe("when the note changed on another device", () => {
+    const base = "2026-12-20T10:00:00.000Z";
+    const input = (extra: object) => ({ noteId: "n1", content: doc("mine"), shareWithHost: false, ...extra });
+
+    it("refuses with NOTE_CHANGED_ELSEWHERE when baseUpdatedAt is older than the row's updated_at", async () => {
+      const fake = seed();
+      fake.tables.company_visit_notes[0].updated_at = "2026-12-20T10:00:05+00:00";
+      expect(await saveVisitNoteAction("i1", input({ baseUpdatedAt: base }))).toEqual({ ok: false, error: MESSAGES.NOTE_CHANGED_ELSEWHERE });
+      expect(writes(fake.calls)).toEqual([]);
+    });
+
+    it("accepts the same instant written two ways", async () => {
+      const fake = seed();
+      fake.tables.company_visit_notes[0].updated_at = "2026-12-20T10:00:00+00:00";
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base }))).ok).toBe(true);
+    });
+
+    it("keepMine saves over a changed note", async () => {
+      const fake = seed();
+      fake.tables.company_visit_notes[0].updated_at = "2026-12-20T10:00:05+00:00";
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, keepMine: true }))).ok).toBe(true);
+      expect(writes(fake.calls)).toHaveLength(1);
+      expect(fake.tables.company_visit_notes[0].body_text).toBe("mine");
+    });
+
+    it("no baseUpdatedAt means no check", async () => {
+      const fake = seed();
+      fake.tables.company_visit_notes[0].updated_at = "2026-12-20T10:00:05+00:00";
+      expect((await saveVisitNoteAction("i1", input({}))).ok).toBe(true);
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: null }))).ok).toBe(true);
+      expect(writes(fake.calls)).toHaveLength(2);
+    });
+
+    it("still checks authorship before the conflict", async () => {
+      const fake = seed();
+      fake.tables.company_visit_notes[1].updated_at = "2026-12-20T10:00:05+00:00";
+      expect(await saveVisitNoteAction("i1", { noteId: "n2", content: doc("x"), shareWithHost: false, baseUpdatedAt: base })).toEqual({ ok: false, error: MESSAGES.NOT_NOTE_AUTHOR });
+    });
   });
 
   it("allows empty text when the note has a photo, otherwise not", async () => {
@@ -629,7 +692,7 @@ describe("notes with an id chosen on the phone", () => {
 
   it("saveVisitNoteAction with newId creates the note with that id", async () => {
     const fake = seed();
-    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Hello"), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Hello"), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID, updatedAt: expect.stringMatching(ISO) } });
     expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ id: NEW_ID, body_text: "Hello", plan_item_id: "i1" });
   });
 
@@ -637,7 +700,7 @@ describe("notes with an id chosen on the phone", () => {
     const fake = seed();
     fake.tables.company_visit_notes.push(recNote());
     fake.calls.length = 0;
-    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Typed later"), shareWithHost: true, template: "swot" })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc("Typed later"), shareWithHost: true, template: "swot" })).toEqual({ ok: true, value: { noteId: NEW_ID, updatedAt: expect.stringMatching(ISO) } });
     expect(writes(fake.calls).map((c) => c.op)).toEqual(["update"]);
     expect(fake.tables.company_visit_notes.filter((n) => n.id === NEW_ID)).toHaveLength(1);
     expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ body_text: "Typed later", share_with_host: true, template: "swot" });
@@ -664,15 +727,15 @@ describe("notes with an id chosen on the phone", () => {
     fake.tables.company_visit_notes.push(recNote());
     expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc(""), shareWithHost: false })).toMatchObject({ ok: false });
     fake.tables.company_visit_note_recordings = [{ id: "r1", note_id: NEW_ID, storage_path: `${NEW_ID}/r1.m4a` }];
-    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: true, value: { noteId: NEW_ID, updatedAt: expect.stringMatching(ISO) } });
   });
 
   it("a note with no text and nothing left on it (its only take removed) takes a first photo, as a new note does", async () => {
     const fake = seed();
     fake.tables.company_visit_notes.push(recNote());
     fake.calls.length = 0;
-    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID } });
-    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID } });
+    expect(await saveVisitNoteAction("i1", { newId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID, updatedAt: expect.stringMatching(ISO) } });
+    expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false, expectPhotos: true })).toEqual({ ok: true, value: { noteId: NEW_ID, updatedAt: expect.stringMatching(ISO) } });
     expect(writes(fake.calls).map((c) => c.op)).toEqual(["update", "update"]);
     // Without a photo coming it is still empty.
     expect(await saveVisitNoteAction("i1", { noteId: NEW_ID, content: doc(""), shareWithHost: false })).toEqual({ ok: false, error: "Write something, or add a photo or a recording." });

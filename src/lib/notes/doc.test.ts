@@ -33,9 +33,31 @@ describe("cleanDoc", () => {
   it("keeps bold and italic, and nothing else on a mark", () => {
     const out = cleanDoc({
       type: "doc",
-      content: [p("x", [{ type: "bold", attrs: { a: 1 } } as never, { type: "italic" }, { type: "underline" }])],
+      content: [p("x", [{ type: "bold", attrs: { a: 1 } } as never, { type: "italic" }, { type: "strike" }])],
     });
     expect(out!.content![0].content![0].marks).toEqual([{ type: "bold" }, { type: "italic" }]);
+  });
+
+  it("cleanDoc keeps underline and highlight marks and still drops strike, code and link", () => {
+    const out = cleanDoc({
+      type: "doc",
+      content: [
+        p("x", [
+          { type: "strike" },
+          { type: "highlight", attrs: { color: "red" } } as never,
+          { type: "code" },
+          { type: "underline" },
+          { type: "link", attrs: { href: "https://x.test" } } as never,
+        ]),
+      ],
+    });
+    expect(out!.content![0].content![0].marks).toEqual([{ type: "underline" }, { type: "highlight" }]);
+  });
+
+  it("docText is unchanged by the new marks", () => {
+    const plain = { type: "doc", content: [p("same words")] };
+    const marked = { type: "doc", content: [p("same words", [{ type: "underline" }, { type: "highlight" }])] };
+    expect(docText(marked)).toBe(docText(plain));
   });
 
   it("clamps heading levels into 2-3 and strips other attrs", () => {

@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRef, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import NoteEditor from "./NoteEditor";
+import NoteEditor, { type NoteEditorHandle } from "./NoteEditor";
 import { EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
+import { readFolded } from "./section-fold";
 import type { NoteDoc } from "@/lib/notes/types";
 
-const LABELS = ["Bold", "Italic", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
+const LABELS = ["Bold", "Italic", "Underline", "Highlight", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
 
 const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -71,6 +72,47 @@ describe("NoteEditor", () => {
     expect(screen.getByRole("button", { name: "Italic" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("the toolbar has Underline and Highlight, and they toggle aria-pressed", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    const names = Array.from(toolbar.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    expect(names.slice(0, 4)).toEqual(["Bold", "Italic", "Underline", "Highlight"]);
+    for (const name of ["Underline", "Highlight"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+    // Typing under both marks stores them without any colour attribute.
+    fireEvent.click(screen.getByRole("button", { name: "Underline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+    act(() => {
+      (box() as HTMLElement & { editor: { commands: { insertContent: (t: string) => void } } }).editor.commands.insertContent("hi");
+    });
+    expect(lastDoc(onChange).content![0].content![0]).toEqual({
+      type: "text",
+      text: "hi",
+      marks: [{ type: "underline" }, { type: "highlight" }],
+    });
+  });
+
+  it("shows underline and highlight on a note read-only, with no toolbar", () => {
+    const marked = doc({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "under", marks: [{ type: "underline" }] },
+        { type: "text", text: "light", marks: [{ type: "highlight" }] },
+      ],
+    });
+    render(<NoteEditor editable={false} value={marked} />);
+    expect(screen.getByText("under").tagName).toBe("U");
+    expect(screen.getByText("light").tagName).toBe("MARK");
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
   it("turns the line into a level-2 heading, a bullet list, a numbered list and a tick-box list", () => {
     const onChange = vi.fn();
     render(<NoteEditor editable value={doc(p("Next steps"))} onChange={onChange} />);
@@ -95,18 +137,18 @@ describe("NoteEditor", () => {
     expect(screen.getByRole("button", { name: "Tick boxes" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("keeps bold, italic and lists when pasting, and drops quotes, code, strike, underline, links, rules and images", () => {
+  it("keeps bold, italic and lists when pasting, and drops quotes, code, strike, links, rules and images", () => {
     const onChange = vi.fn();
     render(<NoteEditor editable value={EMPTY_DOC} onChange={onChange} />);
     paste(box(), {
       html:
         '<blockquote><p>quoted</p></blockquote>' +
-        '<p><s>s</s><u>u</u><code>c</code><a href="https://x.test">link</a><strong>b</strong><em>i</em></p>' +
+        '<p><s>s</s><code>c</code><a href="https://x.test">link</a><strong>b</strong><em>i</em></p>' +
         '<pre><code>block</code></pre><hr><img src="https://x.test/a.png">' +
         "<ul><li>bullet</li></ul><ol><li>number</li></ol>",
     });
     const json = JSON.stringify(lastDoc(onChange));
-    for (const gone of ["blockquote", "codeBlock", "horizontalRule", "image", '"strike"', '"underline"', '"code"', '"link"', "https://x.test"]) {
+    for (const gone of ["blockquote", "codeBlock", "horizontalRule", "image", '"strike"', '"code"', '"link"', "https://x.test"]) {
       expect(json).not.toContain(gone);
     }
     expect(json).toContain('"marks":[{"type":"bold"}],"text":"b"');
@@ -114,8 +156,8 @@ describe("NoteEditor", () => {
     expect(json).toContain('"type":"bulletList"');
     expect(json).toContain('"type":"orderedList"');
     expect(json).toContain('"text":"quoted"');
-    // Struck, underlined, code and linked text stays, as plain text.
-    expect(json).toContain('"text":"suclink"');
+    // Struck, code and linked text stays, as plain text.
+    expect(json).toContain('"text":"sclink"');
   });
 
   it("turns a pasted level-1 heading into a plain paragraph (headings are levels 2 and 3 only)", () => {
@@ -163,5 +205,178 @@ describe("NoteEditor", () => {
     render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
     expect(box().className).toContain("text-it-ink");
     expect(box().className).not.toContain("text-cal-");
+  });
+});
+
+type Inner = HTMLElement & { editor: { commands: { undo(): boolean; setTextSelection(pos: number): boolean }; getJSON(): NoteDoc; state: { selection: { $from: { parentOffset: number } } } } };
+const inner = () => box() as Inner;
+const h2 = (t: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: t }] });
+
+describe("NoteEditor handle", () => {
+  const before = doc(h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
+  const after = doc(h2("Next steps"), p("Send samples"), h2("Quality"), p("Screen 17"));
+
+  it("replaceDoc swaps the document and one undo restores the old one", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(after));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Next steps", "Quality"]);
+    // The editor's normal change path reports it, once: that is how the session keeps it.
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lastDoc(onChange)).toEqual(after);
+    act(() => void inner().editor.commands.undo());
+    expect(inner().editor.getJSON()).toEqual(before);
+  });
+
+  it("replaceDoc with the same document changes nothing and reports nothing", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(structuredClone(before)));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("replaceDoc does nothing while the editor is not editable", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable={false} value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(after));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Quality", "Next steps"]);
+  });
+
+  it("goToBlock moves the cursor to that block", () => {
+    const handle = createRef<NoteEditorHandle>();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} />);
+    act(() => handle.current!.goToBlock(2));
+    expect(handle.current!.cursorBlock()).toBe(2);
+    expect(inner().editor.state.selection.$from.parentOffset).toBe(0);
+  });
+
+  it("goToBlock scrolls the block to the top of the page, on a read-only editor too", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    render(<NoteEditor editable={false} value={before} handleRef={handle} />);
+    act(() => handle.current!.goToBlock(2));
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    expect(scroll.mock.instances[0]).toBe(screen.getByRole("heading", { level: 2, name: "Next steps" }));
+    scroll.mockRestore();
+  });
+
+  it("cursorBlock reports the block under the cursor, and onCursor says when it moves", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onCursor = vi.fn();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} onCursor={onCursor} />);
+    // Block 1 is the paragraph "Screen 17": "Quality" (7 letters) takes positions 0-9.
+    act(() => void inner().editor.commands.setTextSelection(11));
+    expect(handle.current!.cursorBlock()).toBe(1);
+    expect(onCursor).toHaveBeenLastCalledWith(1);
+  });
+
+  it("type, replace and type again are three undo steps, and the second undo restores exactly the document before the replace", () => {
+    const handle = createRef<NoteEditorHandle>();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} />);
+    const e = () => inner().editor as unknown as { commands: { undo(): boolean; insertContent(t: string): boolean }; getJSON(): NoteDoc };
+    act(() => void e().commands.insertContent("X"));
+    const beforeReplace = e().getJSON();
+    // All within 500 ms: without a closed history group these would be one undo step.
+    act(() => handle.current!.replaceDoc(after));
+    act(() => void e().commands.insertContent("Y"));
+    const typedAfter = e().getJSON();
+    expect(typedAfter).not.toEqual(after);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(after);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(beforeReplace);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(before);
+  });
+
+  it("replaceDoc given a function works from the editor's document at that moment", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    // Typing the page has not heard of (no update event): the function still sees it.
+    const view = (inner().editor as unknown as { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(t: string, p: number): { setMeta(k: string, v: boolean): unknown } } } });
+    act(() => view.view.dispatch(view.state.tr.insertText("typed ", 1).setMeta("preventUpdate", true)));
+    let seen: NoteDoc | null = null;
+    act(() => handle.current!.replaceDoc((current) => ((seen = current), after)));
+    expect(JSON.stringify(seen)).toContain("typed Quality");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Highlight button is an A on the highlighter colour, and the toolbar is one row that scrolls sideways", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Highlight" });
+    expect(button).toHaveTextContent("A");
+    expect(button.querySelector("span")!.className).toContain("bg-it-today-ring");
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    expect(toolbar.className).toContain("overflow-x-auto");
+    expect(toolbar.className).toContain("flex-nowrap");
+    expect(toolbar.className).toContain("sticky");
+    expect(toolbar.className).not.toContain("flex-wrap");
+    expect(screen.getByRole("button", { name: "Heading" })).toHaveTextContent("H");
+  });
+
+  it("highlights with the one colour on both surfaces", () => {
+    const { unmount } = render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="calendar" />);
+    expect(box().className).toContain("[&_mark]:bg-it-today-ring");
+    unmount();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
+    expect(box().className).toContain("[&_mark]:bg-it-today-ring");
+  });
+});
+
+describe("NoteEditor folding", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  const note = doc(h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
+  const foldButtons = () => screen.queryAllByRole("button", { name: /fold section/i });
+  const hiddenBlocks = () => [...document.querySelectorAll(".ProseMirror > *")].map((el) => el.classList.contains("hidden"));
+
+  it("goToBlock into a folded section unfolds it, on a read-only editor too", () => {
+    for (const editable of [true, false]) {
+      const handle = createRef<NoteEditorHandle>();
+      vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      const { unmount } = render(<NoteEditor editable={editable} value={note} onChange={vi.fn()} handleRef={handle} noteId="fold-goto" />);
+      fireEvent.click(foldButtons()[0]);
+      expect(hiddenBlocks()).toEqual([false, true, false, false]);
+      act(() => handle.current!.goToBlock(1));
+      expect(hiddenBlocks()).toEqual([false, false, false, false]);
+      unmount();
+    }
+  });
+
+  it("folding in the writer is no change: onChange is not called, folding again is not either", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={note} onChange={onChange} noteId="fold-quiet" />);
+    fireEvent.click(foldButtons()[0]);
+    fireEvent.click(foldButtons()[0]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("a new noteId keeps the same editor and the fold, and moves what is stored", () => {
+    const { rerender } = render(<NoteEditor editable value={note} onChange={vi.fn()} noteId="planned-1" />);
+    fireEvent.click(foldButtons()[0]);
+    const node = box();
+    rerender(<NoteEditor editable value={note} onChange={vi.fn()} noteId="server-1" />);
+    expect(box()).toBe(node);
+    expect(hiddenBlocks()).toEqual([false, true, false, false]);
+    expect(readFolded("server-1")).toEqual(new Set(["quality#0"]));
+    expect(readFolded("planned-1").size).toBe(0);
+  });
+
+  it("a read-only note folds too, and with no noteId has no buttons", () => {
+    const { unmount } = render(<NoteEditor editable={false} value={note} noteId="fold-read" />);
+    fireEvent.click(foldButtons()[1]);
+    expect(hiddenBlocks()).toEqual([false, false, false, true]);
+    unmount();
+    localStorage.clear();
+    render(<NoteEditor editable={false} value={note} />);
+    expect(foldButtons()).toHaveLength(0);
   });
 });

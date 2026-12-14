@@ -4,8 +4,6 @@ import type { VisitNote } from "@/lib/notes/types";
 
 const h = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ addCropEstimateAction: h.add }));
-// Server-only, through NoteCard's recordings.
-vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: vi.fn() }));
 
 import CropEstimateBox from "./CropEstimateBox";
 
@@ -58,6 +56,12 @@ describe("CropEstimateBox", () => {
     expect(screen.queryByLabelText("Arabica")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add crop estimate" }));
     expect(arabica()).toBeInTheDocument();
+  });
+
+  it("is open at once when More opened it, on any note", () => {
+    render(<CropEstimateBox note={note({ template: "minutes" })} visitDay="2026-12-14" companyName="Cooxupé Santos" surface="trip" startOpen />);
+    expect(arabica()).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
   });
 
   it("isn't offered on a visit more than a day ahead, even on a Crop and harvest report", () => {

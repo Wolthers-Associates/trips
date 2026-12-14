@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { deleteRecordingTakeAction } from "@/app/trips/[key]/recording-actions";
 import { dropPart, flushSettled, NOTE_GONE, type WaitingPart } from "@/lib/notes/recording-queue";
 import type { NoteRecording, TranscriptStatus } from "@/lib/notes/types";
+import { deviceName } from "./SaveState";
 import { TAP, TONES, type NotesSurface, type Tone } from "./tone";
 
 const STATUSES: TranscriptStatus[] = ["pending", "done", "failed", "empty"];
@@ -24,8 +25,12 @@ export const RECORDINGS_COPY = {
 /** In a take's joined transcript, in place of a part that isn't typed up (yet): "[Part 2 not typed up]". */
 export const notTypedUp = (n: number) => `[Part ${n} not typed up]`;
 
-/** "1 recording waiting to upload from this phone", "2 recordings…". */
-export const waitingText = (n: number) => `${n} recording${n === 1 ? "" : "s"} waiting to upload from this phone`;
+/** "1 recording waiting to upload from this iPhone", "2 notes and 1 recording waiting…"; a half that is 0 is left out. */
+export function waitingText(recordings: number, notes = 0): string {
+  const half = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const what = [notes > 0 ? half(notes, "note") : null, recordings > 0 ? half(recordings, "recording") : null].filter(Boolean).join(" and ");
+  return `${what} waiting to upload from this ${deviceName()}`;
+}
 
 /** One part as shown: the server's, or this phone's while it waits (no link yet), with the server's refusal if any. */
 type Part = Omit<NoteRecording, "mimeType"> & { refused: string | null };
@@ -293,9 +298,10 @@ function Alert({ tone, text }: { tone: Tone; text: string }) {
   );
 }
 
-// "{n} recording(s) waiting to upload from this phone" with Try again, counting recordings (takes), not parts. A part
-// the server refused for good never uploads: it shows with the server's reason and Remove from this phone instead.
-export function WaitingNotice({ parts, surface, onRetry }: { parts: WaitingPart[]; surface: NotesSurface; onRetry: () => void }) {
+// "{n} note(s) and {m} recording(s) waiting to upload from this {device}" with Try again, counting recordings (takes),
+// not parts, and the notes kept on this device (`notes`, given by the Notes section). A part the server refused for
+// good never uploads: it shows with the server's reason and Remove from this phone instead.
+export function WaitingNotice({ parts, notes = 0, surface, onRetry }: { parts: WaitingPart[]; notes?: number; surface: NotesSurface; onRetry: () => void }) {
   const tone = TONES[surface];
   const count = new Set(parts.filter((p) => !p.refused).map((p) => p.takeId)).size;
   const refused = new Map<string, { reason: string; ids: string[] }>();
@@ -305,13 +311,13 @@ export function WaitingNotice({ parts, surface, onRetry }: { parts: WaitingPart[
     take.ids.push(p.id);
     refused.set(p.takeId, take);
   }
-  if (count === 0 && refused.size === 0) return null;
+  if (count === 0 && notes === 0 && refused.size === 0) return null;
   return (
     <div className="space-y-1 text-xs">
-      {count > 0 && (
+      {(count > 0 || notes > 0) && (
         <div className="flex flex-wrap items-center gap-x-2">
           <p role="status" className={tone.dim}>
-            {waitingText(count)}
+            {waitingText(count, notes)}
           </p>
           <button type="button" onClick={onRetry} className={`rounded-md px-2 py-1 font-medium ${tone.secondary} ${TAP}`}>
             {RECORDINGS_COPY.retry}

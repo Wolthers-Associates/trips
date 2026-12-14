@@ -3,7 +3,7 @@ import type { NoteDoc } from "./types";
 
 export const EMPTY_DOC: NoteDoc = { type: "doc", content: [{ type: "paragraph" }] };
 
-const MARKS = ["bold", "italic"] as const;
+const MARKS = ["bold", "italic", "underline", "highlight"] as const;
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);

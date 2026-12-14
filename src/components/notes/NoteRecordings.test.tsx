@@ -323,11 +323,20 @@ describe("WaitingNotice", () => {
   it("counts recordings, not parts, and Try again asks for an upload", () => {
     const onRetry = vi.fn();
     const view = render(<WaitingNotice parts={[waiting("w1"), waiting("w2", { part: 2 })]} surface="calendar" onRetry={onRetry} />);
-    expect(screen.getByText("1 recording waiting to upload from this phone")).toBeInTheDocument();
+    expect(screen.getByText("1 recording waiting to upload from this computer")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
     view.rerender(<WaitingNotice parts={[waiting("w1"), waiting("w3", { takeId: T1 })]} surface="calendar" onRetry={onRetry} />);
-    expect(screen.getByText("2 recordings waiting to upload from this phone")).toBeInTheDocument();
+    expect(screen.getByText("2 recordings waiting to upload from this computer")).toBeInTheDocument();
+  });
+
+  it("counts notes and recordings, either half alone when the other is 0", () => {
+    const { rerender } = render(<WaitingNotice parts={[waiting("w1")]} notes={2} surface="calendar" onRetry={() => {}} />);
+    expect(screen.getByText("2 notes and 1 recording waiting to upload from this computer")).toBeInTheDocument();
+    rerender(<WaitingNotice parts={[]} notes={1} surface="calendar" onRetry={() => {}} />);
+    expect(screen.getByText("1 note waiting to upload from this computer")).toBeInTheDocument();
+    rerender(<WaitingNotice parts={[waiting("w1"), waiting("w3", { takeId: T1 })]} notes={0} surface="calendar" onRetry={() => {}} />);
+    expect(screen.getByText("2 recordings waiting to upload from this computer")).toBeInTheDocument();
   });
 
   it("shows nothing when nothing waits", () => {
@@ -339,7 +348,7 @@ describe("WaitingNotice", () => {
     const refused = "This note has 5 hours of recordings. Start a new note to record more.";
     render(<WaitingNotice parts={[waiting("w1", { refused }), waiting("w2", { part: 2, refused }), waiting("w3", { takeId: T1 })]} surface="calendar" onRetry={() => {}} />);
     // The refused one doesn't count as waiting.
-    expect(screen.getByText("1 recording waiting to upload from this phone")).toBeInTheDocument();
+    expect(screen.getByText("1 recording waiting to upload from this computer")).toBeInTheDocument();
     expect(screen.getAllByText(refused)).toHaveLength(1);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove from this phone" }));

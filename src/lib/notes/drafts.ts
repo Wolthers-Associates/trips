@@ -1,5 +1,6 @@
-// Browser only, client-safe. The composer's text kept on the phone, so a reload (Android discarding the tab when
-// the camera opens, iOS evicting a background tab) doesn't lose it. Not offline mode: nothing is queued or sent.
+// Browser only, client-safe. What older versions kept in localStorage while a note was being written, so a reload
+// doesn't lose it. Nothing writes drafts any more (notes are kept in IndexedDB, note-store.ts); a draft an older
+// version left is read, adopted by note-store's adoptDraft, and removed from here.
 // Drafts are kept per person (an opaque owner id from the server), so on a shared phone the next person to sign
 // in never gets someone else's; with no owner nothing is kept. Sign-out clears them all.
 // Storage can throw (private mode, quota, blocked): every call is guarded, and then there is simply no draft.
@@ -44,20 +45,6 @@ export function readDraft(key: Key): NoteDraft | null {
 }
 
 export const hasDraft = (key: Key) => readDraft(key) !== null;
-
-export function writeDraft(key: Key, draft: NoteDraft): void {
-  if (!key) return;
-  try {
-    const s = draftStorage();
-    if (!s) return;
-    const had = s.getItem(key) !== null;
-    s.setItem(key, JSON.stringify(draft));
-    // Subscribers care whether there is a draft, not about each keystroke.
-    if (!had) draftsChanged();
-  } catch {
-    // Full or blocked: no draft.
-  }
-}
 
 export function removeDraft(key: Key): void {
   if (!key) return;

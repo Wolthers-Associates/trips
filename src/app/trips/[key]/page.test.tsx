@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Viewer } from "@/lib/auth/viewer";
 import type { VisitNote } from "@/lib/notes/types";
 import { johJohTrip } from "@/test/trip-fixture";
@@ -37,6 +39,7 @@ vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: vi.fn() }));
 import { getViewer } from "@/lib/auth/viewer";
 import { clientAccess } from "@/lib/auth/client-access";
 import { notesForItems } from "@/lib/notes/load";
+import { storedNotes } from "@/lib/notes/note-store";
 import { resolveTripKey } from "@/lib/trips/keys";
 import { loadTripView } from "@/lib/trips/load";
 import TripItineraryPage from "./page";
@@ -79,6 +82,7 @@ const open = async () => render(await TripItineraryPage({ params: Promise.resolv
 const sections = () => screen.queryAllByRole("region", { name: "Notes" });
 
 beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
   vi.clearAllMocks();
   vi.mocked(resolveTripKey).mockResolvedValue({ tripId: "t1", canonicalKey: "JOH-JUL27", isAlias: false });
   vi.mocked(loadTripView).mockResolvedValue(trip);
@@ -133,7 +137,11 @@ describe("the trip page's notes", () => {
       box.dispatchEvent(event);
     });
     const owner = createHash("sha256").update("client:thomas@johjoh.com").digest("hex").slice(0, 16);
-    expect(Object.keys({ ...localStorage })).toEqual([`trips:note-draft:${owner}:new:${exporter.id}`]);
+    // Kept on this device under that id, and under nothing that names them.
+    await waitFor(async () => expect((await storedNotes(owner)).map((n) => n.itemId)).toEqual([exporter.id]));
+    expect(await storedNotes("thomas@johjoh.com")).toEqual([]);
+    expect(JSON.stringify(await storedNotes(owner))).not.toContain("thomas@johjoh.com");
+    expect(Object.keys({ ...localStorage })).toEqual([]);
     localStorage.clear();
   });
 
