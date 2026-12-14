@@ -105,7 +105,6 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     // The server's copy of the note this hook already holds (one it just created or re-keyed) is not another note:
     // nothing is reopened, and what is being typed stays.
     if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && server && server.id === l.noteId) return;
-    opened.current = { owner, itemId };
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     let cancelled = false;
@@ -139,6 +138,8 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
         }
       }
       if (cancelled) return;
+      // Only an open that finished counts: StrictMode (and a note that goes away and back) cancels the first one.
+      opened.current = { owner, itemId };
       Object.assign(l, next);
       showLive(l);
       setStatus(dirty ? "on-device" : "idle");
@@ -280,21 +281,27 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     await send({ keepMine: true });
   }, [send]);
 
-  const loadTheirs = useCallback(async () => {
-    const l = live.current!;
-    const { owner: who, note: server } = args.current;
+  const loadTheirs = useCallback((): Promise<void> => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (who) await dropTheirs(who, l.noteId);
-    if (!server) return;
-    // The caller reloads the list; until the new version arrives, the one the page already had is shown.
-    Object.assign(l, {
-      noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
-      kept: who !== null, version: l.version + 1,
+    // After any send in flight, so that send can't keep their version as mine, and the device ends with no copy.
+    const run = chain.current.then(async () => {
+      const l = live.current!;
+      const { owner: who, note: server } = args.current;
+      await keeping.current; // a keep still on its way would bring the copy back
+      if (who) await dropTheirs(who, l.noteId);
+      if (!server) return;
+      // The caller reloads the list; until the new version arrives, the one the page already had is shown.
+      Object.assign(l, {
+        noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
+        kept: who !== null, version: l.version + 1,
+      });
+      awaitingTheirs.current = { stamp: server.updatedAt, version: l.version };
+      showLive(l);
+      show("idle");
     });
-    awaitingTheirs.current = { stamp: server.updatedAt, version: l.version };
-    showLive(l);
-    show("idle");
+    chain.current = run.catch(() => undefined);
+    return run;
   }, [show, showLive]);
 
   // The reloaded note arrives after "Load that version": it becomes the base, so the next save isn't a conflict again.

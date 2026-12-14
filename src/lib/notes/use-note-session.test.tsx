@@ -61,7 +61,7 @@ beforeEach(() => {
   h.adoptDraft.mockReset().mockResolvedValue(null);
   h.syncNote.mockReset().mockResolvedValue({ kind: "saved", updatedAt: "T1", noteId: NOTE_ID });
   h.sendNote.mockReset();
-  h.loadTheirs.mockReset().mockResolvedValue(undefined);
+  h.loadTheirs.mockReset().mockImplementation(async (owner: string, id: string) => void h.kept.delete(`${owner}:${id}`));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -478,5 +478,57 @@ describe("a clean copy on the device", () => {
     put(stored({ dirty: false, baseUpdatedAt: "2026-12-10T10:00:00.000+00:00", doc: doc("same") }));
     const { result } = await open();
     expect(result.current.doc).toEqual(doc("server"));
+  });
+});
+
+describe("under React StrictMode", () => {
+  const strict = (args: Partial<Parameters<typeof useNoteSession>[0]> = {}) =>
+    renderHook((p: Parameters<typeof useNoteSession>[0]) => useNoteSession(p), {
+      initialProps: { owner: OWNER, itemId: "i1", note: server(), hasMedia: false, ...args },
+      reactStrictMode: true,
+    });
+
+  it("opens a saved note with the device's dirty copy", async () => {
+    put(stored());
+    const view = strict();
+    await settle();
+    expect(view.result.current).toMatchObject({ ready: true, doc: doc("device"), status: "on-device" });
+  });
+
+  it("opens a new note and continues the dirty new note kept for the visit", async () => {
+    put(stored({ noteId: OTHER_ID, isNew: true, baseUpdatedAt: null, doc: doc("half written") }));
+    const view = strict({ note: null });
+    await settle();
+    expect(view.result.current).toMatchObject({ ready: true, noteId: OTHER_ID, doc: doc("half written"), status: "on-device" });
+  });
+});
+
+describe("Load that version while a send is in flight", () => {
+  it("leaves the device with no copy of the note, and nothing more to send", async () => {
+    const { result } = await open();
+    let release = () => {};
+    h.syncNote.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => {
+            put(stored({ dirty: false, baseUpdatedAt: "T1" }));
+            resolve({ kind: "saved", updatedAt: "T1", noteId: NOTE_ID });
+          };
+        }),
+    );
+    act(() => result.current.setDoc(doc("one")));
+    await settle(SYNC_DELAY_MS);
+    let loaded: Promise<void> = Promise.resolve();
+    act(() => { loaded = result.current.loadTheirs(); });
+    await act(async () => {
+      release();
+      await loaded;
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(h.kept.size).toBe(0);
+    expect(result.current.status).toBe("idle");
+    await settle(SYNC_DELAY_MS * 2);
+    expect(h.syncNote).toHaveBeenCalledTimes(1);
+    expect(h.kept.size).toBe(0);
   });
 });
