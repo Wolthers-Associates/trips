@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { editDraftKey, newNoteDraftKey } from "./draft-keys";
-import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
+import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, settleNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -150,5 +150,42 @@ describe("adoptDraft", () => {
     seed(key, { doc: doc("draft"), template: null, noteId: NOTE_A });
     expect(await adoptDraft(OWNER, "i1", null)).toBeNull();
     expect(localStorage.getItem(key!)).not.toBeNull();
+  });
+});
+
+describe("settleNote", () => {
+  const sent = () => note({ isNew: true, changedAt: 1_000 });
+  const saved = () => note({ isNew: false, baseUpdatedAt: "T1", dirty: false, changedAt: 1_000 });
+
+  it("keeps next as given when the copy is unchanged since it was sent", async () => {
+    await keepNote(sent());
+    expect(await settleNote(sent(), saved())).toEqual(saved());
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(saved());
+  });
+
+  it("keeps the newer typing, dirty, with next's base when the copy changed since", async () => {
+    await keepNote(note({ doc: doc("newer"), changedAt: 2_000, template: "t", shareWithHost: true }));
+    const kept = await settleNote(sent(), saved());
+    expect(kept).toEqual(note({ doc: doc("newer"), changedAt: 2_000, template: "t", shareWithHost: true, isNew: false, baseUpdatedAt: "T1", dirty: true }));
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(kept);
+  });
+
+  it("writes nothing and resolves null when the copy is no longer there", async () => {
+    expect(await settleNote(sent(), saved())).toBeNull();
+    expect(await storedNote(OWNER, NOTE_A)).toBeNull();
+  });
+
+  it("a re-key keeps the new id and deletes the old one in the same call", async () => {
+    await keepNote(sent());
+    const next = note({ noteId: NOTE_B, isNew: true, baseUpdatedAt: null, dirty: true });
+    expect(await settleNote(sent(), next)).toEqual(next);
+    expect(await storedNote(OWNER, NOTE_A)).toBeNull();
+    expect(await storedNote(OWNER, NOTE_B)).toEqual(next);
+  });
+
+  it("resolves failed, and throws nothing, without IndexedDB", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    await expect(settleNote(sent(), saved())).resolves.toBe("failed");
+    vi.unstubAllGlobals();
   });
 });

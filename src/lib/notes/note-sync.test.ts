@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ action: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { CHANGED_ELSEWHERE, EMPTY_NOTE, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, sendNote, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
+import { CHANGED_ELSEWHERE, EMPTY_NOTE, forgetMoves, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, sendNote, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -25,13 +25,14 @@ const fail = (error: string) => ({ ok: false, error });
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
   h.action.mockReset();
+  forgetMoves();
 });
 
 describe("syncNote", () => {
   it("saved: clears dirty, records updatedAt as the new base, and isNew becomes false", async () => {
     await keepNote(note());
     h.action.mockResolvedValue(ok("T1"));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T1" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T1", noteId: NOTE_A });
     expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ dirty: false, isNew: false, baseUpdatedAt: "T1" }));
   });
 
@@ -65,8 +66,8 @@ describe("syncNote", () => {
   it("empty: a note with no text and hasMedia false is not sent, new or already saved", async () => {
     await keepNote(note({ doc: doc("") }));
     await keepNote(note({ noteId: NOTE_B, doc: doc(""), isNew: false, baseUpdatedAt: "T0" }));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "empty" });
-    expect(await syncNote(OWNER, NOTE_B, { hasMedia: false })).toEqual({ kind: "empty" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "empty", noteId: NOTE_A });
+    expect(await syncNote(OWNER, NOTE_B, { hasMedia: false })).toEqual({ kind: "empty", noteId: NOTE_B });
     expect(h.action).not.toHaveBeenCalled();
     expect(await storedNote(OWNER, NOTE_A)).not.toBeNull();
     expect((await storedNote(OWNER, NOTE_B))?.dirty).toBe(true);
@@ -75,7 +76,7 @@ describe("syncNote", () => {
   it("an emptied note with media is sent", async () => {
     await keepNote(note({ doc: doc(""), isNew: false, baseUpdatedAt: "T0" }));
     h.action.mockResolvedValue(ok("T2"));
-    expect(await syncNote(OWNER, NOTE_A, { hasMedia: true })).toEqual({ kind: "saved", updatedAt: "T2" });
+    expect(await syncNote(OWNER, NOTE_A, { hasMedia: true })).toEqual({ kind: "saved", updatedAt: "T2", noteId: NOTE_A });
     expect(h.action).toHaveBeenCalledTimes(1);
   });
 
@@ -89,14 +90,14 @@ describe("syncNote", () => {
   it("waiting: the action throwing (no signal) leaves the note dirty", async () => {
     await keepNote(note());
     h.action.mockRejectedValue(new Error("Failed to fetch"));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting", noteId: NOTE_A });
     expect(await storedNote(OWNER, NOTE_A)).toEqual(note());
   });
 
   it("conflict: NOTE_CHANGED_ELSEWHERE leaves the note dirty and untouched", async () => {
     await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
     h.action.mockResolvedValue(fail(CHANGED_ELSEWHERE));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "conflict" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "conflict", noteId: NOTE_A });
     expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ isNew: false, baseUpdatedAt: "T0" }));
   });
 
@@ -104,7 +105,7 @@ describe("syncNote", () => {
     await keepNote(note());
     for (const message of ["Keep a note under 20,000 characters.", "Only the author can change this note."]) {
       h.action.mockResolvedValue(fail(message));
-      expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "refused", message });
+      expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "refused", message, noteId: NOTE_A });
     }
     expect(await storedNote(OWNER, NOTE_A)).toEqual(note());
   });
@@ -112,15 +113,16 @@ describe("syncNote", () => {
   it("any other failure message waits", async () => {
     await keepNote(note());
     h.action.mockResolvedValue(fail("Something went wrong. Try again."));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting", noteId: NOTE_A });
   });
 
   it("a note deleted elsewhere becomes a new note", async () => {
     await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
     h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockResolvedValueOnce(ok("T9"));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T9" });
-    expect(h.action).toHaveBeenCalledTimes(2);
+    const out = await syncNote(OWNER, NOTE_A);
     const second = h.action.mock.calls[1][1];
+    expect(out).toEqual({ kind: "saved", updatedAt: "T9", noteId: second.newId });
+    expect(h.action).toHaveBeenCalledTimes(2);
     expect(second.newId).toBeTruthy();
     expect(second.newId).not.toBe(NOTE_A);
     expect(second.noteId).toBeUndefined();
@@ -134,8 +136,10 @@ describe("syncNote", () => {
   it("a note deleted elsewhere stays a new note under its fresh id when the resend waits", async () => {
     await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
     h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockRejectedValueOnce(new Error("offline"));
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting" });
+    const out = await syncNote(OWNER, NOTE_A);
+    expect(out.kind).toBe("waiting");
     const kept = await storedNotes(OWNER);
+    expect(out.noteId).toBe(kept[0].noteId);
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ isNew: true, baseUpdatedAt: null, dirty: true, doc: doc("hello") });
     expect(kept[0].noteId).not.toBe(NOTE_A);
@@ -149,7 +153,7 @@ describe("syncNote", () => {
     await vi.waitFor(() => expect(h.action).toHaveBeenCalled());
     await keepNote(note({ doc: doc("hello again"), changedAt: 2_000 }));
     release(ok("T1"));
-    expect(await pending).toEqual({ kind: "saved", updatedAt: "T1" });
+    expect(await pending).toEqual({ kind: "saved", updatedAt: "T1", noteId: NOTE_A });
     expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ doc: doc("hello again"), changedAt: 2_000, dirty: true, isNew: false, baseUpdatedAt: "T1" }));
   });
 
@@ -167,7 +171,7 @@ describe("syncNote", () => {
     const [a, b] = await Promise.all([syncNote(OWNER, NOTE_A), syncNote(OWNER, NOTE_A)]);
     expect(most).toBe(1);
     expect(a.kind).toBe("saved");
-    expect(b).toEqual({ kind: "saved", updatedAt: "T1" });
+    expect(b).toEqual({ kind: "saved", updatedAt: "T1", noteId: NOTE_A });
     // Nothing changed in between, so the second call has nothing more to send.
     expect(h.action).toHaveBeenCalledTimes(1);
   });
@@ -182,7 +186,7 @@ describe("syncNote", () => {
     await keepNote(note({ doc: doc("more"), changedAt: 2_000 }));
     release(ok("T1"));
     await first;
-    expect(await second).toEqual({ kind: "saved", updatedAt: "T2" });
+    expect(await second).toEqual({ kind: "saved", updatedAt: "T2", noteId: NOTE_A });
     expect(h.action).toHaveBeenCalledTimes(2);
     expect(h.action.mock.calls[1][1].content).toEqual(doc("more"));
     expect(h.action.mock.calls[1][1].baseUpdatedAt).toBe("T1");
@@ -190,8 +194,89 @@ describe("syncNote", () => {
   });
 
   it("a note that is no longer kept is empty", async () => {
-    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "empty" });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "empty", noteId: NOTE_A });
     expect(h.action).not.toHaveBeenCalled();
+  });
+});
+
+describe("settling a sent note", () => {
+  it("typing written after the action resolves, before the settle, stays kept and dirty", async () => {
+    await keepNote(note());
+    // The newer copy lands the moment the server's answer arrives.
+    h.action.mockImplementation(async () => {
+      await keepNote(note({ doc: doc("typed late"), changedAt: 5_000 }));
+      return ok("T1");
+    });
+    await syncNote(OWNER, NOTE_A);
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ doc: doc("typed late"), changedAt: 5_000, dirty: true, isNew: false, baseUpdatedAt: "T1" }));
+  });
+
+  it("a note dropped while its send was out is not brought back", async () => {
+    await keepNote(note());
+    h.action.mockImplementation(async () => {
+      await loadTheirs(OWNER, NOTE_A);
+      return ok("T1");
+    });
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T1", noteId: NOTE_A });
+    expect(await storedNote(OWNER, NOTE_A)).toBeNull();
+  });
+
+  it("a re-key whose new copy can't be kept leaves the old entry untouched", async () => {
+    const old = note({ isNew: false, baseUpdatedAt: "T0" });
+    await keepNote(old);
+    const device = globalThis.indexedDB;
+    h.action.mockImplementation(async () => {
+      if (h.action.mock.calls.length === 1) return fail(NOTE_GONE);
+      // The device stops taking writes before the settle.
+      vi.stubGlobal("indexedDB", undefined);
+      return ok("T9");
+    });
+    const out = await syncNote(OWNER, NOTE_A);
+    vi.unstubAllGlobals();
+    globalThis.indexedDB = device;
+    expect(out).toMatchObject({ kind: "saved", noteId: NOTE_A });
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(old);
+  });
+});
+
+describe("following a re-keyed note", () => {
+  it("a call on the old id after a re-key syncs the note under its new id and sends no duplicate create", async () => {
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockResolvedValueOnce(ok("T9"));
+    const first = await syncNote(OWNER, NOTE_A);
+    expect(first.noteId).not.toBe(NOTE_A);
+    const later = await syncNote(OWNER, NOTE_A);
+    expect(later).toEqual({ kind: "saved", updatedAt: "T9", noteId: first.noteId });
+    expect(h.action).toHaveBeenCalledTimes(2);
+    expect(await storedNotes(OWNER)).toHaveLength(1);
+    // Typing under the new id goes up as an edit of that id.
+    const kept = (await storedNote(OWNER, first.noteId))!;
+    await keepNote({ ...kept, doc: doc("more"), dirty: true, changedAt: 9_000 });
+    h.action.mockResolvedValueOnce(ok("T10"));
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T10", noteId: first.noteId });
+    expect(h.action.mock.calls[2][1]).toMatchObject({ noteId: first.noteId, baseUpdatedAt: "T9" });
+  });
+
+  it("a call queued behind the re-keying call carries on with the new id", async () => {
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockResolvedValueOnce(ok("T9"));
+    const [a, b] = await Promise.all([syncNote(OWNER, NOTE_A), syncNote(OWNER, NOTE_A)]);
+    expect(a.kind).toBe("saved");
+    expect(b).toEqual({ kind: "saved", updatedAt: "T9", noteId: a.noteId });
+    expect(h.action).toHaveBeenCalledTimes(2);
+    expect(await storedNotes(OWNER)).toHaveLength(1);
+  });
+
+  it("a chain of moves resolves to the last id", async () => {
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockRejectedValueOnce(new Error("offline"));
+    const one = await syncNote(OWNER, NOTE_A);
+    const kept = (await storedNote(OWNER, one.noteId))!;
+    await keepNote({ ...kept, isNew: false, baseUpdatedAt: "T5" });
+    h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockResolvedValueOnce(ok("T7"));
+    const two = await syncNote(OWNER, one.noteId);
+    expect(two.noteId).not.toBe(one.noteId);
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "saved", updatedAt: "T7", noteId: two.noteId });
   });
 });
 

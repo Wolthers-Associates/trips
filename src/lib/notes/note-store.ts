@@ -111,6 +111,51 @@ export async function storedNotes(owner: string, filter?: { itemId?: string; dir
   }
 }
 
+/**
+ * After a send: in one transaction, reads the copy kept under `sent`'s id and writes how it should now be kept, so
+ * typing written between the send and this call can't be overwritten or deleted.
+ * - Unchanged since it was sent (same changedAt): `next` is kept as given.
+ * - Changed since (changedAt moved): the newer doc, template and shareWithHost stay, with next's noteId, isNew and
+ *   baseUpdatedAt, and dirty: true.
+ * - No longer there (dropped meanwhile): nothing is written; resolves null.
+ * When next.noteId differs from sent.noteId (a re-key), the old key is deleted in the same transaction.
+ * Resolves the note as kept, or null when nothing is kept. If the device can't write, nothing changes and it
+ * resolves "failed". Never throws.
+ */
+export async function settleNote(sent: StoredNote, next: StoredNote): Promise<StoredNote | null | "failed"> {
+  let outcome: StoredNote | null = null;
+  try {
+    const db = await openDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        const store = tx.objectStore(STORE);
+        const req = store.get([sent.owner, sent.noteId]);
+        req.onsuccess = () => {
+          const cur = clean(req.result);
+          if (!cur) return;
+          const final: StoredNote =
+            cur.changedAt === sent.changedAt
+              ? next
+              : { ...cur, noteId: next.noteId, isNew: next.isNew, baseUpdatedAt: next.baseUpdatedAt, dirty: true };
+          store.put(final);
+          if (final.noteId !== sent.noteId) store.delete([sent.owner, sent.noteId]);
+          outcome = final;
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error("NO_STORAGE"));
+        tx.onabort = () => reject(tx.error ?? new Error("NO_STORAGE"));
+      });
+    } finally {
+      db.close();
+    }
+  } catch {
+    return "failed";
+  }
+  changed();
+  return outcome;
+}
+
 export async function dropStoredNote(owner: string, noteId: string): Promise<void> {
   try {
     await withStore("readwrite", (s) => s.delete([owner, noteId]));

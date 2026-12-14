@@ -4,7 +4,7 @@
 import { saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
 import { docText } from "./doc";
 import { newNoteId } from "./ids";
-import { dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
+import { dropStoredNote, settleNote, storedNote, storedNotes, type StoredNote } from "./note-store";
 
 export type SyncResult =
   | { kind: "saved"; updatedAt: string }
@@ -83,10 +83,28 @@ function settled(note: StoredNote, result: SyncResult): StoredNote {
 
 // One chain per note: a second call waits for the one running.
 const chains = new Map<string, Promise<unknown>>();
+// Where a re-keyed note went (old id -> new id, per owner), so a caller still holding the old id can follow it.
+const moved = new Map<string, string>();
 
-/** One at a time per note: a second call while one runs waits for it, then runs once more if the note changed. */
-export function syncNote(owner: string, noteId: string, opts: SyncOptions = {}): Promise<SyncResult> {
-  const key = `${owner}:${noteId}`;
+/** For tests: a fresh page load knows no moves. */
+export function forgetMoves(): void {
+  moved.clear();
+}
+
+function follow(owner: string, noteId: string): string {
+  let id = noteId;
+  for (let i = 0; i < 20 && moved.has(`${owner}:${id}`); i++) id = moved.get(`${owner}:${id}`)!;
+  return id;
+}
+
+export type SyncOutcome = SyncResult & { noteId: string };
+
+/**
+ * One at a time per note: a second call while one runs waits for it, then runs once more if the note changed.
+ * noteId is the id the note is kept under when the call ends: the same one, unless it was re-keyed.
+ */
+export function syncNote(owner: string, noteId: string, opts: SyncOptions = {}): Promise<SyncOutcome> {
+  const key = `${owner}:${follow(owner, noteId)}`;
   const run = (chains.get(key) ?? Promise.resolve()).then(() => syncOnce(owner, noteId, opts));
   const tail = run.catch(() => undefined);
   chains.set(key, tail);
@@ -96,26 +114,26 @@ export function syncNote(owner: string, noteId: string, opts: SyncOptions = {}):
   return run;
 }
 
-async function syncOnce(owner: string, noteId: string, opts: SyncOptions): Promise<SyncResult> {
+async function syncOnce(owner: string, startId: string, opts: SyncOptions): Promise<SyncOutcome> {
+  // A call ahead of this one may have moved the note to a new id.
+  const noteId = follow(owner, startId);
   const before = await storedNote(owner, noteId);
-  if (!before) return { kind: "empty" };
+  if (!before) return { kind: "empty", noteId };
   // Saved by the call ahead of this one and not changed since: nothing more to send.
-  if (!before.dirty && !opts.keepMine && !opts.expectPhotos && before.baseUpdatedAt) return { kind: "saved", updatedAt: before.baseUpdatedAt };
+  if (!before.dirty && !opts.keepMine && !opts.expectPhotos && before.baseUpdatedAt) return { kind: "saved", updatedAt: before.baseUpdatedAt, noteId };
 
   const { result, next } = await sendNote(before, opts);
   const rekeyed = next.noteId !== before.noteId;
-  if (result.kind !== "saved" && !rekeyed) return result;
+  if (result.kind !== "saved" && !rekeyed) return { ...result, noteId };
 
-  // Typing that arrived while the request was out is newer than what was sent: it stays, and stays dirty.
-  const now = await storedNote(owner, noteId);
-  if (!now && result.kind === "saved") return result; // dropped meanwhile: don't bring it back
-  const typedSince = now !== null && now.changedAt !== before.changedAt;
-  const final: StoredNote = typedSince
-    ? { ...now, noteId: next.noteId, isNew: next.isNew, baseUpdatedAt: next.baseUpdatedAt, dirty: true }
-    : next;
-  await keepNote(final);
-  if (rekeyed) await dropStoredNote(owner, noteId);
-  return result;
+  // One transaction: typing that arrived while the request was out stays (and stays dirty), and a note dropped
+  // meanwhile is not brought back. If the device can't keep it, the old copy is untouched.
+  const kept = await settleNote(before, next);
+  if (rekeyed && kept && kept !== "failed") {
+    moved.set(`${owner}:${noteId}`, next.noteId);
+    return { ...result, noteId: next.noteId };
+  }
+  return { ...result, noteId };
 }
 
 /** Every dirty note of this owner, oldest change first. One failing doesn't hold back the rest. */
