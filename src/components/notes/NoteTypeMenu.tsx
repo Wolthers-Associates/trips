@@ -36,7 +36,7 @@ export default function NoteTypeMenu({
         {current?.name ?? "Note type"}
       </button>
       {open && (
-        <div id={menuId} role="menu" aria-label="Note type" className={`absolute right-0 top-full z-30 mt-1 min-w-56 rounded-lg border p-1 shadow-lg ${tone.line} ${tone.card}`}>
+        <div id={menuId} role="menu" aria-label="Note type" className={`absolute left-0 top-full z-30 mt-1 min-w-56 rounded-lg border p-1 shadow-lg ${tone.line} ${tone.card}`}>
           {TEMPLATES.map((t) => (
             <button
               key={t.id}

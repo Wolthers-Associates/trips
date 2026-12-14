@@ -121,31 +121,40 @@ export default function NoteWriter({
   }
 
   // A whole-document change (a type, a move, a new section) goes through the editor, so Undo reverses it and the
-  // cursor stays; the editor's update then reaches `edit` like any typing and the session keeps it. Only without an
-  // editor yet (it is still loading) does the session get it directly: never both.
-  function replace(next: NoteDoc) {
-    if (leaving) return;
-    if (editorHandle.current) editorHandle.current.replaceDoc(next);
-    else session.setDoc(next);
+  // cursor stays; the editor's update then reaches `edit` like any typing and the session keeps it. It is built by a
+  // function of the document the editor holds at that moment, not of this render's copy, so it can't undo typing
+  // this render hasn't seen. Only without an editor yet does the session get it directly: never both. Nothing
+  // happens before the note has opened (the session ignores it too) or while the screen is closing.
+  function replace(make: (current: NoteDoc) => NoteDoc) {
+    if (!ready || leaving) return;
+    if (editorHandle.current) editorHandle.current.replaceDoc(make);
+    else session.setDoc(make(doc));
   }
 
   // An empty note takes the type's whole text; a written one only the sections it lacks, and nothing written changes.
   function pick(id: string) {
     const t = templateById(id);
-    if (!t || leaving) return;
-    replace(applyType(doc, t));
+    if (!t || !ready || leaving) return;
+    replace((current) => applyType(current, t));
     session.setTemplate(t.id);
   }
 
   function addSection(kind: SectionKind) {
-    if (leaving) return;
+    if (!ready || leaving) return;
     if (kind.blocks === null) return setCropOpen(true);
-    // After the section the cursor is in; the lead text, or no cursor, is in none, and the new one goes at the end.
-    const after = sectionAt(doc, editorHandle.current?.cursorBlock() ?? -1);
-    const sections = sectionsOf(doc);
-    const first = after === null ? (doc.content ?? []).length : sections[after].to;
-    replace(insertAfterSection(doc, structuredClone(kind.blocks), after));
+    let first = 0;
+    replace((current) => {
+      // After the section the cursor is in; the lead text, or no cursor, is in none, and the new one goes at the end.
+      const after = sectionAt(current, editorHandle.current?.cursorBlock() ?? -1);
+      first = after === null ? (current.content ?? []).length : sectionsOf(current)[after].to;
+      return insertAfterSection(current, structuredClone(kind.blocks!), after);
+    });
     editorHandle.current?.goToBlock(first);
+  }
+
+  // The section is found again by its title in the document as it is now: a list that is a moment behind moves nothing.
+  function moveBy(from: number, to: number, title: string | undefined) {
+    replace((current) => (sectionsOf(current)[from]?.title === title ? moveSection(current, from, to) : current));
   }
 
   const sections = useMemo(() => sectionsOf(doc), [doc]);
@@ -156,7 +165,7 @@ export default function NoteWriter({
     surface,
     editable: !leaving,
     onGo: (i: number) => editorHandle.current?.goToBlock(sections[i].from),
-    onMove: (from: number, to: number) => replace(moveSection(doc, from, to)),
+    onMove: (from: number, to: number) => moveBy(from, to, sections[from]?.title),
   };
 
   // Adding a photo to a note the server doesn't have yet: send it first, once, even if photos are added twice
@@ -257,8 +266,9 @@ export default function NoteWriter({
   const cropAllowed = Boolean(note && crop && cropOffered(note, crop.visitDay));
   const moreItems: MoreItem[] = [];
   if (cropAllowed) moreItems.push({ label: "Crop estimate", onSelect: () => setCropOpen((o) => !o) });
-  if (!wide) {
-    // Below 900 px the top bar has no room for these.
+  if (!wide && ready) {
+    // Below 900 px the top bar has no room for these. Not before the note has opened: they would change a note whose
+    // saved copy on this device has not been read yet.
     if (!leaving) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
     moreItems.push({ label: "Share with host", checked: session.shareWithHost, onSelect: () => session.setShareWithHost(!session.shareWithHost) });
   }
@@ -266,7 +276,7 @@ export default function NoteWriter({
   const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={leaving} />;
   const share = (
     <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
-      <input type="checkbox" checked={session.shareWithHost} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
+      <input type="checkbox" checked={session.shareWithHost} disabled={!ready} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
       Share with host
     </label>
   );
@@ -291,11 +301,12 @@ export default function NoteWriter({
       wide
       onClose={() => void leave("close")}
       closeDisabled={busy}
-      // From 900 px Share with host sits in the bar before the save line; below that it is in More.
+      // From 900 px the bar reads: the note type, Share with host, the save line, then Done and More; below that the first two are in More.
       status={
         wide ? (
           <div className="flex items-center gap-3">
-            {share}
+            {ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
+            {ready && share}
             {saveLine}
           </div>
         ) : (
@@ -313,7 +324,6 @@ export default function NoteWriter({
       }
       actions={
         <>
-          {wide && ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
           <button
             type="button"
             disabled={busy}

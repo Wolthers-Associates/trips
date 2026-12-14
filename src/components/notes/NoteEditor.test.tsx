@@ -272,4 +272,57 @@ describe("NoteEditor handle", () => {
     expect(handle.current!.cursorBlock()).toBe(1);
     expect(onCursor).toHaveBeenLastCalledWith(1);
   });
+
+  it("type, replace and type again are three undo steps, and the second undo restores exactly the document before the replace", () => {
+    const handle = createRef<NoteEditorHandle>();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} />);
+    const e = () => inner().editor as unknown as { commands: { undo(): boolean; insertContent(t: string): boolean }; getJSON(): NoteDoc };
+    act(() => void e().commands.insertContent("X"));
+    const beforeReplace = e().getJSON();
+    // All within 500 ms: without a closed history group these would be one undo step.
+    act(() => handle.current!.replaceDoc(after));
+    act(() => void e().commands.insertContent("Y"));
+    const typedAfter = e().getJSON();
+    expect(typedAfter).not.toEqual(after);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(after);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(beforeReplace);
+    act(() => void e().commands.undo());
+    expect(e().getJSON()).toEqual(before);
+  });
+
+  it("replaceDoc given a function works from the editor's document at that moment", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    // Typing the page has not heard of (no update event): the function still sees it.
+    const view = (inner().editor as unknown as { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(t: string, p: number): { setMeta(k: string, v: boolean): unknown } } } });
+    act(() => view.view.dispatch(view.state.tr.insertText("typed ", 1).setMeta("preventUpdate", true)));
+    let seen: NoteDoc | null = null;
+    act(() => handle.current!.replaceDoc((current) => ((seen = current), after)));
+    expect(JSON.stringify(seen)).toContain("typed Quality");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the Highlight button is an A on the highlighter colour, and the toolbar is one row that scrolls sideways", () => {
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Highlight" });
+    expect(button).toHaveTextContent("A");
+    expect(button.querySelector("span")!.className).toContain("bg-it-today-ring");
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    expect(toolbar.className).toContain("overflow-x-auto");
+    expect(toolbar.className).toContain("flex-nowrap");
+    expect(toolbar.className).toContain("sticky");
+    expect(toolbar.className).not.toContain("flex-wrap");
+    expect(screen.getByRole("button", { name: "Heading" })).toHaveTextContent("H");
+  });
+
+  it("highlights with the one colour on both surfaces", () => {
+    const { unmount } = render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="calendar" />);
+    expect(box().className).toContain("[&_mark]:bg-it-today-ring");
+    unmount();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
+    expect(box().className).toContain("[&_mark]:bg-it-today-ring");
+  });
 });

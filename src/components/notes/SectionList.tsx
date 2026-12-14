@@ -28,11 +28,11 @@ function Row({ index, last, section, current, surface, editable, line, onGo, onM
   const { setNodeRef: dragRef, listeners, attributes, isDragging } = useDraggable({ id: index, disabled: !editable });
   return (
     <li ref={dropRef} className="relative">
-      {line === "above" && <div className="absolute inset-x-0 -top-px h-0.5 rounded bg-brand" aria-hidden="true" />}
+      {line === "above" && <div className={`absolute inset-x-0 -top-px h-0.5 rounded ${tone.dropLine}`} aria-hidden="true" />}
       <div ref={dragRef} className={`flex items-center gap-0.5 rounded-md ${current ? tone.chip : ""} ${isDragging ? "opacity-40" : ""}`}>
         {editable && (
-          // A mouse drags by this; nothing here takes a finger's touch, so the page still scrolls over it.
-          <button type="button" aria-label={`Drag ${title}`} {...listeners} {...attributes} className={`grid h-8 w-6 flex-none cursor-grab place-items-center rounded-md ${tone.dim}`}>
+          // A mouse drags by this; nothing here takes a finger's touch, so the page still scrolls over it (and on touch it is hidden: it does nothing there).
+          <button type="button" aria-label={`Drag ${title}`} {...listeners} {...attributes} className={`grid h-8 w-6 flex-none cursor-grab place-items-center [@media(hover:none)]:hidden rounded-md ${tone.dim}`}>
             <span aria-hidden="true">⋮⋮</span>
           </button>
         )}
@@ -56,7 +56,7 @@ function Row({ index, last, section, current, surface, editable, line, onGo, onM
           <MoveMenu surface={surface} label="Section options" canUp={index > 0} canDown={!last} onMove={(step) => onMove(index, index + step)} />
         )}
       </div>
-      {line === "below" && <div className="absolute inset-x-0 -bottom-px h-0.5 rounded bg-brand" aria-hidden="true" />}
+      {line === "below" && <div className={`absolute inset-x-0 -bottom-px h-0.5 rounded ${tone.dropLine}`} aria-hidden="true" />}
     </li>
   );
 }

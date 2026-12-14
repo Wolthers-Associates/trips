@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
+import * as noteStore from "@/lib/notes/note-store";
 import { keepNote, storedNote, storedNotes, type StoredNote } from "@/lib/notes/note-store";
 import { forgetMoves } from "@/lib/notes/note-sync";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
@@ -1016,6 +1017,18 @@ describe("NoteWriter: sections", () => {
     expect(editor).toBeDefined();
   });
 
+  it("a move works from what the editor holds now: typing the writer has not heard of is not lost", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    const editor = (await box()) as Inner & { editor: { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(t: string, p: number): { setMeta(k: string, v: boolean): unknown } } } } };
+    // No update event, so the writer's own copy of the note is older than the editor's.
+    act(() => editor.editor.view.dispatch(editor.editor.state.tr.insertText("Fresh ", 1).setMeta("preventUpdate", true)));
+    fireEvent.click(within(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Quality" }).closest("li") as HTMLElement).getByRole("button", { name: "Section options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+    expect(editor).toHaveTextContent("Fresh Lead text");
+    expect(headings()).toEqual(["Next steps", "Quality"]);
+  });
+
   it("a move keeps the same editor (no remount) and undo reverses it", async () => {
     viewport(1024);
     write({ note: twoNote() });
@@ -1103,5 +1116,49 @@ describe("NoteWriter: sections", () => {
     expect(within(side).queryByRole("button", { name: /^Drag / })).toBeNull();
     await act(async () => release({ ok: true, value: { noteId: SERVER_ID, updatedAt: STAMP } }));
     await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+  });
+
+  it("before the note has opened, More has no note types and no Share with host, and neither does the wide top bar", async () => {
+    // The device holds an unsent draft, and reading it is held back: the session is not ready.
+    await keepNote(kept());
+    const real = noteStore.storedNotes;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(noteStore, "storedNotes").mockImplementation(async (...a) => (await held, real(...a)));
+    for (const width of [390, 1024]) {
+      viewport(width);
+      const view = write();
+      await act(async () => {});
+      expect(within(screenEl()).queryByRole("button", { name: "More" })).toBeNull();
+      expect(within(screenEl()).queryByRole("button", { name: "Note type" })).toBeNull();
+      expect(within(screenEl()).queryByRole("checkbox", { name: "Share with host" })).toBeNull();
+      view.unmount();
+    }
+    viewport(390);
+    write();
+    await act(async () => {});
+    release();
+    expect(await box()).toHaveTextContent("Typed offline");
+    fireEvent.click(top("More"));
+    expect(screen.getByRole("menuitemradio", { name: "SWOT" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toBeInTheDocument();
+  });
+
+  it("from 900 px the top bar reads Note type, Share with host, the save line, then Done and More", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    await box();
+    const status = screenEl().querySelector("[data-note-status]")!;
+    expect(status).toContainElement(top("Note type"));
+    const share = within(screenEl()).getByRole("checkbox", { name: "Share with host" });
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(status).toContainElement(share);
+    expect(follows(top("Note type"), share)).toBe(true);
+    // In the bar's status block: the type, Share with host, and the save line (when it has something to say) last.
+    const parts = Array.from(status.firstElementChild!.children);
+    expect(parts[0]).toContainElement(top("Note type"));
+    expect(parts[1]).toContainElement(share);
+    expect(follows(status, top("Done"))).toBe(true);
+    expect(follows(screenEl().querySelector("[aria-label^='Close']") ?? top("Close"), top("Note type"))).toBe(true);
   });
 });

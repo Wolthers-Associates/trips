@@ -50,4 +50,11 @@ describe("SectionChips", () => {
     expect(container.innerHTML).not.toContain("touch-none");
     expect(container.innerHTML).not.toContain("touch-action");
   });
+
+  it("each chip's menu button is TAP-sized on touch, in both directions", () => {
+    render(<SectionChips {...props} />);
+    const b = screen.getByRole("button", { name: "Options for Quality" });
+    expect(b.className).toContain("[@media(hover:none)]:min-h-11");
+    expect(b.className).toContain("[@media(hover:none)]:min-w-11");
+  });
 });

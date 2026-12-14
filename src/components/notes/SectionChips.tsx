@@ -51,7 +51,7 @@ export default function SectionChips({
                   canDown={i < sections.length - 1}
                   onMove={(step) => onMove(i, i + step)}
                   fixed
-                  className={`grid h-8 min-w-7 place-items-center rounded-full pr-1 ${tone.ink2} ${TAP}`}
+                  className={`grid h-8 min-w-7 place-items-center rounded-full pr-1 ${tone.ink2} ${TAP} [@media(hover:none)]:min-w-11`}
                 />
               )}
             </li>

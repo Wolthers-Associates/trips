@@ -67,4 +67,10 @@ describe("SectionList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Quality" }));
     expect(onGo).toHaveBeenCalledWith(0);
   });
+
+  it("hides the drag handle on touch screens and draws the drop line in the tone's colour", () => {
+    const { container } = render(<SectionList {...props} />);
+    for (const handle of screen.getAllByRole("button", { name: /^Drag / })) expect(handle.className).toContain("[@media(hover:none)]:hidden");
+    expect(container.innerHTML).not.toContain("bg-brand");
+  });
 });

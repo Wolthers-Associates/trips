@@ -72,6 +72,8 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   args.current = { owner, itemId, note, hasMedia };
 
   const [ready, setReady] = useState(false);
+  // The setters below read this, not `ready`, so they stay the same functions: nothing is written before the open finished.
+  const readyRef = useRef(false);
   const [noteId, setNoteId] = useState(live.current.noteId);
   const [doc, setDocState] = useState<NoteDoc>(live.current.doc);
   const [template, setTemplateState] = useState<string | null>(live.current.template);
@@ -203,6 +205,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       showLive(l);
       setStatus(dirty ? "on-device" : "idle");
       setMessage(null);
+      readyRef.current = true;
       setReady(true);
       if (late && owner) {
         // The stalled send lands: its outcome is the session's, like one of its own sends, and is applied at once, in
@@ -413,9 +416,11 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     [send, show, keepLive],
   );
 
-  const setDoc = useCallback((next: NoteDoc) => { setDocState(next); change({ doc: next }); }, [change]);
-  const setTemplate = useCallback((id: string | null) => { setTemplateState(id); change({ template: id }); }, [change]);
-  const setShareWithHost = useCallback((on: boolean) => { setShareState(on); change({ shareWithHost: on }); }, [change]);
+  // Nothing changes before the session is ready: until the open has read the device's copy, `live` holds the page's
+  // note, and a keep of that (plus the change) would write over a draft that has not been read yet.
+  const setDoc = useCallback((next: NoteDoc) => { if (!readyRef.current) return; setDocState(next); change({ doc: next }); }, [change]);
+  const setTemplate = useCallback((id: string | null) => { if (!readyRef.current) return; setTemplateState(id); change({ template: id }); }, [change]);
+  const setShareWithHost = useCallback((on: boolean) => { if (!readyRef.current) return; setShareState(on); change({ shareWithHost: on }); }, [change]);
 
   const flush = useCallback(
     (opts?: { expectPhotos?: boolean }) => {

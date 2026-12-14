@@ -687,3 +687,30 @@ describe("keeping as it stands, and halting", () => {
     expect(h.syncNote).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("before the session is ready", () => {
+  it("setDoc, setTemplate and setShareWithHost write nothing, and the kept draft's text is what shows once ready", async () => {
+    put(stored({ doc: doc("unsent draft") }));
+    let release!: () => void;
+    // A send in flight holds the open (up to OPEN_WAIT_MS): the session is not ready yet.
+    h.settledSends.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
+    const view = renderHook((p: Parameters<typeof useNoteSession>[0]) => useNoteSession(p), {
+      initialProps: { owner: OWNER, itemId: "i1", note: server(), hasMedia: false },
+    });
+    await settle();
+    expect(view.result.current.ready).toBe(false);
+    h.keepNote.mockClear();
+    act(() => {
+      view.result.current.setDoc({ ...doc("server + type") });
+      view.result.current.setTemplate("minutes");
+      view.result.current.setShareWithHost(true);
+    });
+    await settle(SYNC_DELAY_MS + 100);
+    expect(h.keepNote).not.toHaveBeenCalled();
+    expect(h.syncNote).not.toHaveBeenCalled();
+    expect((h.kept.get(`${OWNER}:${NOTE_ID}`) as StoredNote).doc).toEqual(doc("unsent draft"));
+    release();
+    await settle();
+    expect(view.result.current).toMatchObject({ ready: true, doc: doc("unsent draft"), template: null, shareWithHost: false });
+  });
+});

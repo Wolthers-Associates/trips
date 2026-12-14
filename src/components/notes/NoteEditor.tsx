@@ -3,6 +3,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { closeHistory } from "@tiptap/pm/history";
 import { Selection } from "@tiptap/pm/state";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
@@ -61,7 +62,8 @@ const BUTTONS: { key: Mark; label: string; icon: React.ReactNode; run: (e: Edito
   {
     key: "highlight",
     label: "Highlight",
-    icon: <span className="rounded-sm bg-current/15 px-1">H</span>,
+    // The page's highlighter colour behind an "A" (drawn where the tone is known, below).
+    icon: <span className="px-1">A</span>,
     run: (e) => e.chain().focus().toggleHighlight().run(),
   },
   {
@@ -108,8 +110,12 @@ const BUTTONS: { key: Mark; label: string; icon: React.ReactNode; run: (e: Edito
 
 /** What the note page asks of the editor it holds: moving sections and types are whole-document changes, and the section list jumps. */
 export interface NoteEditorHandle {
-  /** Replaces the whole document in one step that Undo reverses, keeping focus. */
-  replaceDoc(next: NoteDoc): void;
+  /**
+   * Replaces the whole document in one step that Undo reverses (typing before or after it is its own step), keeping
+   * focus. A function is given the document as the editor holds it at that moment, so what it returns is built from
+   * the newest text, never from a copy the caller kept earlier.
+   */
+  replaceDoc(next: NoteDoc | ((current: NoteDoc) => NoteDoc)): void;
   /** Scrolls block `index` of doc.content to the top of the page and puts the cursor at its start. */
   goToBlock(index: number): void;
   /** The index in doc.content of the block holding the cursor, or null. */
@@ -197,14 +203,20 @@ export default function NoteEditor({
   useImperativeHandle(
     handleRef,
     () => ({
-      replaceDoc(next) {
+      replaceDoc(change) {
         // Through the editor's own update, so the caller hears of it as of any typing and keeps it the same way. A
         // read-only editor (the screen is closing) changes nothing; the same document is no step on the Undo list.
         if (!editor || editor.isDestroyed || !editor.isEditable) return;
-        if (JSON.stringify(editor.getJSON()) === JSON.stringify(next)) return;
+        const current = editor.getJSON() as NoteDoc;
+        const next = typeof change === "function" ? change(current) : change;
+        if (JSON.stringify(current) === JSON.stringify(next)) return;
+        // History groups steps made within half a second: close the group on both sides, or typing just before or
+        // after would be undone together with the replacement.
+        editor.view.dispatch(closeHistory(editor.state.tr));
         // Focus is its own command: on a phone it moves focus at once, which makes a transaction, and one built in the
         // same chain would then be applied to a newer state (a "mismatched transaction").
         editor.commands.setContent(next, { emitUpdate: true });
+        editor.view.dispatch(closeHistory(editor.state.tr));
         editor.commands.focus();
       },
       goToBlock(index) {
@@ -248,7 +260,7 @@ export default function NoteEditor({
 
   return (
     <div className={`rounded-lg border ${tone.field} ${tone.focus}`}>
-      <div role="toolbar" aria-label="Formatting" className={`sticky z-10 flex flex-wrap gap-0.5 rounded-t-lg border-b px-1 py-1 ${tone.line} ${tone.stick}`}>
+      <div role="toolbar" aria-label="Formatting" className={`sticky z-10 flex flex-nowrap gap-0.5 overflow-x-auto rounded-t-lg border-b px-1 py-1 [scrollbar-width:none] ${tone.line} ${tone.stick}`}>
         {BUTTONS.map((b) => (
           <button
             key={b.key}
@@ -261,9 +273,9 @@ export default function NoteEditor({
             onPointerDown={(e) => e.preventDefault()}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor && b.run(editor)}
-            className={`grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-sm ${tone.ink2} ${tone.pressed} ${TAP} [@media(hover:none)]:min-w-11`}
+            className={`grid h-8 min-w-8 flex-none place-items-center rounded-md px-1.5 text-sm ${tone.ink2} ${tone.pressed} ${TAP} [@media(hover:none)]:min-w-11`}
           >
-            {b.icon}
+            {b.key === "highlight" ? <span className={`rounded-sm px-1 ${tone.swatch}`}>A</span> : b.icon}
           </button>
         ))}
       </div>
