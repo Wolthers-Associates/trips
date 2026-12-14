@@ -325,7 +325,7 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
     expect(h.save).toHaveBeenCalledTimes(1);
     const sent = h.save.mock.calls[0][1];
-    expect(sent).toEqual({ newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(sent).toEqual({ newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     // Its copy on the device is the server's version, no longer waiting to go.
     expect((await storedNote(OWNER, sent.newId))?.dirty).toBe(false);
   });
@@ -336,7 +336,7 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
     const [item, sent] = h.save.mock.calls[0];
     expect(item).toBe("i1");
-    expect(sent).toMatchObject({ noteId: SERVER_ID, baseUpdatedAt: STAMP, shareWithHost: false, template: null });
+    expect(sent).toMatchObject({ noteId: SERVER_ID, baseUpdatedAt: STAMP, shareWithHost: false, template: null, owner: OWNER });
     expect(sent).not.toHaveProperty("newId");
     expect(JSON.stringify(sent.content)).toContain("Saved text");
     expect(JSON.stringify(sent.content)).toContain("and more");
@@ -506,7 +506,7 @@ describe("NoteWriter: Done and Close", () => {
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     expect(order).toEqual(["save", "closed"]);
   });
 
@@ -618,7 +618,7 @@ describe("NoteWriter: photos", () => {
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalledWith("n/ph1.jpg", "tok", expect.any(Blob)));
     expect(h.save).toHaveBeenCalledTimes(1);
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Whiteboard")), shareWithHost: false, template: null, expectPhotos: true });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Whiteboard")), shareWithHost: false, template: null, owner: OWNER, expectPhotos: true });
     const planned = h.save.mock.calls[0][1].newId;
     expect(h.uploads).toHaveBeenCalledWith(planned, [{ width: 1200, height: 900 }]);
     // The list is told, and a second photo needs no second creation.
@@ -633,7 +633,7 @@ describe("NoteWriter: photos", () => {
     await box();
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc({ type: "paragraph" }), shareWithHost: false, template: null, expectPhotos: true });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc({ type: "paragraph" }), shareWithHost: false, template: null, owner: OWNER, expectPhotos: true });
   });
 
   it("holds Done and Close while photos are uploading, and frees them after", async () => {
@@ -993,7 +993,7 @@ describe("NoteWriter: opening", () => {
     expect(await screen.findByText(/Saved on this .* · uploads when there's signal/)).toBeInTheDocument();
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
-    expect(h.save.mock.calls[0][1]).toEqual({ newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
+    expect(h.save.mock.calls[0][1]).toEqual({ newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER });
   });
 
   it("adopts a draft an older version kept in localStorage", async () => {

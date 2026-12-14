@@ -357,7 +357,7 @@ describe("VisitNotes: opening a note", () => {
     paste(await screen.findByRole("textbox", { name: "Note" }), "Good meeting");
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(within(rows()[0]).getByText("Text of newer")).toBeInTheDocument();
   });
@@ -374,7 +374,7 @@ describe("VisitNotes: opening a note", () => {
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // With its planned id.
-    expect(h.save).toHaveBeenLastCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenLastCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER });
     // Sent, so there is nothing to continue.
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
   });
@@ -382,7 +382,7 @@ describe("VisitNotes: opening a note", () => {
   it("a note kept on the device is sent as the section appears, so there is nothing to continue", async () => {
     await keepNote(kept());
     show();
-    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER }));
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue your note" })).toBeNull();
   });
@@ -498,7 +498,7 @@ describe("VisitNotes: notes and recordings kept on this device", () => {
     await keepNote(kept());
     show();
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
-    expect(h.save.mock.calls[0]).toEqual(["i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }]);
+    expect(h.save.mock.calls[0]).toEqual(["i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER }]);
     expect(await within(section()).findByText("1 note waiting to upload from this computer")).toBeInTheDocument();
     // Signal is back.
     offline = false;

@@ -4,6 +4,7 @@ import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
 import { cleanDoc, docText, EMPTY_DOC, sameDoc } from "@/lib/notes/doc";
+import { draftOwnerOf } from "@/lib/notes/draft-owner";
 import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
 import { insertNoteRow, noteHasMedia } from "@/lib/notes/note-rows";
@@ -35,10 +36,15 @@ export async function saveVisitNoteAction(
     keepMine?: boolean;
     /** The document of this device's last try whose answer never came: the row may already hold it. */
     unanswered?: unknown;
+    /** Whose note this is on the device (draftOwnerOf when it was written). */
+    owner?: string;
   },
 ): Promise<ActionResult<{ noteId: string; updatedAt: string }>> {
   return attempt(async () => {
     const reader = await requireReader();
+    // A tab left open after someone else signed in on this phone would otherwise save the first person's note as
+    // the second person. Same check as recordings: the note goes up only while its owner is the one signed in.
+    if (typeof input.owner !== "string" || input.owner !== draftOwnerOf(reader)) throw new Error("NOT_THIS_PERSON");
     const admin = createAdminClient();
 
     const { data: item, error: itemError } = await admin

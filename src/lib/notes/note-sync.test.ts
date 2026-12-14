@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ action: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { CHANGED_ELSEWHERE, CLOSE_WAIT_MS, EMPTY_NOTE, forgetMoves, holdNote, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, SEND_LIMIT_MS, sendNote, settledSends, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
+import { CHANGED_ELSEWHERE, CLOSE_WAIT_MS, EMPTY_NOTE, forgetMoves, holdNote, loadTheirs, NOTE_GONE, NOT_THIS_PERSON, PERMANENT_REFUSALS, SEND_LIMIT_MS, sendNote, settledSends, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -377,9 +377,30 @@ describe("messages treated as permanent", () => {
   it("every message treated as permanent is still in MESSAGES", () => {
     const src = readFileSync("src/app/trips/[key]/action-helpers.ts", "utf8");
     expect(PERMANENT_REFUSALS).toHaveLength(5);
-    for (const m of [...PERMANENT_REFUSALS, CHANGED_ELSEWHERE, EMPTY_NOTE, NOTE_GONE]) expect(src).toContain(JSON.stringify(m));
+    for (const m of [...PERMANENT_REFUSALS, CHANGED_ELSEWHERE, EMPTY_NOTE, NOTE_GONE, NOT_THIS_PERSON]) expect(src).toContain(JSON.stringify(m));
     expect(PERMANENT_REFUSALS).not.toContain(CHANGED_ELSEWHERE);
     expect(PERMANENT_REFUSALS).not.toContain(NOTE_GONE);
+    expect(PERMANENT_REFUSALS).not.toContain(NOT_THIS_PERSON);
+  });
+});
+
+describe("whose note it is", () => {
+  it("every save carries the note's owner on the device", async () => {
+    await keepNote(note());
+    await keepNote(note({ noteId: NOTE_B, isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValue(ok());
+    await syncNote(OWNER, NOTE_A);
+    await syncNote(OWNER, NOTE_B);
+    expect(h.action.mock.calls.map(([, input]) => input.owner)).toEqual([OWNER, OWNER]);
+  });
+
+  it("someone else signed in: the note stays unsent for its owner, never a conflict and never dropped", async () => {
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValue(fail(NOT_THIS_PERSON));
+    expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting", noteId: NOTE_A });
+    // An answer came, so nothing of this try is remembered as maybe landed.
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ isNew: false, baseUpdatedAt: "T0" }));
+    expect((await sendNote(note())).next).toEqual(note());
   });
 });
 

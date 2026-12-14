@@ -17,7 +17,8 @@ vi.mock("@/lib/auth/client-access", () => ({
 
 import { revalidatePath } from "next/cache";
 import { MESSAGES } from "./action-helpers";
-import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
+import { createHash } from "node:crypto";
+import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction as saveAs, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
 const writes = (calls: FakeCall[]) => calls.filter((c) => c.op !== "select");
@@ -26,6 +27,15 @@ const ownClientNote = {
   content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "mine", template: null, share_with_host: false,
   author_profile_id: null, author_email: "ann@x.com", author_name: "Ann", created_at: "a", updated_at: "a",
 };
+
+/** Whose notes these are on the device (draftOwnerOf), for whoever h.viewer is now. */
+const ownerOf = (who: string) => createHash("sha256").update(who).digest("hex").slice(0, 16);
+function ownerNow(): string {
+  const v = h.viewer as { kind: string; profileId?: string; email?: string };
+  return v.kind === "staff" ? ownerOf(`staff:${v.profileId}`) : ownerOf(`client:${(v.email ?? "").trim().toLowerCase()}`);
+}
+/** A save as the device makes it: with the signed-in person as the note's owner on the device. */
+const saveVisitNoteAction = (itemId: string, input: Parameters<typeof saveAs>[1]) => saveAs(itemId, { owner: ownerNow(), ...input });
 
 const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
@@ -156,6 +166,31 @@ describe("saveVisitNoteAction: create", () => {
   it("reports a failed insert instead of success", async () => {
     seed({ "company_visit_notes:insert": "boom" });
     expect((await saveVisitNoteAction("i1", { content: doc("x"), shareWithHost: false })).ok).toBe(false);
+  });
+});
+
+describe("saveVisitNoteAction: whose note it is on the device", () => {
+  it("refuses a save whose owner isn't the one signed in (a tab left open as someone else), and writes nothing", async () => {
+    const fake = seed();
+    const refused = { ok: false, error: MESSAGES.NOT_THIS_PERSON };
+    expect(await saveAs("i1", { owner: ownerOf("staff:u2"), content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(await saveAs("i1", { owner: ownerOf("staff:u2"), noteId: "n1", content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(await saveAs("i1", { content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
+  });
+
+  it("takes it from the person it belongs to, staff or client", async () => {
+    seed();
+    expect((await saveAs("i1", { owner: ownerOf("staff:u1"), content: doc("x"), shareWithHost: false })).ok).toBe(true);
+    h.viewer = client;
+    expect((await saveAs("i1", { owner: ownerOf("client:ann@x.com"), content: doc("x"), shareWithHost: false })).ok).toBe(true);
+  });
+
+  it("still asks for a sign-in first", async () => {
+    seed();
+    h.viewer = { kind: "public" };
+    expect(await saveAs("i1", { owner: "x", content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.SIGN_IN_FOR_NOTES });
   });
 });
 

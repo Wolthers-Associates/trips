@@ -49,6 +49,11 @@ export const CHANGED_ELSEWHERE = "This note was changed on another device."; // 
 /** NOTE_NOT_FOUND: for a note the device thought the server had, it was deleted elsewhere. */
 export const NOTE_GONE = "That note is no longer there. Reload the page.";
 export const EMPTY_NOTE = "Write something, or add a photo or a recording."; // EMPTY_NOTE
+/**
+ * NOT_THIS_PERSON: someone else is signed in on this device. The note is its owner's, so it waits, unsent and kept,
+ * until they sign in again: never a conflict, never dropped.
+ */
+export const NOT_THIS_PERSON = "This recording was made by someone else on this phone. It uploads when they sign in.";
 
 /** How a try ended: its result, whether the server no longer has the note, and whether any answer came at all. */
 interface Attempt {
@@ -75,6 +80,8 @@ async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<Attempt
       content: note.doc,
       shareWithHost: note.shareWithHost,
       template: note.template,
+      // The server takes the note only while its owner is the one signed in (a tab left open as someone else).
+      ...(note.owner ? { owner: note.owner } : {}),
       // The try before this one went unanswered: if the server holds it, it knows the old base is this device's own.
       ...(!note.isNew && note.unanswered ? { unanswered: note.unanswered } : {}),
       ...(opts.expectPhotos ? { expectPhotos: true } : {}),
@@ -85,6 +92,7 @@ async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<Attempt
     if (res.error === NOTE_GONE) return note.isNew ? answer({ kind: "refused", message: res.error }) : answer({ kind: "waiting" }, true);
     if (res.error === CHANGED_ELSEWHERE) return answer({ kind: "conflict" });
     if (res.error === EMPTY_NOTE) return answer({ kind: "empty" });
+    if (res.error === NOT_THIS_PERSON) return answer({ kind: "waiting" });
     if (PERMANENT_REFUSALS.includes(res.error)) return answer({ kind: "refused", message: res.error });
     return answer({ kind: "waiting" });
   } catch {
