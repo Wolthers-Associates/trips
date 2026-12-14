@@ -138,6 +138,48 @@ describe("opening", () => {
   });
 });
 
+describe("Continue your note, when the section's upload lands during the open's wait", () => {
+  const LATER = "2026-12-10T11:00:00.000Z";
+  const NEW_ID = "33333333-3333-4333-8333-333333333333";
+
+  it("goes on from the note the upload made, as a saved note: not a blank page under a new id", async () => {
+    put(stored({ noteId: OTHER_ID, isNew: true, baseUpdatedAt: null, doc: doc("half written") }));
+    h.settledSends.mockImplementation(async () => {
+      put(stored({ noteId: OTHER_ID, isNew: false, baseUpdatedAt: LATER, dirty: false, doc: doc("half written") }));
+      return { kind: "saved", updatedAt: LATER, noteId: OTHER_ID };
+    });
+    const { result } = await open({ note: null });
+    expect(result.current).toMatchObject({ noteId: OTHER_ID, doc: doc("half written"), onServer: true, status: "idle" });
+    act(() => result.current.setDoc(doc("half written, and more")));
+    expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ noteId: OTHER_ID, isNew: false, baseUpdatedAt: LATER });
+  });
+
+  it("follows the note to the id the server gave it", async () => {
+    put(stored({ noteId: OTHER_ID, isNew: true, baseUpdatedAt: null, doc: doc("half written") }));
+    h.settledSends.mockImplementation(async () => {
+      h.kept.delete(`${OWNER}:${OTHER_ID}`);
+      put(stored({ noteId: NEW_ID, isNew: false, baseUpdatedAt: LATER, dirty: false, doc: doc("half written") }));
+      return { kind: "saved", updatedAt: LATER, noteId: NEW_ID };
+    });
+    const { result } = await open({ note: null });
+    expect(result.current).toMatchObject({ noteId: NEW_ID, doc: doc("half written"), onServer: true });
+    expect(h.holdNote).toHaveBeenLastCalledWith(OWNER, NEW_ID);
+  });
+});
+
+describe("the note going away while it is open", () => {
+  it("is not another note: the session stays as it is, with what was typed", async () => {
+    const { result, rerender } = await open();
+    act(() => result.current.setDoc(doc("typed")));
+    rerender({ owner: OWNER, itemId: "i1", note: null, hasMedia: false });
+    await settle();
+    expect(result.current).toMatchObject({ ready: true, noteId: NOTE_ID, doc: doc("typed"), onServer: true });
+    expect(h.adoptDraft).toHaveBeenCalledTimes(1);
+    act(() => result.current.setDoc(doc("typed on")));
+    expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ noteId: NOTE_ID, isNew: false, doc: doc("typed on") });
+  });
+});
+
 describe("writing", () => {
   it("setDoc keeps the note at once and syncs after SYNC_DELAY_MS", async () => {
     const { result } = await open();

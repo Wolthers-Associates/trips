@@ -303,6 +303,29 @@ describe("a late send's result is applied in order, never over a newer one", () 
     view.unmount();
   });
 
+  it("a late answer after halt() is taken in memory only: the status line and the device's copy stay, the next save is on its base", async () => {
+    await keepNote(dirty());
+    hold();
+    const background = syncNote(OWNER, A);
+    await waitFor1(() => h.action.mock.calls.length === 1);
+    const view = mount();
+    await ready(view);
+    const stopping = view.result.current.halt();
+    gate.release();
+    await background;
+    await stopping;
+    await drain();
+    const copy = await storedNote(OWNER, A);
+    expect(copy).toMatchObject({ dirty: false, baseUpdatedAt: stamp(1) });
+    expect(view.result.current.status).toBe("on-device");
+    // The delete failed: typing goes on, on the base the late send gave, with no conflict.
+    act(() => view.result.current.setDoc(doc("typed after the delete failed")));
+    await waitFor1(() => h.action.mock.calls.length === 2 && view.result.current.status === "saved");
+    expect(h.action.mock.calls[1][1]).toMatchObject({ noteId: A, baseUpdatedAt: stamp(1) });
+    expect(seen).not.toContain("conflict");
+    view.unmount();
+  });
+
   it("a delete waits for a send still out after a capped open, and nothing is kept or sent afterwards", async () => {
     await keepNote(dirty());
     hold();

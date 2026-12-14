@@ -98,6 +98,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const ownSettled = useRef(0);
   const pending = useRef(0);
   const opened = useRef<{ owner: string | null; itemId: string } | null>(null);
+  const openTicket = useRef(0);
   // Stopped by halt (a delete is under way): the timer and the retries send nothing until the next change.
   const halted = useRef(false);
   // The hold on this note in note-sync, so the Notes section's own sending leaves it to this session.
@@ -142,11 +143,14 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     const l = live.current!;
     const server = args.current.note;
     // The server's copy of the note this hook already holds (one it just created or re-keyed) is not another note:
-    // nothing is reopened, and what is being typed stays.
-    if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && server && server.id === l.noteId) return;
+    // nothing is reopened, and what is being typed stays. Nor is the note going away (deleted elsewhere, or re-keyed)
+    // while it is open: the session goes on as it is.
+    if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && (!server || server.id === l.noteId)) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     let cancelled = false;
+    // Which open this is: a late send's outcome belongs to the open it was found by, and to no later one.
+    const ticket = ++openTicket.current;
     const fromServer = (): Live => ({
       ...l,
       noteId: server?.id ?? newNoteId(),
@@ -183,14 +187,18 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           ]);
           clearTimeout(cap);
           if (settled) {
-            kept = await readKept();
+            // The copy found first, read again by its id (the one the send left it under, if the server re-keyed it):
+            // a send that landed meanwhile left it saved and clean, and it is still this note.
+            const at = settled.o?.noteId ?? id;
+            kept = kept ? await storedNote(owner, at) : await readKept();
             if (kept && kept.noteId !== id && !cancelled) holdAs(owner, kept.noteId);
           } else {
             late = { id, outcome: inflight };
           }
-          // A clean copy is the server's version as of one of this device's own saves: newer than the page's note, it is
-          // the one to go on from (the list hasn't refreshed yet); otherwise the page's note is.
-          const newer = !!kept && !!server && !!kept.baseUpdatedAt && Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt);
+          // A clean copy is the server's version as of one of this device's own saves: newer than the page's note (or
+          // a new note's, which the page doesn't have yet), it is the one to go on from (the list hasn't refreshed
+          // yet); otherwise the page's note is.
+          const newer = !!kept && !!kept.baseUpdatedAt && (!server || Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt));
           if (kept && (kept.dirty || newer)) {
             dirty = kept.dirty;
             next = { ...next, noteId: kept.noteId, isNew: kept.isNew, baseUpdatedAt: kept.baseUpdatedAt, doc: kept.doc, template: kept.template, shareWithHost: kept.shareWithHost };
@@ -213,16 +221,19 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       setReady(true);
       if (late && owner) {
         // The stalled send lands: its outcome is the session's, like one of its own sends, and is applied at once, in
-        // the order the sends ran. Never after the screen has gone, after a halt, or when an own send has settled since
-        // the open (that send ran after this one in note-sync's chain, so what it settled already includes it).
+        // the order the sends ran. Never after the screen has gone, for a later open, or when an own send has settled
+        // since the open (that send ran after this one in note-sync's chain, so what it settled already includes it).
+        // After a halt (a delete under way) it is taken in memory only, its id and base, with nothing kept and the
+        // status line as it was: if the delete fails, the session goes on from the note as the server has it.
         const { id, outcome } = late;
         const openedAt = l.version;
         const ownAtOpen = ownSettled.current;
         void outcome.then((o) => {
-          if (!o || cancelled || !mounted.current || halted.current || ownSettled.current !== ownAtOpen) return;
+          if (!o || ticket !== openTicket.current || !mounted.current || ownSettled.current !== ownAtOpen) return;
           applyOutcome(owner, o, id, openedAt);
           setNoteId(l.noteId);
           setOnServer(!l.isNew);
+          if (halted.current) return;
           showOutcome(o, l.version === openedAt);
           void rekeep(owner, id, openedAt).catch(() => undefined);
         });
