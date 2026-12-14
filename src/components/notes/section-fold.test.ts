@@ -4,7 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { docText } from "@/lib/notes/doc";
 import { sectionsOf } from "@/lib/notes/sections";
 import type { NoteDoc } from "@/lib/notes/types";
-import { SectionFold, foldId, foldKey, readFolded, writeFolded } from "./section-fold";
+import { SectionFold, foldId, foldKey, readFolded, setFoldNoteId, writeFolded } from "./section-fold";
 
 const h2 = (text: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -200,5 +200,74 @@ describe("SectionFold", () => {
     // Pruned when the user folds something.
     buttons(e)[0].click();
     expect(readFolded("n1")).toEqual(new Set(["quality#0", "logistics#0"]));
+  });
+
+  const TWO = doc(p("Lead"), h2("Quality"), p("Screen 17"), h2("Logistics"), p("Truck at 9"));
+  const TWO_BARE = doc(p("Lead"), h2("Quality"), p("Screen 17"), h2("Logistics"));
+  const isHidden = (e: Editor) => blockEls(e).some(hidden);
+
+  it("Backspace at the start of the heading after a folded section unfolds it, shows the joined text, and one undo restores both sections", () => {
+    for (const content of [TWO, TWO_BARE]) {
+      const e = make("n1", content);
+      const original = JSON.stringify(e.getJSON());
+      buttons(e)[0].click();
+      expect(isHidden(e)).toBe(true);
+      e.commands.setTextSelection(27); // start of "Logistics"
+      expect(e.commands.joinBackward()).toBe(true);
+      expect(isHidden(e)).toBe(false);
+      expect(e.view.dom.textContent).toContain("Screen 17Logistics");
+      const parent = e.state.selection.$from.parent;
+      expect(parent.textContent).toContain("Logistics");
+      expect(e.view.nodeDOM(e.state.selection.$from.before())).not.toHaveClass("hidden");
+      expect(e.commands.undo()).toBe(true);
+      // (A trailing empty paragraph is added by the editor after a last heading; it is not part of what the join changed.)
+      expect(sectionsOf(e.getJSON() as NoteDoc).map((x) => x.title)).toEqual(["Quality", "Logistics"]);
+      if (content === TWO) expect(JSON.stringify(e.getJSON())).toBe(original);
+      expect(e.can().undo()).toBe(false);
+      e.destroy();
+      localStorage.clear();
+    }
+  });
+
+  it("a selection across a folded section that is deleted unfolds it, and one undo brings the text back, visible", () => {
+    const e = make("n1", TWO);
+    const original = JSON.stringify(e.getJSON());
+    buttons(e)[0].click();
+    e.commands.setTextSelection({ from: 17, to: 30 });
+    e.commands.deleteSelection();
+    expect(isHidden(e)).toBe(false);
+    expect(e.commands.undo()).toBe(true);
+    expect(JSON.stringify(e.getJSON())).toBe(original);
+    expect(isHidden(e)).toBe(false);
+  });
+
+  it("a delete that removes a folded section's hidden text from the visible heading's end unfolds it, and undo shows the text", () => {
+    const e = make("n1", TWO);
+    const original = JSON.stringify(e.getJSON());
+    buttons(e)[0].click();
+    // From the end of "Quality" to the end of the hidden paragraph: the cursor stays in visible text, the section keeps its title.
+    e.commands.setTextSelection({ from: 14, to: 25 });
+    e.commands.deleteSelection();
+    expect(buttons(e)[0]).toHaveAttribute("aria-expanded", "true");
+    expect(e.commands.undo()).toBe(true);
+    expect(JSON.stringify(e.getJSON())).toBe(original);
+    expect(isHidden(e)).toBe(false);
+  });
+
+  it("Select-all with no edit leaves the fold alone", () => {
+    const e = make("n1", TWO);
+    buttons(e)[0].click();
+    e.commands.selectAll();
+    expect(blockEls(e).map(hidden)).toEqual([false, false, true, false, false]);
+  });
+
+  it("an editor made with another id, given the id the folds are stored under, shows them and leaves them stored", () => {
+    writeFolded("B", new Set(["quality#0"]));
+    const e = make("A", TWO);
+    expect(isHidden(e)).toBe(false);
+    setFoldNoteId(e, "B");
+    expect(blockEls(e).map(hidden)).toEqual([false, false, true, false, false]);
+    expect(readFolded("B")).toEqual(new Set(["quality#0"]));
+    expect(readFolded("A").size).toBe(0);
   });
 });

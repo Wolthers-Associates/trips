@@ -16,7 +16,7 @@ import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 // The one editor for notes: writing them, and showing them read-only (so nothing is rendered from raw HTML).
 // The schema is the whole paste filter: StarterKit's extras are switched off, so pasted quotes, code, links,
 // strike, rules and images become plain text or drop out; underline and highlight (one colour) are kept. The server's cleanDoc checks again.
-function noteExtensions(placeholder: string, noteId: string | null) {
+function noteExtensions(placeholder: string, currentId: () => string | null) {
   return [
     StarterKit.configure({
       heading: { levels: [2, 3] },
@@ -33,7 +33,7 @@ function noteExtensions(placeholder: string, noteId: string | null) {
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
     // Folding only changes what is drawn; the document is never touched. Without a note id it does nothing.
-    SectionFold({ noteId }),
+    SectionFold({ noteId: currentId(), currentId }),
   ];
 }
 
@@ -163,7 +163,10 @@ export default function NoteEditor({
     onChangeRef.current = onChange;
     onCursorRef.current = onCursor;
   });
-  const [extensions] = useState(() => noteExtensions(placeholder, noteId));
+  // The id the editor is started with is the current one, not the one the page first had.
+  const noteIdRef = useRef(noteId);
+  noteIdRef.current = noteId;
+  const [extensions] = useState(() => noteExtensions(placeholder, () => noteIdRef.current));
   const [initial] = useState(value);
   const editorProps = useMemo(
     (): { attributes: Record<string, string> } => ({

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRef, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import NoteEditor, { type NoteEditorHandle } from "./NoteEditor";
@@ -329,6 +329,11 @@ describe("NoteEditor handle", () => {
 });
 
 describe("NoteEditor folding", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
   const note = doc(h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
   const foldButtons = () => screen.queryAllByRole("button", { name: /fold section/i });
   const hiddenBlocks = () => [...document.querySelectorAll(".ProseMirror > *")].map((el) => el.classList.contains("hidden"));
@@ -343,9 +348,7 @@ describe("NoteEditor folding", () => {
       act(() => handle.current!.goToBlock(1));
       expect(hiddenBlocks()).toEqual([false, false, false, false]);
       unmount();
-      localStorage.clear();
     }
-    vi.restoreAllMocks();
   });
 
   it("folding in the writer is no change: onChange is not called, folding again is not either", () => {
@@ -354,7 +357,6 @@ describe("NoteEditor folding", () => {
     fireEvent.click(foldButtons()[0]);
     fireEvent.click(foldButtons()[0]);
     expect(onChange).not.toHaveBeenCalled();
-    localStorage.clear();
   });
 
   it("a new noteId keeps the same editor and the fold, and moves what is stored", () => {
@@ -366,7 +368,6 @@ describe("NoteEditor folding", () => {
     expect(hiddenBlocks()).toEqual([false, true, false, false]);
     expect(readFolded("server-1")).toEqual(new Set(["quality#0"]));
     expect(readFolded("planned-1").size).toBe(0);
-    localStorage.clear();
   });
 
   it("a read-only note folds too, and with no noteId has no buttons", () => {

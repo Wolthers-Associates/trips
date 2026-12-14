@@ -1,5 +1,5 @@
 import { Extension, type Editor } from "@tiptap/react";
-import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { sectionsOf, type Section } from "@/lib/notes/sections";
 import type { NoteDoc } from "@/lib/notes/types";
@@ -60,11 +60,34 @@ interface FoldState {
 
 type Msg =
   | { toggle: string; fold: boolean }
-  | { unfold: string }
+  | { unfold: string[] }
   | { unfoldBlock: number }
   | { noteId: string | null };
 
 const KEY = new PluginKey<FoldState>("sectionFold");
+
+/** The folded sections (as they stood before `trs`) whose hidden blocks a step of the transactions reaches into. */
+function reached(trs: readonly Transaction[], old: EditorState, now: FoldState): string[] {
+  const was = KEY.getState(old);
+  if (!was) return [];
+  let ranges = was.placed.filter((p) => was.folded.has(p.id) && p.to > p.from).map((p) => ({ id: p.id, from: p.from, to: p.to }));
+  const hit = new Set<string>();
+  for (const tr of trs) {
+    if (!tr.docChanged) continue;
+    tr.steps.forEach((step, i) => {
+      const map = step.getMap();
+      const size = tr.docs[i].content.size;
+      map.forEach((oldStart, oldEnd) => {
+        // Replacing everything (a template, a moved section, an outside update) is not an edit inside a section.
+        if (oldStart <= 0 && oldEnd >= size) return;
+        for (const r of ranges) if (oldStart < r.to && oldEnd > r.from) hit.add(r.id);
+      });
+      ranges = ranges.map((r) => ({ id: r.id, from: map.map(r.from, 1), to: map.map(r.to, -1) }));
+    });
+  }
+  // A section that is gone (deleted whole, or renamed) has nothing to open.
+  return [...hit].filter((id) => now.placed.some((p) => p.id === id));
+}
 
 function place(doc: EditorState["doc"]): Placed[] {
   const sections = sectionsOf(doc.toJSON() as NoteDoc);
@@ -110,7 +133,9 @@ function foldButton(view: EditorView, id: string, folded: boolean): HTMLElement 
   b.dataset.foldId = id;
   b.innerHTML = CHEVRON;
   // Tall enough to tap on a touch screen, without making the heading's line taller: the extra height is taken back by the margin.
-  b.className = `mr-1 inline-grid h-6 min-w-6 place-items-center align-middle opacity-60 hover:opacity-100 ${TAP} [@media(hover:none)]:min-w-11 [@media(hover:none)]:-my-2.5 ${folded ? "-rotate-90" : ""}`;
+  // The arrow sits at the text's left edge (the button's empty margin hangs out to the left) and the title follows close behind;
+  // on touch the button is wider and reaches a few pixels over the first letters.
+  b.className = `-ml-[5px] mr-0 inline-grid h-6 min-w-6 place-items-center align-middle opacity-60 hover:opacity-100 ${TAP} [@media(hover:none)]:-ml-[15px] [@media(hover:none)]:-mr-[9px] [@media(hover:none)]:min-w-11 [@media(hover:none)]:-my-2.5 ${folded ? "-rotate-90" : ""}`;
   // Keep focus (and the phone keyboard) in the text while pressing: iOS sends the pointer event first, desktops the mouse one.
   b.addEventListener("pointerdown", (e) => e.preventDefault());
   b.addEventListener("mousedown", (e) => e.preventDefault());
@@ -154,7 +179,7 @@ function initial(doc: EditorState["doc"], noteId: string | null): FoldState {
 }
 
 /** TipTap extension: a fold button on each level-2 heading, and the blocks of a folded section hidden. Inert without a noteId. */
-export function SectionFold(opts: { noteId: string | null }) {
+export function SectionFold(opts: { noteId: string | null; /** The id as it is now, asked when the editor starts: the id the extension was made with can be out of date by then. */ currentId?: () => string | null }) {
   return Extension.create({
     name: "sectionFold",
     addProseMirrorPlugins() {
@@ -162,7 +187,7 @@ export function SectionFold(opts: { noteId: string | null }) {
         new Plugin<FoldState>({
           key: KEY,
           state: {
-            init: (_, state) => initial(state.doc, opts.noteId),
+            init: (_, state) => initial(state.doc, opts.currentId ? opts.currentId() : opts.noteId),
             apply(tr, prev, _old, next) {
               const msg = tr.getMeta(KEY) as Msg | undefined;
               let { noteId, folded } = prev;
@@ -170,8 +195,9 @@ export function SectionFold(opts: { noteId: string | null }) {
               const docChanged = tr.docChanged;
               if (docChanged) placed = place(next.doc);
               if (msg && "noteId" in msg && msg.noteId !== noteId) {
-                // Another note's id (or the same note re-keyed by the server): a re-key keeps what is folded, anything else loads.
-                folded = noteId && msg.noteId ? folded : msg.noteId ? readFolded(msg.noteId) : new Set();
+                // The same note re-keyed by the server keeps what is folded here and moves it. An editor with nothing folded has
+                // nothing to move: it shows what is stored under the new id.
+                folded = noteId && msg.noteId && folded.size > 0 ? folded : msg.noteId ? readFolded(msg.noteId) : new Set();
                 noteId = msg.noteId;
               } else if (msg && "toggle" in msg) {
                 folded = new Set(folded);
@@ -182,7 +208,7 @@ export function SectionFold(opts: { noteId: string | null }) {
                 folded = new Set([...folded].filter((id) => ids.has(id)));
               } else if (msg && "unfold" in msg) {
                 folded = new Set(folded);
-                folded.delete(msg.unfold);
+                for (const id of msg.unfold) folded.delete(id);
               } else if (msg && "unfoldBlock" in msg) {
                 const id = placed.find((p) => p.block === msg.unfoldBlock || p.blocks.includes(msg.unfoldBlock))?.id;
                 if (id && folded.has(id)) {
@@ -210,13 +236,18 @@ export function SectionFold(opts: { noteId: string | null }) {
           // end of the section's heading, so a section that was moved stays folded.
           appendTransaction(trs, old, next) {
             const st = KEY.getState(next);
-            if (!st || st.folded.size === 0 || !next.selection.empty) return null;
+            if (!st || st.folded.size === 0) return null;
+            // An edit that reaches into a folded section (a join from the heading below, a delete across it) opens it, so
+            // nothing is changed out of sight. A fold toggle, a rename and a whole-document replace are not such edits.
+            const touched = reached(trs, old, st);
+            if (touched.length) return next.tr.setMeta(KEY, { unfold: touched } satisfies Msg).setMeta("addToHistory", false);
+            if (!next.selection.empty) return null;
             const at = next.selection.from;
             const hit = st.placed.find((p) => st.folded.has(p.id) && at > p.from && at < p.to);
             if (!hit) return null;
             const before = KEY.getState(old)?.placed.find((p) => p.id === hit.id);
             const grew = !!before && before.blocks.length < hit.blocks.length;
-            if (grew || trs.some((t) => t.selectionSet)) return next.tr.setMeta(KEY, { unfold: hit.id } satisfies Msg).setMeta("addToHistory", false);
+            if (grew || trs.some((t) => t.selectionSet)) return next.tr.setMeta(KEY, { unfold: [hit.id] } satisfies Msg).setMeta("addToHistory", false);
             return next.tr.setSelection(TextSelection.create(next.doc, hit.headingEnd)).setMeta("addToHistory", false);
           },
           view() {
@@ -227,7 +258,7 @@ export function SectionFold(opts: { noteId: string | null }) {
                 if (!now || !was) return;
                 if (now.noteId !== was.noteId) {
                   // Re-keyed while the note is open: what is folded moves to the new key.
-                  if (was.noteId && now.noteId) {
+                  if (was.noteId && now.noteId && now.folded === was.folded) {
                     writeFolded(now.noteId, now.folded);
                     writeFolded(was.noteId, new Set());
                   }
