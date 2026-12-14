@@ -23,7 +23,7 @@ const CHANGED = "This note was changed on another device.";
 const stamp = (n: number) => `2026-12-10T10:00:0${n}.000Z`;
 const doc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] });
 const server = (id = A, o: Partial<VisitNote> = {}): VisitNote => ({
-  id, planItemId: "i1", companyId: "c1", content: doc("server"), text: "server", template: null, shareWithHost: false,
+  id, kind: "visit", meeting: null, planItemId: "i1", companyId: "c1", content: doc("server"), text: "server", template: null, shareWithHost: false,
   authorName: "Ann", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-01T10:00:00Z", updatedAt: stamp(0),
   photos: [], recordings: [], cropEstimate: null, ...o,
 });

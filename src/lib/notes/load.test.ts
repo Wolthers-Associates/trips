@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.admin }));
 vi.mock("@/lib/auth/client-access", () => ({ normaliseEmail: (e: string) => e.trim().toLowerCase(), clientAccess: vi.fn() }));
 
-import { notesForItems } from "./load";
+import { meetingNotesFor, notesForItems } from "./load";
 import type { NoteReader } from "./access";
 
 const base = { company_id: "c1", trip_id: "t1", plan_item_id: "i1", visit_day: "2027-07-07", visit_title: "Visit", content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "x", template: null, author_profile_id: null };
@@ -252,5 +252,53 @@ describe("notesForItems", () => {
       const out = await notesForItems(["i1"], host);
       expect(out.i1[0].recordings.map((r) => [r.id, r.url])).toEqual([["r1", "https://storage.test/sign/n2/r1.m4a"], ["r2", null]]);
     });
+  });
+});
+
+describe("meetingNotesFor", () => {
+  const TRIP = "5b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b";
+  const m = (id: string, o: Record<string, unknown>) => ({
+    ...base, id, kind: "meeting", trip_id: TRIP, plan_item_id: null, company_id: null, visit_title: "", share_with_host: false,
+    author_email: null, author_profile_id: "u1", author_name: "Daniel", created_at: "2027-07-07T10:00:00Z", updated_at: "2027-07-07T10:00:00Z", ...o,
+  });
+  function seedMeetings() {
+    const fake = fakeAdmin({
+      company_visit_notes: [
+        m("m1", { audience: "staff", visit_title: "Strategy", created_at: "2027-07-07T08:00:00Z" }),
+        m("m2", { audience: "trip", visit_title: "Dinner", company_id: "co1", created_at: "2027-07-07T21:00:00Z" }),
+        m("m3", { audience: "trip", visit_day: "2027-07-08" }),
+        { ...base, id: "v1", kind: "visit", audience: "trip", trip_id: TRIP, share_with_host: false, author_email: "a@x.com", author_name: "Ann", created_at: "a", updated_at: "a" },
+      ],
+      companies: [{ id: "co1", name: "Nestlé Brasil Ltda", fantasy_name: "Nestlé" }],
+      company_visit_note_photos: [],
+      company_visit_note_recordings: [],
+    });
+    h.admin = fake.client;
+    return fake;
+  }
+  const staffReader: NoteReader = { kind: "staff", profileId: "u1", name: "Daniel" };
+  const onTrip: NoteReader = { kind: "client", email: "ola@buyer.com", name: "Ola", tripIds: [TRIP], companyIds: ["co1"] };
+
+  it("keys each day's notes by its anchor, newest first, with title, company and who reads it; no visit notes", async () => {
+    seedMeetings();
+    const out = await meetingNotesFor(TRIP, staffReader);
+    expect(Object.keys(out).sort()).toEqual([`meeting:${TRIP}:2027-07-07`, `meeting:${TRIP}:2027-07-08`]);
+    const day = out[`meeting:${TRIP}:2027-07-07`];
+    expect(day.map((n) => n.id)).toEqual(["m2", "m1"]);
+    expect(day[0]).toMatchObject({ kind: "meeting", planItemId: null, companyId: "co1", shareWithHost: true, meeting: { title: "Dinner", companyId: "co1", companyName: "Nestlé" } });
+    expect(day[1]).toMatchObject({ shareWithHost: false, meeting: { title: "Strategy", companyId: null, companyName: null }, mine: true, canEdit: true });
+  });
+
+  it("a client on the trip gets only those open to the trip; one day only when asked", async () => {
+    seedMeetings();
+    const out = await meetingNotesFor(TRIP, onTrip, "2027-07-07");
+    expect(Object.keys(out)).toEqual([`meeting:${TRIP}:2027-07-07`]);
+    expect(out[`meeting:${TRIP}:2027-07-07`].map((n) => n.id)).toEqual(["m2"]);
+  });
+
+  it("visit notes say they are visit notes, with no meeting", async () => {
+    seed();
+    const out = await notesForItems(["i1"], host);
+    expect(out.i1[0]).toMatchObject({ kind: "visit", meeting: null });
   });
 });

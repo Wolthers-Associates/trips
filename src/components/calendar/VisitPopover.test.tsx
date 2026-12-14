@@ -32,6 +32,8 @@ import VisitPopover from "./VisitPopover";
 
 const note = (id: string, text: string): VisitNote => ({
   id,
+  kind: "visit",
+  meeting: null,
   planItemId: "v1",
   companyId: "c1",
   content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },

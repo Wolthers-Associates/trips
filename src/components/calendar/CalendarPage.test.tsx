@@ -576,7 +576,7 @@ describe("CalendarPage", () => {
       const coox = t.items.find((i) => i.title === "Cooxupé")!;
       coox.companyId = "c-coox";
       const note = {
-        id: "n1", planItemId: coox.id, companyId: "c-coox", text: "Bought 300 bags", template: null, shareWithHost: false,
+        id: "n1", kind: "visit", meeting: null, planItemId: coox.id, companyId: "c-coox", text: "Bought 300 bags", template: null, shareWithHost: false,
         content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Bought 300 bags" }] }] },
         authorName: "Daniel", mine: false, canEdit: false, canDelete: false, createdAt: "2027-07-07T13:05:00Z",
         updatedAt: "2027-07-07T13:05:00Z", photos: [], recordings: [], cropEstimate: null,

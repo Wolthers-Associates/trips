@@ -104,4 +104,18 @@ describe("POST /api/visit-notes/live", () => {
     await call(form({ sections: "{", before: "3", suggested: JSON.stringify({}) }));
     expect(h.live.mock.calls[0][2]).toEqual({ sections: [], before: [], suggested: [] });
   });
+
+  it("types up a slice of a meeting note for staff; a client is refused, even on the trip, and a gone trip is 404", async () => {
+    const TRIP = "5b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b";
+    h.admin = fakeAdmin({ trips: [{ id: TRIP }] }).client;
+    const anchor = `meeting:${TRIP}:2027-07-07`;
+    expect((await call(form({ itemId: anchor }))).status).toBe(200);
+    expect((await call(form({ itemId: `meeting:${"6b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b"}:2027-07-07` }))).status).toBe(404);
+    h.viewer = { kind: "client", userId: "x", email: "ola@buyer.com" };
+    h.access = { tripIds: [TRIP], companyIds: [], name: "Ola" };
+    expect((await call(form({ itemId: anchor }))).status).toBe(403);
+    h.access = { tripIds: ["t9"], companyIds: [], name: "Ola" };
+    expect((await call(form({ itemId: anchor }))).status).toBe(404);
+  });
 });
+

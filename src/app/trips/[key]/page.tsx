@@ -4,9 +4,9 @@ import { notFound, redirect } from "next/navigation";
 import CommentsSection from "@/components/itinerary/CommentsSection";
 import ItineraryPage from "@/components/itinerary/ItineraryPage";
 import { getViewer } from "@/lib/auth/viewer";
-import { canWriteOnTrip, readerFor, type NoteReader } from "@/lib/notes/access";
+import { canWriteMeetings, canWriteOnTrip, readerFor, type NoteReader } from "@/lib/notes/access";
 import { draftOwnerOf } from "@/lib/notes/draft-owner";
-import { notesForItems } from "@/lib/notes/load";
+import { meetingNotesFor, notesForItems } from "@/lib/notes/load";
 import { parseTheme, THEME_COOKIE } from "@/lib/prefs";
 import { listComments } from "@/lib/trips/comments";
 import { decodeKeyParam, resolveTripKey } from "@/lib/trips/keys";
@@ -32,6 +32,18 @@ async function visitNotes(reader: NoteReader | null, trip: TripView, tripId: str
   }
 }
 
+// The trip's meeting notes (in the car, over dinner, between visits), for the same readers. Loaded apart, so
+// a failure here keeps the visit notes: the day cards then have no Meetings part.
+async function meetingNotes(reader: NoteReader | null, tripId: string) {
+  if (!reader || !canWriteOnTrip(reader, tripId)) return undefined;
+  try {
+    return { tripId, notes: await meetingNotesFor(tripId, reader), writer: canWriteMeetings(reader) };
+  } catch (error) {
+    console.error("Trip page: meeting notes did not load", error);
+    return undefined;
+  }
+}
+
 // The main view: anyone with the link sees it. Staff-only fields are
 // stripped by loadTripView before anything reaches the page.
 export default async function TripItineraryPage({ params }: Props) {
@@ -47,7 +59,11 @@ export default async function TripItineraryPage({ params }: Props) {
     return null;
   });
   const [trip, comments, noteReader] = await Promise.all([loadTripView(resolved.tripId, viewer), listComments(resolved.tripId), reader]);
-  const [weather, notes] = await Promise.all([tripWeather(trip), visitNotes(noteReader, trip, resolved.tripId)]);
+  const [weather, notes, meetings] = await Promise.all([
+    tripWeather(trip),
+    visitNotes(noteReader, trip, resolved.tripId),
+    meetingNotes(noteReader, resolved.tripId),
+  ]);
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   const account =
     viewer.kind === "staff"
@@ -65,6 +81,7 @@ export default async function TripItineraryPage({ params }: Props) {
       notes={notes?.notes}
       noteWriter={notes?.noteWriter}
       draftOwner={notes?.draftOwner}
+      meetings={meetings}
     >
       <CommentsSection tripKey={trip.key} comments={comments} staffName={viewer.kind === "staff" ? viewer.name : null} />
     </ItineraryPage>

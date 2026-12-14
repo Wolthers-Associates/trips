@@ -6,7 +6,7 @@
 import { cleanDoc } from "./doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft } from "./drafts";
 import { newNoteId } from "./ids";
-import type { NoteDoc } from "./types";
+import type { MeetingInfo, NoteDoc } from "./types";
 
 export interface StoredNote {
   owner: string; // the server's draftOwnerOf
@@ -15,6 +15,8 @@ export interface StoredNote {
   doc: NoteDoc;
   template: string | null;
   shareWithHost: boolean;
+  /** A meeting note's title and company (none on a visit note, nor on a copy kept before meeting notes). */
+  meeting?: MeetingInfo | null;
   /** The server has no note under this id as far as this device knows. */
   isNew: boolean;
   /** The server's updated_at this copy is based on; null while isNew. */

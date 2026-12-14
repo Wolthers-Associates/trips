@@ -140,7 +140,9 @@ export default function NoteReader({
         <time dateTime={note.createdAt} className={tone.dim}>
           {formatNoteTime(note.createdAt, timeZone)}
         </time>
-        {note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
+        {!note.meeting && note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
+        {note.meeting?.companyName && <span className={tone.ink2}>With {note.meeting.companyName}</span>}
+        {note.meeting && !note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Wolthers only</span>}
       </div>
       {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} handleRef={editorHandle} noteId={note.id} />}
       {note.photos.length > 0 && (

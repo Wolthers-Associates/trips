@@ -34,7 +34,7 @@ const CHANGED_ELSEWHERE = "This note was changed on another device.";
 const stamp = (n: number) => `2027-07-09T10:00:0${n}.000Z`;
 const doc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const serverNote = (extra: Partial<VisitNote> = {}): VisitNote => ({
-  id: SERVER_ID, planItemId: "i1", companyId: "c1", content: doc("Saved text"), text: "Saved text", template: null, shareWithHost: false,
+  id: SERVER_ID, kind: "visit", meeting: null, planItemId: "i1", companyId: "c1", content: doc("Saved text"), text: "Saved text", template: null, shareWithHost: false,
   authorName: "Daniel", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T09:00:00Z", updatedAt: stamp(0),
   photos: [], recordings: [], cropEstimate: null, ...extra,
 });

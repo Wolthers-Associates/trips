@@ -2,10 +2,10 @@
 
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditNote, canWriteOnTrip, readerFor } from "@/lib/notes/access";
+import { canEditNote, readerFor } from "@/lib/notes/access";
 import { EMPTY_DOC } from "@/lib/notes/doc";
 import { draftOwnerOf } from "@/lib/notes/draft-owner";
-import { insertNoteRow } from "@/lib/notes/note-rows";
+import { canWriteAt, insertNoteAt, isAt, placeFor, PLACE_COLUMNS } from "@/lib/notes/place";
 import { UUID_RE } from "@/lib/notes/ids";
 import { audioExtension, baseAudioType, MAX_AUDIO_BYTES, MAX_PARTS, PART_MS } from "@/lib/notes/audio-format";
 import { AUDIO_BUCKET, removeAudioObjects } from "@/lib/notes/recordings";
@@ -56,7 +56,8 @@ function validPart(noteId: string, meta: PartMeta) {
  * person is signed in, so a tab left open after someone else signed in can't upload it as their note.
  */
 export async function recordingUploadAction(
-  itemId: string,
+  /** The note's anchor (lib/notes/anchor.ts): a visit, or a trip's day of meeting notes. */
+  anchor: string,
   noteId: string,
   meta: PartMeta,
   owner: string,
@@ -67,24 +68,13 @@ export async function recordingUploadAction(
     const { base, recordedAt, durationMs } = validPart(noteId, meta);
     const admin = createAdminClient();
 
-    const { data: item, error: itemError } = await admin
-      .from("trip_plan_items")
-      .select("id, trip_id, kind, company_id, day, title")
-      .eq("id", itemId)
-      .maybeSingle();
-    if (itemError) throw new Error(`Item read failed: ${itemError.message}`);
-    if (!item) throw new Error("ITEM_NOT_FOUND");
-    if (item.kind !== "visit" || !item.company_id) throw new Error("NOT_A_COMPANY_VISIT");
-    if (!canWriteOnTrip(reader, item.trip_id)) throw new Error("SIGN_IN_FOR_NOTES");
+    const place = await placeFor(anchor);
+    if (!canWriteAt(reader, place)) throw new Error("SIGN_IN_FOR_NOTES");
 
-    const { data: note, error: noteError } = await admin
-      .from("company_visit_notes")
-      .select("id, trip_id, plan_item_id, author_profile_id, author_email")
-      .eq("id", noteId)
-      .maybeSingle();
+    const { data: note, error: noteError } = await admin.from("company_visit_notes").select(PLACE_COLUMNS).eq("id", noteId).maybeSingle();
     if (noteError) throw new Error(`Note read failed: ${noteError.message}`);
     if (note) {
-      if (note.plan_item_id !== itemId) throw new Error("NOTE_NOT_FOUND");
+      if (!isAt(note, place)) throw new Error("NOTE_NOT_FOUND");
       if (!canEditNote(reader, note)) throw new Error("NOT_NOTE_AUTHOR");
     }
 
@@ -100,15 +90,12 @@ export async function recordingUploadAction(
     // Every check is behind us: only now does a note get made.
     if (!note) {
       try {
-        await insertNoteRow({ ...item, company_id: item.company_id }, reader, { id: noteId, content: EMPTY_DOC, text: "", template: null, share: false });
+        // Not shared: a meeting note made by its recording is Wolthers only until the writer says otherwise.
+        await insertNoteAt(place, reader, { id: noteId, content: EMPTY_DOC, text: "", template: null, share: false });
       } catch (e) {
-        // Another upload (a second tab) may have made the note a moment ago: use it if it is this visit's and ours.
-        const { data: made } = await admin
-          .from("company_visit_notes")
-          .select("id, trip_id, plan_item_id, author_profile_id, author_email")
-          .eq("id", noteId)
-          .maybeSingle();
-        if (!made || made.plan_item_id !== itemId || !canEditNote(reader, made)) throw e;
+        // Another upload (a second tab) may have made the note a moment ago: use it if it is this place's and ours.
+        const { data: made } = await admin.from("company_visit_notes").select(PLACE_COLUMNS).eq("id", noteId).maybeSingle();
+        if (!made || !isAt(made, place) || !canEditNote(reader, made)) throw e;
       }
     }
     const path = `${noteId}/${meta.id}.${audioExtension(base)}`;

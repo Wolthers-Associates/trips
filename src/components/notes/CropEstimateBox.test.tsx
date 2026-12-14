@@ -9,6 +9,8 @@ import CropEstimateBox from "./CropEstimateBox";
 
 const note = (extra: Partial<VisitNote> = {}): VisitNote => ({
   id: "n1",
+  kind: "visit",
+  meeting: null,
   planItemId: "i1",
   companyId: "c1",
   content: { type: "doc", content: [{ type: "paragraph" }] },

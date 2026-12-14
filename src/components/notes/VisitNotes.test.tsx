@@ -46,6 +46,8 @@ const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "te
 
 const note = (id: string, extra: Partial<VisitNote> = {}): VisitNote => ({
   id,
+  kind: "visit",
+  meeting: null,
   planItemId: "i1",
   companyId: "c1",
   content: doc(p(`Text of ${id}`)),
@@ -757,5 +759,48 @@ describe("VisitNotes: crop estimates (staff)", () => {
     expect(h.addCrop).toHaveBeenCalledWith("rep", { crop: "26/27", arabica: 4.2, conilon: null });
     await waitFor(() => expect(listCalls()).toHaveLength(1));
     await waitFor(() => expect(screen.getByText("26/27 · Arabica 4.2 · Conilon — · Total 4.2 million bags")).toBeInTheDocument());
+  });
+});
+
+describe("VisitNotes: a day's meeting notes", () => {
+  const ANCHOR = "meeting:5f0e6d7c-8b9a-4c1d-9e2f-3a4b5c6d7e8f:2027-07-09";
+  const DAY = { title: "Meeting", when: "Fri 9 Jul" };
+  const DINNER = note("dinner", {
+    kind: "meeting",
+    planItemId: null,
+    companyId: "c9",
+    meeting: { title: "Dinner with the buyers", companyId: "c9", companyName: "Nordic" },
+    authorName: "Daniel",
+    shareWithHost: true,
+    createdAt: "2027-07-09T23:00:00Z",
+  });
+  const CAR = note("car", { kind: "meeting", planItemId: null, companyId: null, meeting: { title: "", companyId: null, companyName: null }, authorName: "Daniel" });
+
+  it("is headed Meetings, offers a Meeting note, and lists each by its title and company; Wolthers only shows", () => {
+    show({ itemId: ANCHOR, visit: DAY, initial: [CAR, DINNER], surface: "trip", headingLevel: 4 });
+    expect(screen.getByRole("heading", { level: 4, name: "Meetings" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Meeting note" })).toBeInTheDocument();
+    const [first, second] = within(screen.getByRole("region", { name: "Meetings" })).getAllByRole("listitem");
+    expect(within(first).getByRole("button", { name: /^Dinner with the buyers meeting note by Daniel/ })).toHaveTextContent("· with Nordic");
+    expect(within(first).queryByText("Wolthers only")).toBeNull();
+    expect(within(first).queryByText("Shared with host")).toBeNull();
+    // No title: "Meeting".
+    expect(within(second).getByRole("button", { name: /^Meeting note by Daniel/ })).toBeInTheDocument();
+    expect(within(second).getByText("Wolthers only")).toBeInTheDocument();
+  });
+
+  it("opens a meeting note's reader under its own title, with who it was with", () => {
+    show({ itemId: ANCHOR, visit: DAY, initial: [DINNER], surface: "trip" });
+    fireEvent.click(row(/^Dinner with the buyers meeting note/));
+    const reader = screen.getByRole("dialog", { name: /Dinner with the buyers/ });
+    expect(within(reader).getByText("With Nordic")).toBeInTheDocument();
+    expect(within(reader).queryByText("Shared with host")).toBeNull();
+  });
+
+  it("opens a new meeting note on the meeting's writer", async () => {
+    show({ itemId: ANCHOR, visit: DAY, surface: "trip" });
+    fireEvent.click(screen.getByRole("button", { name: "Meeting note" }));
+    expect(await screen.findByRole("dialog", { name: "Meeting note: Meeting" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "What was it?" })).toBeInTheDocument();
   });
 });

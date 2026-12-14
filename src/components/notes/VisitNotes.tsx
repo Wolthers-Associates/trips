@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { isMeetingAnchor } from "@/lib/notes/anchor";
 import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
 import { docText } from "@/lib/notes/doc";
 import { dropStoredNote, storedNotes, subscribeNoteStore, type StoredNote } from "@/lib/notes/note-store";
@@ -9,7 +10,7 @@ import type { VisitNote } from "@/lib/notes/types";
 import { RETRY_MS, useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import NoteReader from "./NoteReader";
 import { WaitingNotice } from "./NoteRecordings";
-import NoteRow from "./NoteRow";
+import NoteRow, { meetingTitle } from "./NoteRow";
 import NoteWriter from "./NoteWriter";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
@@ -67,7 +68,8 @@ function useUnsentNotes(owner: string | null, itemId: string): StoredNote[] {
   return key !== "" && read.key === key ? read.notes : NONE;
 }
 
-// The Notes section of one company visit, on the staff calendar's visit popover and on the trip page.
+// The Notes section of one company visit, on the staff calendar's visit popover and on the trip page; and, at a
+// meeting anchor (lib/notes/anchor.ts), the Meetings section of one day on the trip page, the same in every other way.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
 // work the same way. A reload that fails keeps the list it has. Notes are listed as rows; a note opens on the
 // full-screen note screen: read (every row) or written (a new note, or Edit on one you may edit). Notes and recordings kept
@@ -83,6 +85,7 @@ export default function VisitNotes({
   draftOwner = null,
   visit,
 }: {
+  /** Where the notes are written: a visit's id, or a trip's day of meeting notes (lib/notes/anchor.ts). */
   itemId: string;
   tripKey: string;
   initial: VisitNote[];
@@ -92,15 +95,16 @@ export default function VisitNotes({
   timeZone?: string;
   /** Staff only: the visit's day and company (fantasy_name ?? name), so a host's crop estimate can go to sys. */
   crop?: { visitDay: string; companyName: string };
-  /** One under the visit's own heading: 3 in the calendar's popover (under its h2), 5 on the trip page (under h4). */
-  headingLevel?: 3 | 5;
+  /** One under the visit's own heading: 3 in the calendar's popover (under its h2), 5 on the trip page (under h4); 4 for a day's meetings (under the day's h3). */
+  headingLevel?: 3 | 4 | 5;
   /** Whose notes and recordings are kept on this device (the server's draftOwnerOf, opaque); without it nothing is kept. */
   draftOwner?: string | null;
-  /** The visit, for the note screen's top bar: the company as the visit shows it, and its day and time. */
+  /** The visit, for the note screen's top bar: the company as the visit shows it, and its day and time. For meetings, "Meeting" and the day; each note shows its own title. */
   visit: { title: string; when: string };
 }) {
   const tone = TONES[surface];
-  const Heading = headingLevel === 5 ? "h5" : "h3";
+  const Heading = headingLevel === 5 ? "h5" : headingLevel === 4 ? "h4" : "h3";
+  const meetings = isMeetingAnchor(itemId);
   const headingId = useId();
   const [notes, setNotes] = useState(initial);
   const [writable, setWritable] = useState(canWrite);
@@ -248,7 +252,7 @@ export default function VisitNotes({
   return (
     <section aria-labelledby={headingId} className="space-y-2">
       <Heading id={headingId} className={`text-xs font-semibold uppercase tracking-wide ${tone.dim}`}>
-        Notes
+        {meetings ? "Meetings" : "Notes"}
       </Heading>
       {listed.length === 0 && !writable && <p className={`text-xs ${tone.faint}`}>No notes yet.</p>}
       {listed.length > 0 && (
@@ -275,7 +279,7 @@ export default function VisitNotes({
           className={`flex w-full items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-left text-xs font-medium ${tone.line} ${tone.dim} ${TAP}`}
         >
           <span aria-hidden="true" className="text-sm leading-none">+</span>
-          {continuing ? "Continue your note" : "Add a note"}
+          {meetings ? (continuing ? "Continue your meeting note" : "Meeting note") : continuing ? "Continue your note" : "Add a note"}
         </button>
       )}
       {showWriter && (
@@ -301,7 +305,7 @@ export default function VisitNotes({
         <NoteReader
           // Whoever may edit a note still can't where the visit isn't writable.
           note={writable ? reading : { ...reading, canEdit: false }}
-          visit={visit}
+          visit={meetings ? { title: meetingTitle(reading), when: visit.when } : visit}
           surface={surface}
           timeZone={timeZone}
           crop={crop}

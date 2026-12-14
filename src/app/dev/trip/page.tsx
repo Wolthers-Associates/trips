@@ -17,6 +17,9 @@ const SAMPLE_COMMENTS: TripComment[] = [
   { name: "Daniel Wolthers", body: "Glad you liked it. We will confirm Carpec by Friday.", rating: null, createdAt: "2026-12-03T16:05:00.000Z", isStaff: true },
 ];
 
+// A made-up trip id, for the day cards' meeting notes (kept on this browser under it; saving fails here).
+const DEV_TRIP_ID = "0d9c8b7a-6f5e-4d3c-9b2a-1f0e9d8c7b6a";
+
 // Development only: the trip page with sample data, so it can be checked without signing in or a trip.
 // By default the trip is moved so its second day is today; `?when=planned` keeps the July 2027 dates;
 // `?audience=visitor` shows a guest's version. Posting a comment calls the server and will fail here;
@@ -35,7 +38,15 @@ export default async function DevTripPage({ searchParams }: Props) {
         ? { name: "Thomas Johansson", audience: "client" as const, email: "thomas@johjoh.com" }
         : { name: "Daniel Wolthers", audience: "staff" as const };
   return (
-    <ItineraryPage trip={trip} isStaff={isStaff} account={account} theme={theme} weather={sampleWeather(trip)}>
+    <ItineraryPage
+      trip={trip}
+      isStaff={isStaff}
+      account={account}
+      theme={theme}
+      weather={sampleWeather(trip)}
+      // Staff see the Notes and Meetings parts, empty, to look at; guests and clients see the page as before.
+      {...(isStaff ? { notes: {}, noteWriter: true, draftOwner: "dev-owner", meetings: { tripId: DEV_TRIP_ID, notes: {}, writer: true } } : {})}
+    >
       <CommentsSection tripKey={trip.key} comments={SAMPLE_COMMENTS} staffName={isStaff ? "Daniel Wolthers" : null} />
     </ItineraryPage>
   );

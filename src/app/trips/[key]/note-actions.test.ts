@@ -763,3 +763,83 @@ describe("notes with an id chosen on the phone", () => {
     expect(fake.tables.company_visit_notes).toHaveLength(2);
   });
 });
+
+// Meeting notes on a trip's day (meeting-notes-on-trips design): staff only, Wolthers only unless shared with the trip.
+describe("meeting notes", () => {
+  const TRIP = "5b0c7e1e-2a7c-4c1e-9f1a-1c2d3e4f5a6b";
+  const NOTE = "8f3e2d1c-0b9a-4c8d-9e7f-6a5b4c3d2e1f";
+  const CO = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+  const DAY = "2027-07-07";
+  const anchor = `meeting:${TRIP}:${DAY}`;
+  const meetingRow = (o: Record<string, unknown> = {}) => ({
+    id: NOTE, kind: "meeting", audience: "staff", company_id: null, trip_id: TRIP, plan_item_id: null, visit_day: DAY, visit_title: "",
+    content: doc("old"), body_text: "old", template: null, share_with_host: false, author_profile_id: "u1", author_email: null,
+    author_name: "Daniel", created_at: "a", updated_at: "a", ...o,
+  });
+  function seedMeetings(notes: Record<string, unknown>[] = []) {
+    const fake = fakeAdmin({
+      trips: [{ id: TRIP, access_code: "RIC-DEC26" }],
+      companies: [{ id: CO, name: "Nestlé Brasil Ltda", fantasy_name: "Nestlé" }],
+      trip_plan_items: [],
+      company_visit_notes: notes,
+      company_visit_note_photos: [],
+      company_visit_note_recordings: [],
+    });
+    h.admin = fake.client;
+    return fake;
+  }
+
+  it("staff save a new one: on the trip's day, no visit, Wolthers only, with its title and company", async () => {
+    const fake = seedMeetings();
+    const r = await saveVisitNoteAction(anchor, { newId: NOTE, content: doc("Pricing strategy"), shareWithHost: false, meeting: { title: "  Car to   Varginha ", companyId: CO } });
+    expect(r).toEqual({ ok: true, value: { noteId: NOTE, updatedAt: expect.stringMatching(ISO) } });
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({
+      id: NOTE, kind: "meeting", audience: "staff", trip_id: TRIP, plan_item_id: null, visit_day: DAY, visit_title: "Car to Varginha",
+      company_id: CO, share_with_host: false, body_text: "Pricing strategy", author_profile_id: "u1", author_name: "Daniel",
+    });
+  });
+
+  it("shared with the trip is audience trip, never share with host; no company and no title are fine", async () => {
+    const fake = seedMeetings();
+    expect((await saveVisitNoteAction(anchor, { newId: NOTE, content: doc("Dinner"), shareWithHost: true, meeting: { title: "", companyId: null } })).ok).toBe(true);
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ audience: "trip", share_with_host: false, company_id: null, visit_title: "" });
+  });
+
+  it("an update sets who reads it, the title and the company, and nothing of a visit", async () => {
+    const fake = seedMeetings([meetingRow()]);
+    const r = await saveVisitNoteAction(anchor, { noteId: NOTE, content: doc("new"), shareWithHost: true, meeting: { title: "Dinner", companyId: CO } });
+    expect(r.ok).toBe(true);
+    const update = writes(fake.calls).find((c) => c.op === "update")!;
+    expect(Object.keys(update.payload as object).sort()).toEqual(["audience", "body_text", "company_id", "content", "updated_at", "visit_title"]);
+    expect(update.payload).toMatchObject({ audience: "trip", visit_title: "Dinner", company_id: CO });
+  });
+
+  it("a company sys doesn't have is dropped, and the note is still saved", async () => {
+    const fake = seedMeetings();
+    const r = await saveVisitNoteAction(anchor, { newId: NOTE, content: doc("x"), shareWithHost: false, meeting: { title: "x", companyId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f" } });
+    expect(r.ok).toBe(true);
+    expect(fake.tables.company_visit_notes.at(-1)).toMatchObject({ company_id: null });
+  });
+
+  it("clients can't write one, even on their own trip", async () => {
+    const fake = seedMeetings();
+    h.viewer = client;
+    h.access = { tripIds: [TRIP], companyIds: [], name: "Ann Client" };
+    expect(await saveVisitNoteAction(anchor, { newId: NOTE, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.SIGN_IN_FOR_NOTES });
+    expect(writes(fake.calls)).toEqual([]);
+  });
+
+  it("a note of another day, or a visit note, is not this day's meeting note", async () => {
+    seedMeetings([meetingRow({ visit_day: "2027-07-08" })]);
+    expect(await saveVisitNoteAction(anchor, { noteId: NOTE, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.NOTE_NOT_FOUND });
+    seedMeetings([meetingRow({ kind: "visit", plan_item_id: "i1" })]);
+    expect(await saveVisitNoteAction(anchor, { noteId: NOTE, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.NOTE_NOT_FOUND });
+  });
+
+  it("a trip that's gone, a bad day or a bad anchor is ITEM_NOT_FOUND", async () => {
+    seedMeetings();
+    for (const a of [`meeting:${CO}:${DAY}`, `meeting:${TRIP}:2027-02-30`, `meeting:nope:${DAY}`]) {
+      expect(await saveVisitNoteAction(a, { newId: NOTE, content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.ITEM_NOT_FOUND });
+    }
+  });
+});

@@ -48,6 +48,8 @@ const SAMPLE_TEXT =
 const SAMPLE: VisitNote[] = [
   {
     id: "5b0c3f0e-9c1a-4d3e-8f7a-2a1b3c4d5e6f",
+    kind: "visit",
+    meeting: null,
     planItemId: "dev-item",
     companyId: "co-cooxupe",
     content: sampleDoc(),
@@ -92,6 +94,37 @@ const SAMPLE: VisitNote[] = [
 // The same note for the trip page's section: its own id, and no recordings.
 const TRIP_SAMPLE: VisitNote[] = SAMPLE.map((n) => ({ ...n, id: "6c1d4a1f-ad2b-4e4f-9a8b-3b2c4d5e6f70", planItemId: "dev-item-trip", recordings: [] }));
 
+// A day's meeting notes on the trip page: one everyone on the trip reads, with a company, and one Wolthers only.
+const MEETING_ANCHOR = "meeting:0d9c8b7a-6f5e-4d3c-9b2a-1f0e9d8c7b6a:2026-07-06";
+const MEETINGS: VisitNote[] = [
+  {
+    ...TRIP_SAMPLE[0],
+    id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    kind: "meeting",
+    planItemId: null,
+    companyId: "co-nordic",
+    meeting: { title: "Dinner with the buyers", companyId: "co-nordic", companyName: "Nordic Roasters" },
+    content: { type: "doc", content: [para(text("They want the 17/18 screen held for the spring lots."))] },
+    text: "They want the 17/18 screen held for the spring lots.",
+    shareWithHost: true,
+    createdAt: "2026-07-06T23:10:00.000Z",
+    updatedAt: "2026-07-06T23:10:00.000Z",
+  },
+  {
+    ...TRIP_SAMPLE[0],
+    id: "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+    kind: "meeting",
+    planItemId: null,
+    companyId: null,
+    meeting: { title: "Car to Varginha", companyId: null, companyName: null },
+    content: { type: "doc", content: [para(text("Price strategy for Thursday: start at 1,480, hold above 1,450."))] },
+    text: "Price strategy for Thursday: start at 1,480, hold above 1,450.",
+    shareWithHost: false,
+    createdAt: "2026-07-06T20:30:00.000Z",
+    updatedAt: "2026-07-06T20:30:00.000Z",
+  },
+];
+
 // Development only: one visit's Notes section with sample data, to look at the note screen and Record without
 // signing in or a database. Saving and uploading fail here (no session); recordings then wait on this browser.
 export default function DevNotesPage() {
@@ -127,6 +160,20 @@ export default function DevNotesPage() {
           timeZone="America/Sao_Paulo"
           draftOwner="dev-owner"
           visit={{ title: "Cooxupé", when: "Tue 6 Jul · 14:00–16:30" }}
+        />
+      </div>
+      {/* A day's meeting notes, as at the foot of a day card on the trip page. */}
+      <div className="mx-auto mt-6 max-w-md rounded-xl border border-it-line bg-it-card p-4 text-it-ink">
+        <VisitNotes
+          itemId={MEETING_ANCHOR}
+          tripKey="JOH-JUL27"
+          initial={MEETINGS}
+          canWrite
+          surface="trip"
+          timeZone="America/Sao_Paulo"
+          draftOwner="dev-owner"
+          headingLevel={4}
+          visit={{ title: "Meeting", when: "Tuesday, July 6" }}
         />
       </div>
     </main>

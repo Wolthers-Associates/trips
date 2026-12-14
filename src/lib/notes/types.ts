@@ -35,13 +35,29 @@ export interface NoteRecording {
   status: TranscriptStatus;
 }
 
+/** What a meeting note says about itself; a visit note has none (its visit says it). */
+export interface MeetingInfo {
+  /** What the meeting was ("Dinner with the buyers"); empty for none, shown as "Meeting". */
+  title: string;
+  /** Who it was with: a company in sys, or none (a talk between ourselves). */
+  companyId: string | null;
+  /** The company's name as the planner shows it; null with no company. */
+  companyName: string | null;
+}
+
 export interface VisitNote {
   id: string;
+  /** A note on a company visit, or a meeting note on a trip's day (meeting-notes-on-trips design). */
+  kind: "visit" | "meeting";
   planItemId: string | null;
-  companyId: string;
+  /** The visited company; a meeting note's company, or null. */
+  companyId: string | null;
+  /** A meeting note's title and company; null on a visit note. */
+  meeting: MeetingInfo | null;
   content: NoteDoc;
   text: string;
   template: string | null;
+  /** A visit note: shared with the host. A meeting note: open to everyone on the trip (off: Wolthers only). */
   shareWithHost: boolean;
   authorName: string;
   mine: boolean;

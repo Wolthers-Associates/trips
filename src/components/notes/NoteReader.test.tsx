@@ -25,6 +25,8 @@ const doc = (text: string): NoteDoc => ({ type: "doc", content: [{ type: "paragr
 
 const note = (extra: Partial<VisitNote> = {}): VisitNote => ({
   id: "n1",
+  kind: "visit",
+  meeting: null,
   planItemId: "i1",
   companyId: "c1",
   content: doc("Harvest ends in July"),
