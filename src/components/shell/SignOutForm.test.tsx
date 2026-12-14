@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ count: vi.fn(), clearNotes: vi.fn() }));
+const h = vi.hoisted(() => ({ count: vi.fn(), clearNotes: vi.fn(), notes: vi.fn() }));
 vi.mock("@/lib/notes/recording-queue", () => ({ recordingsOnDevice: h.count }));
-vi.mock("@/lib/notes/note-store", () => ({ clearSavedNotes: h.clearNotes }));
+vi.mock("@/lib/notes/note-store", () => ({ clearSavedNotes: h.clearNotes, notesOnDevice: h.notes }));
 
 import SignOutForm from "./SignOutForm";
 
@@ -21,6 +21,8 @@ beforeEach(() => {
   h.count.mockReset();
   h.clearNotes.mockReset();
   h.clearNotes.mockResolvedValue(undefined);
+  h.notes.mockReset();
+  h.notes.mockResolvedValue(0);
 });
 afterEach(() => {
   cleanup();
@@ -132,5 +134,101 @@ describe("SignOutForm", () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(h.count).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SignOutForm: notes waiting on this device", () => {
+  it("asks about notes that haven't uploaded, in the singular and the plural", async () => {
+    h.count.mockResolvedValue(0);
+    h.notes.mockResolvedValue(1);
+    confirm.mockReturnValue(false);
+    signOut();
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "1 note from this device hasn't uploaded yet. It stays on this device until you sign in again. Sign out anyway?",
+      ),
+    );
+    h.notes.mockResolvedValue(3);
+    signOut();
+    await waitFor(() =>
+      expect(confirm).toHaveBeenLastCalledWith(
+        "3 notes from this device haven't uploaded yet. They stay on this device until you sign in again. Sign out anyway?",
+      ),
+    );
+    expect(submit).not.toHaveBeenCalled();
+    expect(h.clearNotes).not.toHaveBeenCalled();
+    expect(localStorage.getItem(DRAFT)).toBe("{}");
+  });
+
+  it("asks one question about notes and recordings together", async () => {
+    h.count.mockResolvedValue(2);
+    h.notes.mockResolvedValue(1);
+    confirm.mockReturnValue(false);
+    signOut();
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        "1 note and 2 recordings from this device haven't uploaded yet. They stay on this device until you sign in again. Sign out anyway?",
+      ),
+    );
+    h.count.mockResolvedValue(1);
+    h.notes.mockResolvedValue(4);
+    confirm.mockReturnValue(true);
+    signOut();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenLastCalledWith(
+      "4 notes and 1 recording from this device haven't uploaded yet. They stay on this device until you sign in again. Sign out anyway?",
+    );
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts notes and recordings at the same time, each under the same 2 seconds", async () => {
+    vi.useFakeTimers();
+    h.count.mockResolvedValue(1);
+    h.notes.mockReturnValue(new Promise(() => {}));
+    confirm.mockReturnValue(true);
+    signOut();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(confirm).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    // Notes couldn't say in time: the question covers what is known.
+    expect(confirm).toHaveBeenCalledWith(
+      "1 recording from this phone hasn't uploaded yet. It stays on this phone until you sign in again. Sign out anyway?",
+    );
+    expect(h.count).toHaveBeenCalledTimes(1);
+    expect(h.notes).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs out without asking when the device can't say how many notes wait", async () => {
+    h.count.mockResolvedValue(0);
+    h.notes.mockRejectedValue(new Error("NO_STORAGE"));
+    signOut();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("waits for the uploaded copies to go before the page leaves", async () => {
+    h.count.mockResolvedValue(0);
+    let cleared: () => void = () => {};
+    h.clearNotes.mockReturnValue(new Promise<void>((resolve) => (cleared = resolve)));
+    signOut();
+    await waitFor(() => expect(h.clearNotes).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(submit).not.toHaveBeenCalled();
+    cleared();
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  });
+
+  it("never hangs on clearing them: after 2 seconds it signs out all the same", async () => {
+    vi.useFakeTimers();
+    h.count.mockResolvedValue(0);
+    h.clearNotes.mockReturnValue(new Promise(() => {}));
+    signOut();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.clearNotes).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(submit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import SaveState, { deviceName } from "./SaveState";
+import SaveState, { deviceName, needsAnswer } from "./SaveState";
 import type { SaveStatus } from "@/lib/notes/use-note-session";
 
 const show = (status: SaveStatus, message: string | null = null, handlers = { onKeepMine: vi.fn(), onLoadTheirs: vi.fn() }) =>
@@ -32,6 +32,20 @@ describe("SaveState", () => {
   it("says Not saved yet when nothing keeps it", () => {
     const { container } = show("not-kept");
     expect(container).toHaveTextContent("Not saved yet · no signal");
+  });
+
+  it("cuts the short lines off with an ellipsis rather than push what follows them", () => {
+    for (const status of ["saving", "saved", "on-device", "not-kept"] as const) {
+      const { container, unmount } = show(status);
+      expect((container.firstElementChild as HTMLElement).className.split(" ")).toEqual(expect.arrayContaining(["block", "truncate"]));
+      unmount();
+    }
+  });
+
+  it("says which lines need an answer, and so their own row: a conflict and a refusal", () => {
+    expect((["idle", "saving", "saved", "on-device", "not-kept", "empty"] as const).map(needsAnswer)).toEqual([false, false, false, false, false, false]);
+    expect(needsAnswer("conflict")).toBe(true);
+    expect(needsAnswer("refused")).toBe(true);
   });
 
   it("shows nothing for idle and empty", () => {

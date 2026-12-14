@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isMeetingAnchor } from "@/lib/notes/anchor";
 import { docText } from "@/lib/notes/doc";
-import { deletePrompt } from "@/lib/notes/format";
+import { closeRefusedPrompt, deletePrompt } from "@/lib/notes/format";
 import { dropLive } from "@/lib/notes/live-store";
 import { dropStoredNote } from "@/lib/notes/note-store";
 import { waitingParts } from "@/lib/notes/recording-queue";
@@ -27,7 +27,7 @@ import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
 import NoteScreen from "./NoteScreen";
 import NoteTypeMenu from "./NoteTypeMenu";
 import RecordButton from "./RecordButton";
-import SaveState from "./SaveState";
+import SaveState, { needsAnswer } from "./SaveState";
 import SectionChips from "./SectionChips";
 import SectionList from "./SectionList";
 import { TAP, TONES, type NotesSurface } from "./tone";
@@ -44,8 +44,9 @@ export const AUDIENCES = [
 // Writes a note, new or saved, on the full-screen note screen. There is no Save: the session (useNoteSession) keeps
 // every change on the device at once and sends it a few seconds later, and the top bar says where the note stands.
 // Done and Close are the only ways out (Escape is Close), and both end the same way: a take in progress stops, the
-// note is sent now, and only then does the screen go. That matters most where the hook holds the note in memory
-// (nobody to keep for, or a device that can't keep): a screen that went away inside the wait would drop it.
+// note is sent now, and the screen goes once the send has answered, or after CLOSE_WAIT_MS when the device holds the
+// note (the send then finishes behind it). Where the hook holds the note in memory (nobody to keep for, or a device
+// that can't keep) the screen waits for the send, however long: a screen that went away inside the wait would drop it.
 // A new note has its id from the moment it opens (a recording made with no signal needs a note to belong to); the
 // writer is never remounted when the server gets the note, so what is being typed stays under the cursor.
 export default function NoteWriter({
@@ -58,6 +59,7 @@ export default function NoteWriter({
   crop,
   onClose,
   onChanged,
+  onReload,
   onLinksExpired,
   onDeleted,
   onNoteId,
@@ -78,6 +80,8 @@ export default function NoteWriter({
   /** After Done or Close; the caller reloads. */
   onClose(): void;
   onChanged(): void;
+  /** Fetches the notes again, resolving whether it worked ("Load that version" waits for it); else onChanged is used. */
+  onReload?(): Promise<boolean>;
   /** A photo's link no longer loads: reload the notes with fresh links. */
   onLinksExpired?(): void;
   onDeleted(noteId: string): void;
@@ -116,6 +120,8 @@ export default function NoteWriter({
   const hasMedia = madeMedia || (note?.photos.length ?? 0) > 0 || (note?.recordings.length ?? 0) > 0 || visitWaiting.some((p) => p.noteId === heldId);
   const session = useNoteSession({ owner, itemId, note, hasMedia });
   const { noteId, doc, ready } = session;
+  // Nothing on the page changes while the screen closes, or while their version loads after "Load that version".
+  const frozen = leaving || session.loadingTheirs;
   useEffect(() => {
     if (!ready) return;
     setHeldId(noteId);
@@ -143,7 +149,7 @@ export default function NoteWriter({
   // this render hasn't seen. Only without an editor yet does the session get it directly: never both. Nothing
   // happens before the note has opened (the session ignores it too) or while the screen is closing.
   function replace(make: (current: NoteDoc) => NoteDoc) {
-    if (!ready || leaving) return;
+    if (!ready || frozen) return;
     if (editorHandle.current) editorHandle.current.replaceDoc(make);
     else session.setDoc(make(doc));
   }
@@ -151,13 +157,13 @@ export default function NoteWriter({
   // An empty note takes the type's whole text; a written one only the sections it lacks, and nothing written changes.
   function pick(id: string) {
     const t = templateById(id);
-    if (!t || !ready || leaving) return;
+    if (!t || !ready || frozen) return;
     replace((current) => applyType(current, t));
     session.setTemplate(t.id);
   }
 
   function addSection(kind: SectionKind) {
-    if (!ready || leaving) return;
+    if (!ready || frozen) return;
     if (kind.blocks === null) return setCropOpen(true);
     let first = 0;
     replace((current) => {
@@ -195,7 +201,7 @@ export default function NoteWriter({
     sections,
     current,
     surface,
-    editable: !leaving,
+    editable: !frozen,
     onGo: (i: number) => editorHandle.current?.goToBlock(sections[i].from),
     onMove: (from: number, to: number) => moveBy(from, to, sections[from]?.title),
   };
@@ -230,14 +236,23 @@ export default function NoteWriter({
   /**
    * Sends the note and says whether the screen may go. The session says what is left unsent after the send, and that
    * decides: saved, or nothing left, or the device holds it: go. Only a note the device can't hold (memory-only) asks.
-   * A blank note with nothing in it leaves nothing on the device; a new blank note whose recordings wait on this
-   * device keeps its blank copy, so "Continue your note" reopens it under the same id and later recordings and text
-   * stay one note.
+   * A send with no answer within CLOSE_WAIT_MS goes on behind the screen when the device holds the note (the session
+   * waits longer only for a note in memory). A blank note with nothing in it leaves nothing on the device; a new blank
+   * note whose recordings wait on this device keeps its blank copy, so "Continue your note" reopens it under the same
+   * id and later recordings and text stay one note.
    */
   async function settle(): Promise<boolean> {
-    const out = await session.flush();
+    const out = await session.flushForClose();
     if (out.kind === "saved") return true;
-    if (out.kind === "conflict" || out.kind === "refused") return false; // the top bar says why, with the choices
+    // A conflict keeps the screen: the top bar has the choices.
+    if (out.kind === "conflict") return false;
+    // A refusal that won't clear (signed out, the visit gone from the plan) would hold the screen for good: with the
+    // note on the device, the person may leave after a question that gives the reason. Held in memory only, closing
+    // would lose it, so the screen stays and the top bar says why.
+    if (out.kind === "refused") {
+      if (out.left === "memory-only") return false;
+      return out.left === "nothing" || window.confirm(closeRefusedPrompt(out.message));
+    }
     if (docText(latest.current.doc) === "") {
       const recordingsHere = owner !== null && (await waitingParts(owner, { noteId: out.noteId })).length > 0;
       if (!latest.current.onServer && recordingsHere) {
@@ -249,6 +264,7 @@ export default function NoteWriter({
         return true;
       }
     }
+    if (out.kind === "sending") return true;
     return out.left !== "memory-only" || window.confirm(NOT_KEPT);
   }
 
@@ -302,7 +318,7 @@ export default function NoteWriter({
   if (!wide && ready) {
     // Below 900 px the top bar has no room for these. Not before the note has opened: they would change a note whose
     // saved copy on this device has not been read yet.
-    if (!leaving) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
+    if (!frozen) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
     if (isMeeting) {
       AUDIENCES.forEach((a, i) =>
         moreItems.push({ label: a.label, checked: session.shareWithHost === a.trip, radio: true, heading: i === 0 ? "Who can read" : undefined, onSelect: () => session.setShareWithHost(a.trip) }),
@@ -312,10 +328,10 @@ export default function NoteWriter({
     }
   }
   if (canDelete) moreItems.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
-  const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={leaving} />;
+  const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={frozen} />;
   const share = (
     <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
-      <input type="checkbox" checked={session.shareWithHost} disabled={!ready} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
+      <input type="checkbox" checked={session.shareWithHost} disabled={!ready || session.loadingTheirs} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
       Share with host
     </label>
   );
@@ -324,7 +340,7 @@ export default function NoteWriter({
     <select
       aria-label="Who can read"
       value={session.shareWithHost ? "trip" : "staff"}
-      disabled={!ready || leaving}
+      disabled={!ready || frozen}
       onChange={(e) => session.setShareWithHost(e.target.value === "trip")}
       className={`rounded-md border px-2 py-1 text-xs ${tone.field} ${TAP}`}
     >
@@ -337,13 +353,14 @@ export default function NoteWriter({
   );
   // What the top bar calls the note: a meeting note by its title as it is typed, once it has one.
   const heading = isMeeting ? session.meeting?.title.trim() || visit.title : visit.title;
+  const asking = needsAnswer(session.status);
   const saveLine = (
     <SaveState
       status={session.status}
       message={session.message}
       surface={surface}
       onKeepMine={() => void session.keepMine()}
-      onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
+      onLoadTheirs={() => void session.loadTheirs(onReload ?? (async () => (onChanged(), true)))}
     />
   );
   const cropLine = crop && note?.cropEstimate && (
@@ -386,17 +403,23 @@ export default function NoteWriter({
       onClose={() => void leave("close")}
       closeDisabled={busy}
       // From 900 px the bar reads: the note type, Share with host, the save line, then Done and More; below that the first two are in More.
+      // A conflict or a refusal has its own row under the bar at every width: in the bar it would push Done and More off.
       status={
         wide ? (
-          <div className="flex items-center gap-3">
-            {ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
-            {ready && (isMeeting ? audience : share)}
-            {saveLine}
+          <div className="flex min-w-0 items-center gap-3">
+            {ready && (
+              <div className="flex-none">
+                <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={frozen} />
+              </div>
+            )}
+            {ready && <div className="flex-none whitespace-nowrap">{isMeeting ? audience : share}</div>}
+            {!asking && <div className="min-w-0">{saveLine}</div>}
           </div>
-        ) : (
+        ) : asking ? null : (
           saveLine
         )
       }
+      notice={asking ? saveLine : undefined}
       side={wide && ready ? <SectionList {...sectionProps} add={add} /> : undefined}
       aside={wide && ready && hasLive && liveShown ? panel(false) : undefined}
       overlay={
@@ -477,8 +500,8 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
-          {isMeeting && ready && session.meeting && <MeetingDetails value={session.meeting} onChange={session.setMeeting} surface={surface} disabled={leaving} />}
-          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} fill />
+          {isMeeting && ready && session.meeting && <MeetingDetails value={session.meeting} onChange={session.setMeeting} surface={surface} disabled={frozen} />}
+          <LazyNoteEditor value={doc} onChange={edit} editable={!frozen} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} fill />
           <NotePhotos
             noteId={session.onServer ? noteId : null}
             photos={note?.photos ?? []}

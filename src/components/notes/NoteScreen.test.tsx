@@ -124,12 +124,42 @@ describe("NoteScreen", () => {
       expect(holder.nextElementSibling).toContainElement(screen.getByRole("button", { name: "Save" }));
     });
 
+    it("may shrink in the bar, so Done and More never leave the screen", () => {
+      render(<Screen status={line("on-device")} />);
+      const holder = screen.getByRole("dialog", { name: "Note on Cooxupé" }).querySelector("[data-note-status]") as HTMLElement;
+      const classes = holder.className.split(" ");
+      expect(classes).toContain("min-w-0");
+      expect(classes).not.toContain("sm:flex-none");
+      // The actions never shrink.
+      expect((holder.nextElementSibling as HTMLElement).className.split(" ")).toContain("flex-none");
+    });
+
     it("adds nothing to the screen while the note is idle", () => {
       render(<Screen status={line("idle")} />);
       const holder = screen.getByRole("dialog", { name: "Note on Cooxupé" }).querySelector("[data-note-status]") as HTMLElement;
       expect(holder).toBeEmptyDOMElement();
       expect(holder.className.split(" ")).toContain("empty:hidden");
     });
+  });
+
+  it("puts a notice on its own full-width row under the bar's row, at every width, still in the top bar", () => {
+    render(<Screen notice={<span>This note was changed on another device.</span>} status={<span>Saved</span>} />);
+    const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });
+    const notice = dialog.querySelector("[data-note-notice]") as HTMLElement;
+    const row = (dialog.querySelector("[data-note-status]") as HTMLElement).parentElement as HTMLElement;
+    expect(notice).toHaveTextContent("This note was changed on another device.");
+    expect(row).not.toContainElement(notice);
+    expect(row.parentElement).toContainElement(notice);
+    expect(row.nextElementSibling).toBe(notice);
+    // Nothing hides or moves it at any width (only its padding follows the bar's).
+    expect(notice.className).not.toMatch(/(^|\s)\S+:(hidden|block|flex|inline|order-|basis-)/);
+    expect(notice.className.split(" ")).not.toContain("hidden");
+    expect(notice.className.split(" ")).toContain("w-full");
+  });
+
+  it("has no notice row unless it is given one", () => {
+    render(<Screen status={<span>Saved</span>} />);
+    expect(screen.getByRole("dialog", { name: "Note on Cooxupé" }).querySelector("[data-note-notice]")).toBeNull();
   });
 
   it("uses the trip page's colours on the trip surface", () => {

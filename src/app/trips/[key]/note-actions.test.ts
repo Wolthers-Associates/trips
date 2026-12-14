@@ -17,7 +17,8 @@ vi.mock("@/lib/auth/client-access", () => ({
 
 import { revalidatePath } from "next/cache";
 import { MESSAGES } from "./action-helpers";
-import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction, setTranscriptAction } from "./note-actions";
+import { createHash } from "node:crypto";
+import { addCropEstimateAction, deletePhotoAction, deleteVisitNoteAction, photoUploadsAction, saveVisitNoteAction as saveAs, setTranscriptAction } from "./note-actions";
 
 import type { FakeCall } from "@/test/fake-admin";
 const writes = (calls: FakeCall[]) => calls.filter((c) => c.op !== "select");
@@ -26,6 +27,15 @@ const ownClientNote = {
   content: { type: "doc", content: [{ type: "paragraph" }] }, body_text: "mine", template: null, share_with_host: false,
   author_profile_id: null, author_email: "ann@x.com", author_name: "Ann", created_at: "a", updated_at: "a",
 };
+
+/** Whose notes these are on the device (draftOwnerOf), for whoever h.viewer is now. */
+const ownerOf = (who: string) => createHash("sha256").update(who).digest("hex").slice(0, 16);
+function ownerNow(): string {
+  const v = h.viewer as { kind: string; profileId?: string; email?: string };
+  return v.kind === "staff" ? ownerOf(`staff:${v.profileId}`) : ownerOf(`client:${(v.email ?? "").trim().toLowerCase()}`);
+}
+/** A save as the device makes it: with the signed-in person as the note's owner on the device. */
+const saveVisitNoteAction = (itemId: string, input: Parameters<typeof saveAs>[1]) => saveAs(itemId, { owner: ownerNow(), ...input });
 
 const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 const staff = { kind: "staff", profileId: "u1", name: "Daniel", email: "d@w.com" };
@@ -159,6 +169,31 @@ describe("saveVisitNoteAction: create", () => {
   });
 });
 
+describe("saveVisitNoteAction: whose note it is on the device", () => {
+  it("refuses a save whose owner isn't the one signed in (a tab left open as someone else), and writes nothing", async () => {
+    const fake = seed();
+    const refused = { ok: false, error: MESSAGES.NOT_THIS_PERSON };
+    expect(await saveAs("i1", { owner: ownerOf("staff:u2"), content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(await saveAs("i1", { owner: ownerOf("staff:u2"), noteId: "n1", content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(await saveAs("i1", { content: doc("x"), shareWithHost: false })).toEqual(refused);
+    expect(writes(fake.calls)).toEqual([]);
+    expect(fake.tables.company_visit_notes).toHaveLength(2);
+  });
+
+  it("takes it from the person it belongs to, staff or client", async () => {
+    seed();
+    expect((await saveAs("i1", { owner: ownerOf("staff:u1"), content: doc("x"), shareWithHost: false })).ok).toBe(true);
+    h.viewer = client;
+    expect((await saveAs("i1", { owner: ownerOf("client:ann@x.com"), content: doc("x"), shareWithHost: false })).ok).toBe(true);
+  });
+
+  it("still asks for a sign-in first", async () => {
+    seed();
+    h.viewer = { kind: "public" };
+    expect(await saveAs("i1", { owner: "x", content: doc("x"), shareWithHost: false })).toEqual({ ok: false, error: MESSAGES.SIGN_IN_FOR_NOTES });
+  });
+});
+
 describe("saveVisitNoteAction: edit", () => {
   it("updates content, text, sharing and updated_at only", async () => {
     const fake = seed();
@@ -272,6 +307,48 @@ describe("saveVisitNoteAction: edit", () => {
       expect((await saveVisitNoteAction("i1", input({}))).ok).toBe(true);
       expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: null }))).ok).toBe(true);
       expect(writes(fake.calls)).toHaveLength(2);
+    });
+
+    it("takes a save the row already holds: its answer was lost, so the device's base is old", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      // As jsonb gives it back: the keys in another order.
+      row.content = { content: [{ content: [{ text: "mine", type: "text" }], type: "paragraph" }], type: "doc" };
+      // Neither the type nor Share with host is compared.
+      row.template = "swot";
+      row.share_with_host = true;
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base }))).ok).toBe(true);
+      expect(writes(fake.calls)).toHaveLength(1);
+    });
+
+    it("takes a save when the row holds the earlier try whose answer never came, cleaned as any document is", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      row.content = doc("first try");
+      const earlier = { type: "doc", content: [{ type: "paragraph", junk: true, content: [{ type: "text", text: "first try", marks: [{ type: "nope" }] }] }] };
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: earlier }))).ok).toBe(true);
+      expect(row.body_text).toBe("mine");
+      expect(row.content).toEqual(doc("mine"));
+    });
+
+    it("still refuses when the row holds neither: someone else changed it", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      row.content = doc("theirs");
+      expect(await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: doc("first try") }))).toEqual({ ok: false, error: MESSAGES.NOTE_CHANGED_ELSEWHERE });
+      expect(await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: "junk" }))).toEqual({ ok: false, error: MESSAGES.NOTE_CHANGED_ELSEWHERE });
+      expect(writes(fake.calls)).toEqual([]);
+    });
+
+    it("checks authorship before it looks at what the row holds", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[1];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      expect(await saveVisitNoteAction("i1", { noteId: "n2", content: doc("theirs"), shareWithHost: false, baseUpdatedAt: base, unanswered: doc("theirs") })).toEqual({ ok: false, error: MESSAGES.NOT_NOTE_AUTHOR });
+      expect(writes(fake.calls)).toEqual([]);
     });
 
     it("still checks authorship before the conflict", async () => {

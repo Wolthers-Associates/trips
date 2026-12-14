@@ -3,7 +3,8 @@
 import { getViewer } from "@/lib/auth/viewer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canDeleteNote, canEditNote, readerFor } from "@/lib/notes/access";
-import { cleanDoc, docText, EMPTY_DOC } from "@/lib/notes/doc";
+import { cleanDoc, docText, EMPTY_DOC, sameDoc } from "@/lib/notes/doc";
+import { draftOwnerOf } from "@/lib/notes/draft-owner";
 import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
 import { noteHasMedia } from "@/lib/notes/note-rows";
@@ -40,10 +41,17 @@ export async function saveVisitNoteAction(
     baseUpdatedAt?: string | null;
     /** Save over a note changed elsewhere. */
     keepMine?: boolean;
+    /** The document of this device's last try whose answer never came: the row may already hold it. */
+    unanswered?: unknown;
+    /** Whose note this is on the device (draftOwnerOf when it was written). */
+    owner?: string;
   },
 ): Promise<ActionResult<{ noteId: string; updatedAt: string }>> {
   return attempt(async () => {
     const reader = await requireReader();
+    // A tab left open after someone else signed in on this phone would otherwise save the first person's note as
+    // the second person. Same check as recordings: the note goes up only while its owner is the one signed in.
+    if (typeof input.owner !== "string" || input.owner !== draftOwnerOf(reader)) throw new Error("NOT_THIS_PERSON");
     const admin = createAdminClient();
 
     const place = await placeFor(anchor);
@@ -64,7 +72,7 @@ export async function saveVisitNoteAction(
     if (targetId) {
       const { data: note, error } = await admin
         .from("company_visit_notes")
-        .select(`${PLACE_COLUMNS}, template, updated_at`)
+        .select(`${PLACE_COLUMNS}, template, updated_at, content`)
         .eq("id", targetId)
         .maybeSingle();
       if (error) throw new Error(`Note read failed: ${error.message}`);
@@ -77,7 +85,13 @@ export async function saveVisitNoteAction(
         // Compared as instants: the database writes "+00:00", the browser sends "Z" and milliseconds.
         if (typeof input.baseUpdatedAt === "string" && !input.keepMine) {
           const base = Date.parse(input.baseUpdatedAt);
-          if (Number.isNaN(base) || Date.parse(note.updated_at as string) > base) throw new Error("NOTE_CHANGED_ELSEWHERE");
+          if (Number.isNaN(base) || Date.parse(note.updated_at as string) > base) {
+            // Unless the row holds what this device sent: this save, or a try whose answer never reached it, moved
+            // updated_at, so the old base is its own and no other device changed the note. By value, as jsonb keeps
+            // no key order; the type and Share with host are not compared.
+            const earlier = input.unanswered === undefined ? null : cleanDoc(input.unanswered);
+            if (!sameDoc(note.content, doc) && !(earlier && sameDoc(note.content, earlier))) throw new Error("NOTE_CHANGED_ELSEWHERE");
+          }
         }
         // A valid template given replaces the note's: the writer may switch it later. An unknown one leaves it as it was.
         const template = typeof input.template === "string" && templateById(input.template) ? { template: input.template } : {};

@@ -7,7 +7,7 @@ import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
 import * as noteStore from "@/lib/notes/note-store";
 import { keepNote, storedNote, storedNotes, type StoredNote } from "@/lib/notes/note-store";
-import { forgetMoves } from "@/lib/notes/note-sync";
+import { CLOSE_WAIT_MS, forgetMoves } from "@/lib/notes/note-sync";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 
 const h = vi.hoisted(() => ({
@@ -339,7 +339,7 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
     expect(h.save).toHaveBeenCalledTimes(1);
     const sent = h.save.mock.calls[0][1];
-    expect(sent).toEqual({ newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(sent).toEqual({ newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     // Its copy on the device is the server's version, no longer waiting to go.
     expect((await storedNote(OWNER, sent.newId))?.dirty).toBe(false);
   });
@@ -350,7 +350,7 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
     const [item, sent] = h.save.mock.calls[0];
     expect(item).toBe("i1");
-    expect(sent).toMatchObject({ noteId: SERVER_ID, baseUpdatedAt: STAMP, shareWithHost: false, template: null });
+    expect(sent).toMatchObject({ noteId: SERVER_ID, baseUpdatedAt: STAMP, shareWithHost: false, template: null, owner: OWNER });
     expect(sent).not.toHaveProperty("newId");
     expect(JSON.stringify(sent.content)).toContain("Saved text");
     expect(JSON.stringify(sent.content)).toContain("and more");
@@ -398,6 +398,35 @@ describe("NoteWriter: Done and Close", () => {
     expect(await storedNotes(OWNER, { dirty: true })).toHaveLength(1);
   });
 
+  it("with no answer, Done closes within CLOSE_WAIT_MS with the note on the device, and the send lands behind it", async () => {
+    let answer!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const confirm = vi.spyOn(window, "confirm");
+    await typed("At the farm");
+    const pressed = Date.now();
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1), { timeout: CLOSE_WAIT_MS + 2_000 });
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
+    expect(confirm).not.toHaveBeenCalled();
+    const [copy] = await storedNotes(OWNER, { dirty: true });
+    expect(copy.doc).toEqual(doc(p("At the farm")));
+    // The send was never given up: it lands, and the device's copy is the server's.
+    await act(async () => answer({ ok: true, value: { noteId: copy.noteId, updatedAt: STAMP } }));
+    await waitFor(async () => expect(await storedNotes(OWNER, { dirty: true })).toEqual([]));
+  });
+
+  it("a note held in memory only still waits for its send, past CLOSE_WAIT_MS", async () => {
+    let answer!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await typed("At the farm", { draftOwner: null });
+    done();
+    await new Promise((r) => setTimeout(r, CLOSE_WAIT_MS + 300));
+    expect(spies.onClose).not.toHaveBeenCalled();
+    expect(top("Done")).toBeDisabled();
+    await act(async () => answer({ ok: true, value: { noteId: PLANNED, updatedAt: STAMP } }));
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+  }, 10_000);
+
   it("a note the device can't keep, not sent, asks before Close lets it go", async () => {
     h.save.mockRejectedValue(new TypeError("Failed to fetch"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -412,12 +441,37 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("a refusal keeps the screen open and says why", async () => {
+  it("a refusal that won't clear: Close asks, with the reason, and lets the note go; it stays on the device", async () => {
+    const SIGN_IN = "Sign in to write notes.";
+    h.save.mockResolvedValue({ ok: false, error: SIGN_IN });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await typed("Notes from the farm");
+    fireEvent.click(top("Close"));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(`${SIGN_IN} Your note is kept on this device. Close it anyway?`));
+    // Cancel: the screen stays, and says why.
+    expect(spies.onClose).not.toHaveBeenCalled();
+    expect(await screen.findByText(SIGN_IN)).toBeInTheDocument();
+    await waitFor(() => expect(top("Close")).toBeEnabled());
+    // Escape asks the same, and so does Done; yes lets it go.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(top("Done")).toBeEnabled());
+    confirm.mockReturnValue(true);
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect((await storedNotes(OWNER, { dirty: true }))[0]?.doc).toEqual(doc(p("Notes from the farm")));
+  });
+
+  it("a refusal for a note held in memory only keeps the screen open and says why", async () => {
     h.save.mockResolvedValue({ ok: false, error: "Keep a note under 20,000 characters." });
-    await typed("Too long");
+    const confirm = vi.spyOn(window, "confirm");
+    await typed("Too long", { draftOwner: null });
     done();
     expect(await screen.findByText("Keep a note under 20,000 characters.")).toBeInTheDocument();
+    await waitFor(() => expect(top("Done")).toBeEnabled());
     expect(spies.onClose).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("an empty answer with text on screen drops nothing: the device holds it, so the screen goes", async () => {
@@ -466,8 +520,37 @@ describe("NoteWriter: Done and Close", () => {
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     expect(order).toEqual(["save", "closed"]);
+  });
+
+  it("Load that version: read-only until their version is on screen; a failed reload leaves it editable, the choices still there", async () => {
+    h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
+    let answer: (ok: boolean) => void = () => {};
+    const onReload = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const view = await typed(" and more", { note: serverNote(), onReload });
+    done();
+    await screen.findByText(CHANGED_ELSEWHERE);
+    await waitFor(() => expect(top("Done")).toBeEnabled());
+    fireEvent.click(within(screenEl()).getByRole("button", { name: "Load that version" }));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    // Read-only: the note is no longer a text field.
+    await waitFor(() => expect(within(screenEl()).queryByRole("textbox", { name: "Note" })).toBeNull());
+    expect(screenEl().querySelector('[contenteditable="true"]')).toBeNull();
+    // The reload fails: editable again, and the conflict is still there to answer.
+    await act(async () => answer(false));
+    await waitFor(async () => expect(await box()).toHaveAttribute("contenteditable", "true"));
+    expect(within(screenEl()).getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+    expect((await storedNote(OWNER, SERVER_ID))?.dirty).toBe(true);
+    // Tried again, and their version comes: it shows, and the device's copy goes.
+    fireEvent.click(within(screenEl()).getByRole("button", { name: "Load that version" }));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(2));
+    view.again({ note: serverNote({ content: doc(p("Their text")), updatedAt: "2027-07-09T11:00:00.000Z" }), onReload });
+    await act(async () => answer(true));
+    await waitFor(() => expect(screen.queryByText(CHANGED_ELSEWHERE)).toBeNull());
+    expect(await box()).toHaveTextContent("Their text");
+    await waitFor(async () => expect(await box()).toHaveAttribute("contenteditable", "true"));
+    expect(await storedNote(OWNER, SERVER_ID)).toBeNull();
   });
 
   it("after Load that version, Done closes without asking and sends nothing", async () => {
@@ -549,7 +632,7 @@ describe("NoteWriter: photos", () => {
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalledWith("n/ph1.jpg", "tok", expect.any(Blob)));
     expect(h.save).toHaveBeenCalledTimes(1);
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Whiteboard")), shareWithHost: false, template: null, expectPhotos: true });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Whiteboard")), shareWithHost: false, template: null, owner: OWNER, expectPhotos: true });
     const planned = h.save.mock.calls[0][1].newId;
     expect(h.uploads).toHaveBeenCalledWith(planned, [{ width: 1200, height: 900 }]);
     // The list is told, and a second photo needs no second creation.
@@ -564,7 +647,7 @@ describe("NoteWriter: photos", () => {
     await box();
     fireEvent.change(fileInput(), { target: { files: [file] } });
     await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc({ type: "paragraph" }), shareWithHost: false, template: null, expectPhotos: true });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc({ type: "paragraph" }), shareWithHost: false, template: null, owner: OWNER, expectPhotos: true });
   });
 
   it("holds Done and Close while photos are uploading, and frees them after", async () => {
@@ -924,7 +1007,7 @@ describe("NoteWriter: opening", () => {
     expect(await screen.findByText(/Saved on this .* · uploads when there's signal/)).toBeInTheDocument();
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
-    expect(h.save.mock.calls[0][1]).toEqual({ newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
+    expect(h.save.mock.calls[0][1]).toEqual({ newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER });
   });
 
   it("adopts a draft an older version kept in localStorage", async () => {
@@ -1158,6 +1241,33 @@ describe("NoteWriter: sections", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toBeInTheDocument();
   });
 
+  it("a conflict has its own row under the top bar at every width, with its two buttons; Done stays in the bar", async () => {
+    h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
+    for (const width of [1024, 390]) {
+      viewport(width);
+      const view = await typed(" and more", { note: serverNote() });
+      done();
+      const line = await within(screenEl()).findByText(CHANGED_ELSEWHERE);
+      const notice = screenEl().querySelector("[data-note-notice]") as HTMLElement;
+      expect(notice).toContainElement(line);
+      expect(within(notice).getByRole("button", { name: "Load that version" })).toBeInTheDocument();
+      expect(within(notice).getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+      const status = screenEl().querySelector("[data-note-status]") as HTMLElement;
+      expect(status).not.toHaveTextContent(CHANGED_ELSEWHERE);
+      expect(status.parentElement).toContainElement(top("Done"));
+      await waitFor(() => expect(top("Done")).toBeEnabled());
+      view.unmount();
+    }
+  });
+
+  it("the short states stay in the bar", async () => {
+    viewport(1024);
+    write({ note: serverNote() });
+    paste(await box(), " and more");
+    expect(within(screenEl().querySelector("[data-note-status]") as HTMLElement).getByText("Saving…")).toBeInTheDocument();
+    expect(screenEl().querySelector("[data-note-notice]")).toBeNull();
+  });
+
   it("from 900 px the top bar reads Note type, Share with host, the save line, then Done and More", async () => {
     viewport(1024);
     write({ note: twoNote() });
@@ -1336,6 +1446,7 @@ describe("NoteWriter: a meeting note", () => {
       content: doc(p("Push them on the 17/18 screen")),
       shareWithHost: true,
       template: null,
+      owner: OWNER,
       meeting: { title: "Dinner with the buyers", companyId: "c9" },
     });
   });

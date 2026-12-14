@@ -1,19 +1,17 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { createContext, useContext, type ComponentProps } from "react";
+import { useEffect, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from "react";
 import { docText } from "@/lib/notes/doc";
 import type NoteEditor from "./NoteEditor";
 import { FILL, NO_ZOOM, TONES } from "./tone";
 
 type EditorProps = ComponentProps<typeof NoteEditor>;
 
-// The editor (TipTap and ProseMirror, ~140 KB gzipped) loads on its own, after the page, and only where a note
-// shows or is written: link-only visitors never fetch it, and it holds up nothing else on the page. Until it
-// comes, and if it never does, the note shows as plain text.
-
-// next/dynamic gives its loading view no props: the waiting editor's reach it through this.
-const Waiting = createContext<EditorProps | null>(null);
+// The editor (TipTap and ProseMirror, ~140 KB gzipped) loads on its own, after the page, and only where notes can be
+// written (a Notes section that can write starts it: preloadNoteEditor) or a note shows: link-only visitors never
+// fetch it, and it holds up nothing else on the page. Until it comes, and if it never does, the note shows as plain
+// text. The page may be opened with signal and the first note written without: so the section fetches it early, and
+// a load that failed is tried again the next time an editor opens, never kept as failed for the page.
 
 const BAR = "flex min-h-10 items-center border-b px-3 text-xs [@media(hover:none)]:min-h-13";
 
@@ -40,21 +38,50 @@ function PlainNote({ value, editable, placeholder = "", surface = "calendar", fi
   );
 }
 
-function Loading() {
-  const props = useContext(Waiting);
-  return props ? <PlainNote {...props} failed={false} /> : null;
+// The editor once its code has come, for the whole page; null until then. A load under way is shared.
+let loaded: ComponentType<EditorProps> | null = null;
+let loading: Promise<void> | null = null;
+const waiting = new Set<() => void>();
+
+/**
+ * Fetches the editor's code, the one way it is ever fetched. Resolves once it is here; rejects when it can't come (no
+ * signal), and the next call tries again.
+ */
+export function preloadNoteEditor(): Promise<void> {
+  if (loaded) return Promise.resolve();
+  loading ??= import("./NoteEditor").then(
+    (m) => {
+      loaded = m.default;
+      waiting.forEach((tell) => tell());
+    },
+    (e: unknown) => {
+      loading = null;
+      throw e;
+    },
+  );
+  return loading;
 }
 
-// No signal for the chunk: a failed import would reach the page's error boundary, so it settles on the plain note.
-const Editor = dynamic<EditorProps>(
-  () => import("./NoteEditor").catch(() => ({ default: (props: EditorProps) => <PlainNote {...props} failed /> })),
-  { ssr: false, loading: Loading },
-);
+function subscribe(tell: () => void): () => void {
+  waiting.add(tell);
+  return () => waiting.delete(tell);
+}
 
 export default function LazyNoteEditor(props: EditorProps) {
-  return (
-    <Waiting.Provider value={props}>
-      <Editor {...props} />
-    </Waiting.Provider>
-  );
+  // Never on the server, nor while the page hydrates (the server's HTML has the plain note): the editor is the
+  // browser's alone. Once its code is here, an editor that opens is the editor at once.
+  const Editor = useSyncExternalStore(subscribe, () => loaded, () => null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (Editor) return;
+    let live = true;
+    // A failed load is shown, not thrown: it would reach the page's error boundary.
+    preloadNoteEditor().catch(() => {
+      if (live) setFailed(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [Editor]);
+  return Editor ? <Editor {...props} /> : <PlainNote {...props} failed={failed} />;
 }

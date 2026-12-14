@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { editDraftKey, newNoteDraftKey } from "./draft-keys";
-import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, settleNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
+import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, markAnswered, markSending, notesOnDevice, settleNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -68,6 +68,18 @@ describe("note store", () => {
     expect(await storedNote(OWNER, NOTE_A)).not.toBeNull();
     expect(await storedNote(OWNER, NOTE_B)).toBeNull();
     expect(await storedNote("bbbbbbbbbbbbbbbb", NOTE_B)).toBeNull();
+  });
+
+  it("notesOnDevice counts everyone's unsent notes with something in them, as the Notes section does", async () => {
+    expect(await notesOnDevice()).toBe(0);
+    await keepNote(note({ noteId: NOTE_A, dirty: true }));
+    await keepNote(note({ noteId: NOTE_B, dirty: false })); // uploaded
+    await keepNote(note({ owner: "bbbbbbbbbbbbbbbb", noteId: NOTE_A, dirty: true })); // someone else's, still waiting
+    // A blank copy kept only so its recordings' note keeps its id: nothing to lose.
+    await keepNote(note({ owner: "bbbbbbbbbbbbbbbb", noteId: NOTE_B, dirty: true, doc: { type: "doc", content: [{ type: "paragraph" }] } }));
+    expect(await notesOnDevice()).toBe(2);
+    globalThis.indexedDB = undefined as unknown as IDBFactory;
+    expect(await notesOnDevice()).toBe(0);
   });
 
   it("keepNote resolves false and nothing throws when indexedDB is missing", async () => {
@@ -187,5 +199,48 @@ describe("settleNote", () => {
     vi.stubGlobal("indexedDB", undefined);
     await expect(settleNote(sent(), saved())).resolves.toBe("failed");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("a send whose answer may never come", () => {
+  const saved = () => note({ isNew: false, baseUpdatedAt: "T0" });
+
+  it("a copy kept before there was such a thing reads as it always did", async () => {
+    await keepNote(saved());
+    const got = await storedNote(OWNER, NOTE_A);
+    expect(got).toEqual(saved());
+    expect(got).not.toHaveProperty("unanswered");
+  });
+
+  it("markSending remembers what went, and a keep of the note (typing meanwhile) doesn't forget it", async () => {
+    await keepNote(saved());
+    await markSending(OWNER, NOTE_A, doc("hello"));
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0", doc: doc("hello and more"), changedAt: 2_000 }));
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ isNew: false, baseUpdatedAt: "T0", doc: doc("hello and more"), changedAt: 2_000, unanswered: doc("hello") }));
+  });
+
+  it("markSending brings back no copy dropped meanwhile", async () => {
+    await markSending(OWNER, NOTE_A, doc("hello"));
+    expect(await storedNote(OWNER, NOTE_A)).toBeNull();
+  });
+
+  it("an answer of any kind forgets it: markAnswered, and a settle after a save", async () => {
+    await keepNote(saved());
+    await markSending(OWNER, NOTE_A, doc("hello"));
+    await markAnswered(OWNER, NOTE_A);
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(saved());
+    await markSending(OWNER, NOTE_A, doc("hello"));
+    // Typing arrived while the save was out: the newer copy stays, on the new base, and forgets the send.
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0", doc: doc("newer"), changedAt: 2_000 }));
+    const kept = await settleNote(saved(), note({ isNew: false, baseUpdatedAt: "T1", dirty: false }));
+    expect(kept).toEqual(note({ isNew: false, baseUpdatedAt: "T1", doc: doc("newer"), changedAt: 2_000, dirty: true }));
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(kept);
+  });
+
+  it("what it remembers is read back through cleanDoc, and dropped when it isn't a document", async () => {
+    await keepNote(note({ unanswered: { type: "doc", content: [{ type: "script" }, { type: "paragraph", content: [{ type: "text", text: "ok" }] }] } as unknown as NoteDoc }));
+    expect(JSON.stringify((await storedNote(OWNER, NOTE_A))?.unanswered)).not.toContain("script");
+    await keepNote(note({ noteId: NOTE_B, unanswered: "nope" as unknown as NoteDoc }));
+    expect(await storedNote(OWNER, NOTE_B)).not.toHaveProperty("unanswered");
   });
 });

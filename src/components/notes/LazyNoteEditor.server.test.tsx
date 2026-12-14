@@ -12,8 +12,8 @@ async function serverHtml(element: React.ReactElement): Promise<string> {
   const stream = await renderToReadableStream(element, { onError: (e) => void errors.push(e) });
   await stream.allReady;
   const html = await new Response(stream).text();
-  // The only error is next/dynamic's own: the editor is left to the browser.
-  expect(errors.map((e) => (e as { digest?: string }).digest)).toEqual(["BAILOUT_TO_CLIENT_SIDE_RENDERING"]);
+  // No error: the server renders the plain note, and the editor is left to the browser.
+  expect(errors).toEqual([]);
   return html;
 }
 

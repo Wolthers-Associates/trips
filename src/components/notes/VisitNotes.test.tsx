@@ -31,6 +31,13 @@ vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: h.deleteTake }));
 vi.mock("@/lib/notes/recording-queue", async () => (await import("./recording-queue.fake")).queueModule);
+// The real loader, watched: the section starts fetching the editor's code when it appears.
+const preload = vi.hoisted(() => ({ spy: vi.fn() }));
+vi.mock("./LazyNoteEditor", async (original) => {
+  const real = await original<typeof import("./LazyNoteEditor")>();
+  preload.spy.mockImplementation(real.preloadNoteEditor);
+  return { ...real, preloadNoteEditor: preload.spy };
+});
 
 import { q } from "./recording-queue.fake";
 import VisitNotes from "./VisitNotes";
@@ -352,7 +359,7 @@ describe("VisitNotes: opening a note", () => {
     paste(await screen.findByRole("textbox", { name: "Note" }), "Good meeting");
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null, owner: OWNER });
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(within(rows()[0]).getByText("Text of newer")).toBeInTheDocument();
   });
@@ -369,7 +376,7 @@ describe("VisitNotes: opening a note", () => {
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // With its planned id.
-    expect(h.save).toHaveBeenLastCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
+    expect(h.save).toHaveBeenLastCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER });
     // Sent, so there is nothing to continue.
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
   });
@@ -377,7 +384,7 @@ describe("VisitNotes: opening a note", () => {
   it("a note kept on the device is sent as the section appears, so there is nothing to continue", async () => {
     await keepNote(kept());
     show();
-    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER }));
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue your note" })).toBeNull();
   });
@@ -493,7 +500,7 @@ describe("VisitNotes: notes and recordings kept on this device", () => {
     await keepNote(kept());
     show();
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
-    expect(h.save.mock.calls[0]).toEqual(["i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }]);
+    expect(h.save.mock.calls[0]).toEqual(["i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null, owner: OWNER }]);
     expect(await within(section()).findByText("1 note waiting to upload from this computer")).toBeInTheDocument();
     // Signal is back.
     offline = false;
@@ -802,5 +809,20 @@ describe("VisitNotes: a day's meeting notes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Meeting note" }));
     expect(await screen.findByRole("dialog", { name: "Meeting note: Meeting" })).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "What was it?" })).toBeInTheDocument();
+  });
+});
+
+describe("VisitNotes: the editor's code", () => {
+  it("starts loading when a section that can write appears, before any note is opened", async () => {
+    preload.spy.mockClear();
+    show();
+    expect(preload.spy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("isn't fetched for a section that can only be read", async () => {
+    preload.spy.mockClear();
+    show({ canWrite: false });
+    expect(preload.spy).not.toHaveBeenCalled();
   });
 });

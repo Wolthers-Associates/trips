@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDoc, docText, EMPTY_DOC } from "./doc";
+import { cleanDoc, docText, EMPTY_DOC, sameDoc } from "./doc";
 import type { NoteDoc } from "./types";
 
 const p = (text: string, marks?: { type: string }[]): NoteDoc => ({
@@ -181,5 +181,29 @@ describe("docText", () => {
       ],
     };
     expect(docText(doc)).toBe("- a\n  - b\nx\ny");
+  });
+});
+
+describe("sameDoc", () => {
+  const a = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Crop", marks: [{ type: "bold" }] }] }] };
+
+  it("is the same document whatever order its keys come in, as jsonb gives them back", () => {
+    const reordered = { content: [{ content: [{ marks: [{ type: "bold" }], text: "Crop", type: "text" }], attrs: { level: 2 }, type: "heading" }], type: "doc" };
+    expect(sameDoc(a, reordered)).toBe(true);
+    expect(sameDoc(a, JSON.parse(JSON.stringify(a)))).toBe(true);
+  });
+
+  it("counts a key set to undefined as no key, as JSON does", () => {
+    expect(sameDoc({ type: "paragraph", content: undefined }, { type: "paragraph" })).toBe(true);
+  });
+
+  it("tells documents apart by any text, mark, attribute or order of blocks", () => {
+    const p = (t: string) => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+    expect(sameDoc(a, { ...a, content: [{ ...a.content[0], attrs: { level: 3 } }] })).toBe(false);
+    expect(sameDoc({ type: "doc", content: [p("one"), p("two")] }, { type: "doc", content: [p("two"), p("one")] })).toBe(false);
+    expect(sameDoc(p("one"), p("one!"))).toBe(false);
+    expect(sameDoc(p("one"), { ...p("one"), marks: [] })).toBe(false);
+    expect(sameDoc(a, null)).toBe(false);
+    expect(sameDoc(null, undefined)).toBe(false);
   });
 });

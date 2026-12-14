@@ -8,6 +8,7 @@ import { dropStoredNote, storedNotes, subscribeNoteStore, type StoredNote } from
 import { syncAllNotes } from "@/lib/notes/note-sync";
 import type { VisitNote } from "@/lib/notes/types";
 import { RETRY_MS, useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
+import { preloadNoteEditor } from "./LazyNoteEditor";
 import NoteReader from "./NoteReader";
 import { WaitingNotice } from "./NoteRecordings";
 import NoteRow, { meetingTitle } from "./NoteRow";
@@ -139,6 +140,12 @@ export default function VisitNotes({
   }, [itemId]);
 
   const changed = useCallback(() => void reload(), [reload]);
+
+  // The editor's code comes with the section, not with the first note opened: the page may be opened at the hotel and
+  // the note written at the farm, with no signal. Only where notes can be written; a failed load is tried again.
+  useEffect(() => {
+    if (writable) void preloadNoteEditor().catch(() => undefined);
+  }, [writable]);
 
   // This device's recordings for this visit, still to upload, and its notes still to send. One that has gone
   // (uploaded, sent, or removed) is news.
@@ -297,6 +304,7 @@ export default function VisitNotes({
             void reload();
           }}
           onChanged={changed}
+          onReload={reload}
           onLinksExpired={linksExpired}
           onDeleted={deleted}
         />

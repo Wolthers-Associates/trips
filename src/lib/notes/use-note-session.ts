@@ -8,7 +8,7 @@ import { isMeetingAnchor } from "./anchor";
 import { EMPTY_DOC } from "./doc";
 import { newNoteId } from "./ids";
 import { adoptDraft, dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
+import { CLOSE_WAIT_MS, holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, SEND_LIMIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
 import type { MeetingInfo, NoteDoc, VisitNote } from "./types";
 import { RETRY_MS } from "./use-recording-queue";
 
@@ -23,6 +23,8 @@ export type SaveStatus = "idle" | "saving" | "saved" | "on-device" | "not-kept" 
 export type Left = "nothing" | "on-device" | "memory-only";
 /** What flush resolves: the send's outcome, and what is left unsent after it. */
 export type FlushOutcome = SyncOutcome & { left: Left };
+/** What flushForClose resolves: the send's outcome, or "sending" when the send was still out at CLOSE_WAIT_MS. */
+export type CloseOutcome = FlushOutcome | { kind: "sending"; noteId: string; left: "nothing" | "on-device" };
 
 interface Args {
   owner: string | null;
@@ -52,6 +54,8 @@ interface Live {
   /** The `version` the device's copy holds (-1: none). */
   keptVersion: number;
   changedAt: number;
+  /** Held in memory only: the document of the last send whose answer never came (note-store's `unanswered`). */
+  unanswered?: NoteDoc;
 }
 
 /** A new meeting note: no title and no company yet. */
@@ -97,8 +101,12 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const mounted = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  // After "Load that version": the next version of the note to arrive from the server replaces what is shown.
-  const awaitingTheirs = useRef<{ stamp: string; version: number } | null>(null);
+  // "Load that version", from the tap until their version is on screen (or the reload failed): nothing can be
+  // changed, so nothing typed meanwhile is replaced on screen or left on the device on the old base.
+  const [loadingTheirs, setLoadingTheirs] = useState(false);
+  const loadingRef = useRef(false);
+  // Counts reloads that came back: each time, the note as the page now has it is theirs.
+  const [theirsCame, setTheirsCame] = useState(0);
   // Keeps land in the order they were made: a late one must never write over a newer one. `pending` counts them, so a
   // keep with nothing ahead of it is called at once.
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
@@ -106,6 +114,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const ownSettled = useRef(0);
   const pending = useRef(0);
   const opened = useRef<{ owner: string | null; itemId: string } | null>(null);
+  const openTicket = useRef(0);
   // Stopped by halt (a delete is under way): the timer and the retries send nothing until the next change.
   const halted = useRef(false);
   // The hold on this note in note-sync, so the Notes section's own sending leaves it to this session.
@@ -151,11 +160,14 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     const l = live.current!;
     const server = args.current.note;
     // The server's copy of the note this hook already holds (one it just created or re-keyed) is not another note:
-    // nothing is reopened, and what is being typed stays.
-    if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && server && server.id === l.noteId) return;
+    // nothing is reopened, and what is being typed stays. Nor is the note going away (deleted elsewhere, or re-keyed)
+    // while it is open: the session goes on as it is.
+    if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && (!server || server.id === l.noteId)) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     let cancelled = false;
+    // Which open this is: a late send's outcome belongs to the open it was found by, and to no later one.
+    const ticket = ++openTicket.current;
     const fromServer = (): Live => ({
       ...l,
       noteId: server?.id ?? newNoteId(),
@@ -193,14 +205,18 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           ]);
           clearTimeout(cap);
           if (settled) {
-            kept = await readKept();
+            // The copy found first, read again by its id (the one the send left it under, if the server re-keyed it):
+            // a send that landed meanwhile left it saved and clean, and it is still this note.
+            const at = settled.o?.noteId ?? id;
+            kept = kept ? await storedNote(owner, at) : await readKept();
             if (kept && kept.noteId !== id && !cancelled) holdAs(owner, kept.noteId);
           } else {
             late = { id, outcome: inflight };
           }
-          // A clean copy is the server's version as of one of this device's own saves: newer than the page's note, it is
-          // the one to go on from (the list hasn't refreshed yet); otherwise the page's note is.
-          const newer = !!kept && !!server && !!kept.baseUpdatedAt && Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt);
+          // A clean copy is the server's version as of one of this device's own saves: newer than the page's note (or
+          // a new note's, which the page doesn't have yet), it is the one to go on from (the list hasn't refreshed
+          // yet); otherwise the page's note is.
+          const newer = !!kept && !!kept.baseUpdatedAt && (!server || Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt));
           if (kept && (kept.dirty || newer)) {
             dirty = kept.dirty;
             next = { ...next, noteId: kept.noteId, isNew: kept.isNew, baseUpdatedAt: kept.baseUpdatedAt, doc: kept.doc, template: kept.template, shareWithHost: kept.shareWithHost, meeting: kept.meeting ?? next.meeting };
@@ -223,16 +239,19 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       setReady(true);
       if (late && owner) {
         // The stalled send lands: its outcome is the session's, like one of its own sends, and is applied at once, in
-        // the order the sends ran. Never after the screen has gone, after a halt, or when an own send has settled since
-        // the open (that send ran after this one in note-sync's chain, so what it settled already includes it).
+        // the order the sends ran. Never after the screen has gone, for a later open, or when an own send has settled
+        // since the open (that send ran after this one in note-sync's chain, so what it settled already includes it).
+        // After a halt (a delete under way) it is taken in memory only, its id and base, with nothing kept and the
+        // status line as it was: if the delete fails, the session goes on from the note as the server has it.
         const { id, outcome } = late;
         const openedAt = l.version;
         const ownAtOpen = ownSettled.current;
         void outcome.then((o) => {
-          if (!o || cancelled || !mounted.current || halted.current || ownSettled.current !== ownAtOpen) return;
+          if (!o || ticket !== openTicket.current || !mounted.current || ownSettled.current !== ownAtOpen) return;
           applyOutcome(owner, o, id, openedAt);
           setNoteId(l.noteId);
           setOnServer(!l.isNew);
+          if (halted.current) return;
           showOutcome(o, l.version === openedAt);
           void rekeep(owner, id, openedAt).catch(() => undefined);
         });
@@ -349,8 +368,6 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       const { owner: who, itemId: item, hasMedia: media } = args.current;
       const version = l.version;
       const startedAs = l.noteId;
-      // Typing since "Load that version" is the person's own: the server's next version must not replace it.
-      if (awaitingTheirs.current && awaitingTheirs.current.version !== version) awaitingTheirs.current = null;
       if (!quiet) show("saving");
       let outcome: SyncOutcome;
       // A note nobody has typed in isn't kept yet; photos need it on the server, so it is kept first.
@@ -366,11 +383,13 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
         const sent: StoredNote = {
           owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost, meeting: l.meeting,
           isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: l.changedAt,
+          ...(l.unanswered ? { unanswered: l.unanswered } : {}),
         };
         const { result, next } = await sendNote(sent, { hasMedia: media, ...opts });
         l.noteId = next.noteId;
         l.isNew = next.isNew;
         l.baseUpdatedAt = next.baseUpdatedAt;
+        l.unanswered = next.unanswered;
         outcome = { ...result, noteId: next.noteId };
         if (result.kind === "saved") {
           l.serverVersion = version;
@@ -432,12 +451,13 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
 
   // Nothing changes before the session is ready: until the open has read the device's copy, `live` holds the page's
   // note, and a keep of that (plus the change) would write over a draft that has not been read yet.
-  const setDoc = useCallback((next: NoteDoc) => { if (!readyRef.current) return; setDocState(next); change({ doc: next }); }, [change]);
-  const setTemplate = useCallback((id: string | null) => { if (!readyRef.current) return; setTemplateState(id); change({ template: id }); }, [change]);
-  const setShareWithHost = useCallback((on: boolean) => { if (!readyRef.current) return; setShareState(on); change({ shareWithHost: on }); }, [change]);
+  // Nor while their version is being loaded.
+  const setDoc = useCallback((next: NoteDoc) => { if (!readyRef.current || loadingRef.current) return; setDocState(next); change({ doc: next }); }, [change]);
+  const setTemplate = useCallback((id: string | null) => { if (!readyRef.current || loadingRef.current) return; setTemplateState(id); change({ template: id }); }, [change]);
+  const setShareWithHost = useCallback((on: boolean) => { if (!readyRef.current || loadingRef.current) return; setShareState(on); change({ shareWithHost: on }); }, [change]);
   // A meeting note's title and company. Nothing on a visit note, which has none.
   const setMeeting = useCallback((next: MeetingInfo) => {
-    if (!readyRef.current || live.current!.meeting === null) return;
+    if (!readyRef.current || loadingRef.current || live.current!.meeting === null) return;
     setMeetingState(next);
     change({ meeting: next });
   }, [change]);
@@ -451,6 +471,27 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     },
     [send],
   );
+
+  /**
+   * Done, Close and Escape: sends now, and says whether the screen may go. The device's keeps land first, since what
+   * they leave decides: when the device holds what is on screen (or nothing is left), the send is waited for at most
+   * CLOSE_WAIT_MS and then goes on behind the screen, where the Notes section's own sending takes over once the hold
+   * is let go. A note held in memory only waits for its send, however long: closing would lose it.
+   */
+  const flushForClose = useCallback(async (): Promise<CloseOutcome> => {
+    const sending = flush();
+    await keeping.current;
+    const left = leftOf(live.current!);
+    if (left === "memory-only") return sending;
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      cap = setTimeout(() => resolve(null), CLOSE_WAIT_MS);
+    });
+    const out = await Promise.race([sending, late]).finally(() => clearTimeout(cap));
+    if (out) return out;
+    void sending.catch(() => undefined);
+    return { kind: "sending", noteId: live.current!.noteId, left };
+  }, [flush, leftOf]);
 
   /** Keeps the note on the device as it stands (no change made), e.g. a blank new note whose recordings wait here. */
   const keepAsIs = useCallback(async (): Promise<boolean> => {
@@ -474,45 +515,68 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   }, []);
 
   const keepMine = useCallback(async () => {
+    if (loadingRef.current) return; // their version is on its way: the choice has been made
     await send({ keepMine: true });
   }, [send]);
 
-  const loadTheirs = useCallback((): Promise<void> => {
+  /**
+   * "Load that version": the screen can't be changed from now until their version is on it. After any send in flight
+   * (so it can't keep their version as mine) the caller's `reload` fetches the notes again. If it fails, or doesn't
+   * answer within SEND_LIMIT_MS, nothing has changed: the note is editable again, with the conflict line and the
+   * device's copy as they were. If it comes back, the note as the page then has it replaces what is shown, and the
+   * device's copy goes.
+   */
+  const loadTheirs = useCallback((reload: () => Promise<boolean>): Promise<void> => {
+    if (loadingRef.current) return Promise.resolve();
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    // After any send in flight, so that send can't keep their version as mine, and the device ends with no copy.
+    loadingRef.current = true;
+    setLoadingTheirs(true);
     const run = chain.current.then(async () => {
-      const l = live.current!;
-      const { owner: who, note: server } = args.current;
-      await keeping.current; // a keep still on its way would bring the copy back
-      if (who) await dropTheirs(who, l.noteId);
-      if (!server) return;
-      // The caller reloads the list; until the new version arrives, the one the page already had is shown.
-      Object.assign(l, {
-        noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
-        meeting: server.meeting ?? l.meeting, kept: who !== null, version: l.version + 1,
+      await keeping.current;
+      let cap: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<boolean>((resolve) => {
+        cap = setTimeout(() => resolve(false), SEND_LIMIT_MS);
       });
-      // What is on screen is the server's now, and the device holds no copy.
-      l.serverVersion = l.version;
-      l.keptVersion = -1;
-      awaitingTheirs.current = { stamp: server.updatedAt, version: l.version };
-      showLive(l);
-      show("idle");
+      const ok = await Promise.race([reload().catch(() => false), late]).finally(() => clearTimeout(cap));
+      if (!mounted.current) return;
+      if (ok) {
+        setTheirsCame((n) => n + 1);
+      } else {
+        loadingRef.current = false;
+        setLoadingTheirs(false);
+      }
     });
     chain.current = run.catch(() => undefined);
     return run;
-  }, [show, showLive]);
+  }, []);
 
-  // The reloaded note arrives after "Load that version": it becomes the base, so the next save isn't a conflict again.
-  const serverStamp = note?.updatedAt ?? null;
+  // The reload came back: the page's note is their version now. It is rendered by now, as the reload's update to the
+  // list came before this one. It becomes the base, so the next save isn't a conflict again.
   useEffect(() => {
-    const server = args.current.note;
-    if (!server || awaitingTheirs.current === null || awaitingTheirs.current.stamp === server.updatedAt) return;
-    awaitingTheirs.current = null;
+    if (theirsCame === 0) return;
     const l = live.current!;
-    Object.assign(l, { baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost, meeting: server.meeting ?? l.meeting });
-    showLive(l);
-  }, [serverStamp, showLive]);
+    const { owner: who, note: server } = args.current;
+    const run = chain.current.then(async () => {
+      if (server) {
+        await keeping.current; // a keep still on its way would bring the copy back
+        if (who) await dropTheirs(who, l.noteId);
+        Object.assign(l, {
+          noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
+          meeting: server.meeting ?? l.meeting, kept: who !== null, version: l.version + 1, unanswered: undefined,
+        });
+        // What is on screen is the server's now, and the device holds no copy.
+        l.serverVersion = l.version;
+        l.keptVersion = -1;
+        if (mounted.current) showLive(l);
+        show("idle");
+      }
+      // With no note on the page (gone meanwhile) nothing changed: the conflict line stays.
+      loadingRef.current = false;
+      if (mounted.current) setLoadingTheirs(false);
+    });
+    chain.current = run.catch(() => undefined);
+  }, [theirsCame, show, showLive]);
 
   // Waiting for signal: try again when the browser says it is back, and every RETRY_MS while the page is in view.
   const waiting = status === "on-device" || status === "not-kept";
@@ -529,5 +593,5 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     };
   }, [waiting, send]);
 
-  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, meeting, setMeeting, status, message, onServer, flush, keepMine, loadTheirs, keepAsIs, halt };
+  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, meeting, setMeeting, status, message, onServer, flush, flushForClose, keepMine, loadTheirs, loadingTheirs, keepAsIs, halt };
 }
