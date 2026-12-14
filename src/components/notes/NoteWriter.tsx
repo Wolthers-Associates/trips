@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { docText } from "@/lib/notes/doc";
-import { deletePrompt } from "@/lib/notes/format";
+import { closeRefusedPrompt, deletePrompt } from "@/lib/notes/format";
 import { dropStoredNote } from "@/lib/notes/note-store";
 import { waitingParts } from "@/lib/notes/recording-queue";
 import { insertAfterSection, moveSection, applyType, sectionAt, sectionsOf } from "@/lib/notes/sections";
@@ -207,7 +207,15 @@ export default function NoteWriter({
   async function settle(): Promise<boolean> {
     const out = await session.flushForClose();
     if (out.kind === "saved") return true;
-    if (out.kind === "conflict" || out.kind === "refused") return false; // the top bar says why, with the choices
+    // A conflict keeps the screen: the top bar has the choices.
+    if (out.kind === "conflict") return false;
+    // A refusal that won't clear (signed out, the visit gone from the plan) would hold the screen for good: with the
+    // note on the device, the person may leave after a question that gives the reason. Held in memory only, closing
+    // would lose it, so the screen stays and the top bar says why.
+    if (out.kind === "refused") {
+      if (out.left === "memory-only") return false;
+      return out.left === "nothing" || window.confirm(closeRefusedPrompt(out.message));
+    }
     if (docText(latest.current.doc) === "") {
       const recordingsHere = owner !== null && (await waitingParts(owner, { noteId: out.noteId })).length > 0;
       if (!latest.current.onServer && recordingsHere) {

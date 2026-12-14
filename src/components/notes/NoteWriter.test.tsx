@@ -427,12 +427,37 @@ describe("NoteWriter: Done and Close", () => {
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("a refusal keeps the screen open and says why", async () => {
+  it("a refusal that won't clear: Close asks, with the reason, and lets the note go; it stays on the device", async () => {
+    const SIGN_IN = "Sign in to write notes.";
+    h.save.mockResolvedValue({ ok: false, error: SIGN_IN });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await typed("Notes from the farm");
+    fireEvent.click(top("Close"));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(`${SIGN_IN} Your note is kept on this device. Close it anyway?`));
+    // Cancel: the screen stays, and says why.
+    expect(spies.onClose).not.toHaveBeenCalled();
+    expect(await screen.findByText(SIGN_IN)).toBeInTheDocument();
+    await waitFor(() => expect(top("Close")).toBeEnabled());
+    // Escape asks the same, and so does Done; yes lets it go.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(top("Done")).toBeEnabled());
+    confirm.mockReturnValue(true);
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect((await storedNotes(OWNER, { dirty: true }))[0]?.doc).toEqual(doc(p("Notes from the farm")));
+  });
+
+  it("a refusal for a note held in memory only keeps the screen open and says why", async () => {
     h.save.mockResolvedValue({ ok: false, error: "Keep a note under 20,000 characters." });
-    await typed("Too long");
+    const confirm = vi.spyOn(window, "confirm");
+    await typed("Too long", { draftOwner: null });
     done();
     expect(await screen.findByText("Keep a note under 20,000 characters.")).toBeInTheDocument();
+    await waitFor(() => expect(top("Done")).toBeEnabled());
     expect(spies.onClose).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("an empty answer with text on screen drops nothing: the device holds it, so the screen goes", async () => {

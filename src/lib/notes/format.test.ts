@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deletePrompt, formatNoteTime } from "./format";
+import { closeRefusedPrompt, deletePrompt, formatNoteTime } from "./format";
 
 describe("formatNoteTime", () => {
   it("prints the trip's clock", () => {
@@ -19,5 +19,11 @@ describe("deletePrompt", () => {
     expect(deletePrompt(true, false)).toBe("Delete this note and its photos?");
     expect(deletePrompt(false, true)).toBe("Delete this note and its recordings?");
     expect(deletePrompt(true, true)).toBe("Delete this note, its photos and recordings?");
+  });
+});
+
+describe("closeRefusedPrompt", () => {
+  it("gives the refusal's own reason, and says the note stays on this device", () => {
+    expect(closeRefusedPrompt("Sign in to write notes.")).toBe("Sign in to write notes. Your note is kept on this device. Close it anyway?");
   });
 });
