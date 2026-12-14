@@ -50,9 +50,10 @@ function FullscreenIcon({ on }: { on: boolean }) {
 }
 
 // A note being written or read, over the whole screen on every device: a top bar (Close, the visit, full screen where
-// the browser allows it, the writer's actions), an optional band under it, a body that scrolls with one centred column
-// (and, from 900 px, a side column left of it), and a bottom bar that sits on the keyboard when it is up. On the page
-// body, above every sheet and panel. The page behind doesn't scroll; focus comes in and goes back to the opener.
+// the browser allows it and remembered on the device, the writer's actions), an optional band under it, a body that
+// scrolls with one centred column (and, from 900 px, a side column left of it), and a bottom bar that sits on the
+// keyboard when it is up. On the page body, above every sheet and panel. The page behind doesn't scroll; focus comes in
+// and goes back to the opener.
 export default function NoteScreen({
   label,
   title,
@@ -110,7 +111,7 @@ export default function NoteScreen({
   const tone = TONES[surface];
   const dialog = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboard();
-  const full = useFullscreen();
+  const full = useFullscreen(dialog);
   // The bars and the body share one width, so the page lines up under the top bar.
   const span = wide ? "max-w-[1092px]" : "max-w-3xl";
   const close = useRef({ onClose, closeDisabled });
@@ -181,6 +182,7 @@ export default function NoteScreen({
                 type="button"
                 aria-label={full.on ? "Leave full screen" : "Full screen"}
                 aria-pressed={full.on}
+                data-fullscreen-toggle=""
                 title={full.on ? "Leave full screen" : "Full screen"}
                 onClick={full.toggle}
                 className={`inline-flex items-center justify-center rounded-md px-2 py-1.5 ${tone.ink2} ${TAP} [@media(hover:none)]:min-w-11`}
