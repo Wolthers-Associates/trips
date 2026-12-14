@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { SaveStatus } from "@/lib/notes/use-note-session";
 import NoteScreen from "./NoteScreen";
+import SaveState from "./SaveState";
 
 type Props = Parameters<typeof NoteScreen>[0];
 
@@ -88,6 +90,44 @@ describe("NoteScreen", () => {
     expect(dialog.querySelector("[data-note-side]")).toBeNull();
     expect(dialog.innerHTML).toContain("max-w-3xl");
     expect(dialog.innerHTML).not.toContain("860px");
+  });
+
+  describe("the save line", () => {
+    const LINES: [SaveStatus, string | RegExp][] = [
+      ["saving", "Saving…"],
+      ["saved", "Saved"],
+      ["on-device", /uploads when there's signal/],
+      ["not-kept", "Not saved yet · no signal"],
+      ["refused", "Sign in to write notes."],
+      ["conflict", "This note was changed on another device."],
+    ];
+    const line = (status: SaveStatus) => <SaveState status={status} message="Sign in to write notes." surface="calendar" onKeepMine={() => {}} onLoadTheirs={() => {}} />;
+
+    it.each(LINES)("is in the document exactly once when %s", (status, text) => {
+      render(<Screen status={line(status)} />);
+      expect(screen.getAllByText(text)).toHaveLength(1);
+    });
+
+    it("sits on its own full-width row under the bar below 640 px and in the bar from 640 px up", () => {
+      render(<Screen status={line("saving")} />);
+      const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });
+      const holder = dialog.querySelector("[data-note-status]") as HTMLElement;
+      const bar = holder.parentElement as HTMLElement;
+      expect(bar).toContainElement(screen.getByRole("button", { name: "Close" }));
+      // The bar wraps on a phone, so the line, last in order and as wide as the bar, drops to a second row.
+      expect(bar.className).toContain("flex-wrap");
+      expect(bar.className).toContain("sm:flex-nowrap");
+      for (const c of ["order-last", "basis-full", "sm:order-none", "sm:basis-auto"]) expect(holder.className.split(" ")).toContain(c);
+      // In the bar it comes before the actions, as it always did.
+      expect(holder.nextElementSibling).toContainElement(screen.getByRole("button", { name: "Save" }));
+    });
+
+    it("adds nothing to the screen while the note is idle", () => {
+      render(<Screen status={line("idle")} />);
+      const holder = screen.getByRole("dialog", { name: "Note on Cooxupé" }).querySelector("[data-note-status]") as HTMLElement;
+      expect(holder).toBeEmptyDOMElement();
+      expect(holder.className.split(" ")).toContain("empty:hidden");
+    });
   });
 
   it("uses the trip page's colours on the trip surface", () => {

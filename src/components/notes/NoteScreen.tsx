@@ -43,6 +43,7 @@ export default function NoteScreen({
   closeDisabled = false,
   actions,
   footer,
+  status,
   strip,
   side,
   wide = false,
@@ -61,6 +62,11 @@ export default function NoteScreen({
   /** The top bar's right end: where the note stands, and Done. */
   actions: ReactNode;
   footer: ReactNode;
+  /**
+   * Where the note stands (the save line). Rendered once: in the bar, before the actions, from 640 px; below that on
+   * its own row under the bar, full width, wrapping. It takes no room while it renders nothing.
+   */
+  status?: ReactNode;
   /** A full-width band under the top bar; any height, as later tasks stack more than one thing in it. */
   strip?: ReactNode;
   /** A 208 px column left of the page, shown at 900 px and wider. */
@@ -117,7 +123,7 @@ export default function NoteScreen({
       className={`fixed inset-0 z-[70] flex flex-col outline-none ${tone.card} ${tone.ink}`}
     >
       <div className={`flex-none border-b pt-[env(safe-area-inset-top)] ${tone.line}`}>
-        <div className={`mx-auto flex w-full ${span} items-center gap-2 px-2 py-1.5 sm:px-4`}>
+        <div className={`mx-auto flex w-full ${span} flex-wrap items-center gap-x-2 px-2 py-1.5 sm:flex-nowrap sm:px-4`}>
           <button
             type="button"
             disabled={closeDisabled}
@@ -130,6 +136,11 @@ export default function NoteScreen({
             <p className={`truncate text-sm font-semibold ${tone.ink}`}>{title}</p>
             {when && <p className={`truncate text-xs ${tone.dim}`}>{when}</p>}
           </div>
+          {status !== undefined && (
+            <div data-note-status="" className="order-last min-w-0 basis-full pb-0.5 pt-1 text-xs empty:hidden sm:order-none sm:flex-none sm:basis-auto sm:p-0">
+              {status}
+            </div>
+          )}
           <div className="flex flex-none items-center gap-2">{actions}</div>
         </div>
       </div>

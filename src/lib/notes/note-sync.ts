@@ -22,6 +22,8 @@ export interface SyncOptions {
 }
 
 export const SYNC_DELAY_MS = 3_000;
+/** How long opening a note waits for a send already under way for it; after that it opens with what the device holds. */
+export const OPEN_WAIT_MS = 1_500;
 
 // The server's messages (MESSAGES in action-helpers) that mean "never as it is": retrying can't help. That module is
 // server-only, so the text is repeated here; the test checks each is still in it. Any other failure just waits.
@@ -127,10 +129,12 @@ function isHeld(owner: string, noteId: string): boolean {
   return false;
 }
 
-/** Resolves once any send already under way for this note (and the ones queued behind it) has settled. Never rejects. */
-export function settledSends(owner: string, noteId: string): Promise<void> {
-  const tail = chains.get(`${owner}:${follow(owner, noteId)}`);
-  return tail ? tail.then(() => undefined) : Promise.resolve();
+/**
+ * Resolves once any send already under way for this note (and the ones queued behind it) has settled, with the last
+ * one's outcome; with nothing under way, at once with undefined. Never rejects.
+ */
+export function settledSends(owner: string, noteId: string): Promise<SyncOutcome | undefined> {
+  return (chains.get(`${owner}:${follow(owner, noteId)}`) as Promise<SyncOutcome | undefined> | undefined) ?? Promise.resolve(undefined);
 }
 
 export type SyncOutcome = SyncResult & { noteId: string };

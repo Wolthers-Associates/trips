@@ -27,6 +27,7 @@ vi.mock("./note-store", () => ({
 vi.mock("./recording-queue", () => ({ waitingParts: vi.fn(), subscribeQueue: vi.fn(), flushQueue: vi.fn() }));
 vi.mock("./note-sync", () => ({
   SYNC_DELAY_MS: 3_000,
+  OPEN_WAIT_MS: 1_500,
   syncNote: h.syncNote,
   sendNote: h.sendNote,
   loadTheirs: h.loadTheirs,

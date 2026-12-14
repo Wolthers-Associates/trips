@@ -216,15 +216,17 @@ export default function NoteWriter({
       surface={surface}
       onClose={() => void leave("close")}
       closeDisabled={busy}
+      status={
+        <SaveState
+          status={session.status}
+          message={session.message}
+          surface={surface}
+          onKeepMine={() => void session.keepMine()}
+          onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
+        />
+      }
       actions={
         <>
-          <SaveState
-            status={session.status}
-            message={session.message}
-            surface={surface}
-            onKeepMine={() => void session.keepMine()}
-            onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
-          />
           <button
             type="button"
             disabled={busy}

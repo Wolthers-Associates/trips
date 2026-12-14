@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EMPTY_DOC } from "./doc";
 import { newNoteId } from "./ids";
 import { adoptDraft, dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { holdNote, loadTheirs as dropTheirs, sendNote, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
+import { holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
 import type { NoteDoc, VisitNote } from "./types";
 import { RETRY_MS } from "./use-recording-queue";
 
@@ -95,7 +95,8 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   // The hold on this note in note-sync, so the Notes section's own sending leaves it to this session.
   const holding = useRef<{ key: string; release: () => void } | null>(null);
   const holdAs = useCallback((who: string | null, id: string) => {
-    if (!who) return;
+    // Never after the screen has gone: nothing would release it, and the note would never upload from the section.
+    if (!who || !mounted.current) return;
     const key = `${who}:${id}`;
     if (holding.current?.key === key) return;
     const next = holdNote(who, id);
@@ -151,6 +152,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     void (async () => {
       let next = fromServer();
       let dirty = false;
+      let late: { id: string; outcome: Promise<SyncOutcome | undefined> } | null = null;
       if (owner) {
         try {
           await adoptDraft(owner, itemId, server ? { noteId: server.id, baseUpdatedAt: server.updatedAt, shareWithHost: server.shareWithHost } : null);
@@ -158,12 +160,26 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           const readKept = () => (server ? storedNote(owner, server.id) : storedNotes(owner, { itemId }).then((all) => all.find((n) => n.isNew && n.dirty)));
           let kept = await readKept();
           // From here this session is the note's one sender. A send already under way for it (the Notes section's)
-          // settles first, and the copy is read after it, so nothing moves the note's base under the session.
+          // settles first, and the copy is read after it, so nothing moves the note's base under the session. A send
+          // that stalls is not waited for beyond OPEN_WAIT_MS: the session opens with what the device holds, and the
+          // send's outcome is applied when it lands.
           const id = kept?.noteId ?? next.noteId;
-          holdAs(owner, id);
-          await settledSends(owner, id);
-          kept = await readKept();
-          if (kept && kept.noteId !== id) holdAs(owner, kept.noteId);
+          if (!cancelled) holdAs(owner, id);
+          const inflight = settledSends(owner, id);
+          let cap: ReturnType<typeof setTimeout> | undefined;
+          const settled = await Promise.race([
+            inflight.then((o) => ({ o })),
+            new Promise<null>((resolve) => {
+              cap = setTimeout(() => resolve(null), OPEN_WAIT_MS);
+            }),
+          ]);
+          clearTimeout(cap);
+          if (settled) {
+            kept = await readKept();
+            if (kept && kept.noteId !== id && !cancelled) holdAs(owner, kept.noteId);
+          } else {
+            late = { id, outcome: inflight };
+          }
           // A clean copy is the server's version as of one of this device's own saves: newer than the page's note, it is
           // the one to go on from (the list hasn't refreshed yet); otherwise the page's note is.
           const newer = !!kept && !!server && !!kept.baseUpdatedAt && Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt);
@@ -186,6 +202,22 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       setStatus(dirty ? "on-device" : "idle");
       setMessage(null);
       setReady(true);
+      if (late && owner) {
+        // The stalled send lands: its outcome is the session's, like one of its own sends. Never after the screen has gone.
+        const { id, outcome } = late;
+        const openedAt = l.version;
+        void outcome.then((o) => {
+          if (!o || cancelled) return;
+          chain.current = chain.current.then(async () => {
+            if (!mounted.current || cancelled) return;
+            await settleOutcome(owner, o, id, openedAt);
+            if (mounted.current) {
+              setNoteId(l.noteId);
+              setOnServer(!l.isNew);
+            }
+          }).catch(() => undefined);
+        });
+      }
     })();
     return () => {
       cancelled = true;
@@ -227,6 +259,34 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     return args.current.owner && l.kept && l.keptVersion === l.version ? "on-device" : "memory-only";
   }, []);
 
+  /**
+   * Takes a send's outcome into the session: the save moved the note's base (and, for a re-keyed note, its id), so what
+   * is kept next must carry them. They come from the outcome, not from reading the store back: a keep made as the
+   * save landed may already have been written over the settled copy. `version` is the version that was sent.
+   */
+  const settleOutcome = useCallback(
+    async (who: string, outcome: SyncOutcome, startedAs: string, version: number): Promise<void> => {
+      const l = live.current!;
+      if (outcome.kind === "saved") {
+        l.isNew = false;
+        l.baseUpdatedAt = outcome.updatedAt;
+        l.serverVersion = version;
+      } else if (outcome.noteId !== startedAs) {
+        l.isNew = true; // re-keyed and not yet sent: the server has nothing under the new id
+        l.baseUpdatedAt = null;
+      }
+      l.noteId = outcome.noteId;
+      holdAs(who, l.noteId);
+      // Typing that arrived while the save was landing was kept on the old id and base (a keep is a plain write).
+      // Keep it again on the new ones, then remove what was written under an id the save moved away from.
+      if (l.kept && (l.version !== version || pending.current > 0)) {
+        const ok = await keepLive();
+        if (ok && l.noteId !== startedAs) await dropStoredNote(who, startedAs);
+      }
+    },
+    [holdAs, keepLive],
+  );
+
   const send = useCallback((opts: SyncOptions = {}, quiet = false): Promise<FlushOutcome> => {
     const run = chain.current.then(async (): Promise<FlushOutcome> => {
       const l = live.current!;
@@ -244,25 +304,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       if (who) await keeping.current;
       if (who && l.kept) {
         outcome = await syncNote(who, l.noteId, { hasMedia: media, ...opts });
-        // The save moved the note's base (and, for a re-keyed note, its id): what is kept next must carry them. They
-        // come from the outcome, not from reading the store back: a keep made as the save landed may already have
-        // been written over the settled copy.
-        if (outcome.kind === "saved") {
-          l.isNew = false;
-          l.baseUpdatedAt = outcome.updatedAt;
-          l.serverVersion = version;
-        } else if (outcome.noteId !== startedAs) {
-          l.isNew = true; // re-keyed and not yet sent: the server has nothing under the new id
-          l.baseUpdatedAt = null;
-        }
-        l.noteId = outcome.noteId;
-        holdAs(who, l.noteId);
-        // Typing that arrived while the save was landing was kept on the old id and base (a keep is a plain write).
-        // Keep it again on the new ones, then remove what was written under an id the save moved away from.
-        if (l.kept && (l.version !== version || pending.current > 0)) {
-          const ok = await keepLive();
-          if (ok && l.noteId !== startedAs) await dropStoredNote(who, startedAs);
-        }
+        await settleOutcome(who, outcome, startedAs, version);
       } else {
         const sent: StoredNote = {
           owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
@@ -308,7 +350,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     });
     chain.current = run.catch(() => undefined);
     return run;
-  }, [show, keepLive, holdAs, leftOf]);
+  }, [show, keepLive, holdAs, leftOf, settleOutcome]);
 
   /** One change: shown, kept on the device now, and sent after the wait. */
   const change = useCallback(
