@@ -47,6 +47,8 @@ export default function NoteScreen({
   status,
   strip,
   side,
+  aside,
+  overlay,
   wide = false,
   children,
 }: {
@@ -75,6 +77,10 @@ export default function NoteScreen({
   strip?: ReactNode;
   /** A 208 px column left of the page, shown at 900 px and wider. */
   side?: ReactNode;
+  /** A 320 px column at the right edge, between the bars, with its own scroll; shown at 900 px and wider. */
+  aside?: ReactNode;
+  /** Over the body (a sheet); rendered last, inside the dialog. */
+  overlay?: ReactNode;
   /** The page column is up to 860 px (not max-w-3xl), and the body is laid out for `side`. */
   wide?: boolean;
   children: ReactNode;
@@ -154,15 +160,22 @@ export default function NoteScreen({
           <div className={`mx-auto block w-full ${span} px-2 sm:px-4`}>{strip}</div>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className={`mx-auto flex w-full ${span} justify-center gap-6 px-4 py-3`}>
-          {side && (
-            <aside data-note-side="" className="hidden w-52 flex-none min-[900px]:block">
-              {side}
-            </aside>
-          )}
-          <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"}`}>{children}</div>
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className={`mx-auto flex w-full ${span} justify-center gap-6 px-4 py-3`}>
+            {side && (
+              <aside data-note-side="" className="hidden w-52 flex-none min-[900px]:block">
+                {side}
+              </aside>
+            )}
+            <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"}`}>{children}</div>
+          </div>
         </div>
+        {aside && (
+          <div data-note-aside="" className="hidden min-h-0 w-80 flex-none min-[900px]:block">
+            {aside}
+          </div>
+        )}
       </div>
       {footer && (
         <div
@@ -173,6 +186,7 @@ export default function NoteScreen({
           <div className={`mx-auto w-full ${span} px-4 py-2`}>{footer}</div>
         </div>
       )}
+      {overlay}
     </div>,
     document.body,
   );

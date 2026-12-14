@@ -3,18 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { docText } from "@/lib/notes/doc";
 import { deletePrompt } from "@/lib/notes/format";
+import { dropLive } from "@/lib/notes/live-store";
 import { dropStoredNote } from "@/lib/notes/note-store";
 import { waitingParts } from "@/lib/notes/recording-queue";
-import { insertAfterSection, moveSection, applyType, sectionAt, sectionsOf } from "@/lib/notes/sections";
+import { appendToSection, insertAfterSection, moveSection, applyType, sectionAt, sectionsOf } from "@/lib/notes/sections";
 import type { SectionKind } from "@/lib/notes/section-kinds";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
+import { useLiveTranscript } from "@/lib/notes/use-live-transcript";
 import { useNoteSession } from "@/lib/notes/use-note-session";
 import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import CropEstimateBox, { addedDay, cropOffered } from "./CropEstimateBox";
 import AddSectionMenu from "./AddSectionMenu";
 import { deleteNoteEverywhere } from "./delete-note";
 import LazyNoteEditor from "./LazyNoteEditor";
+import LivePanel from "./LivePanel";
 import type { NoteEditorHandle } from "./NoteEditor";
 import NoteMore, { type MoreItem } from "./NoteMore";
 import NotePhotos, { CameraIcon, COPY } from "./NotePhotos";
@@ -91,6 +94,9 @@ export default function NoteWriter({
   const editorHandle = useRef<NoteEditorHandle>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const wide = useWide();
+  // The Live panel: beside the page from 900 px until hidden (it comes back with each take); a sheet below that.
+  const [liveShown, setLiveShown] = useState(true);
+  const [liveSheet, setLiveSheet] = useState(false);
 
   // The note this screen holds, as it is known one render late: the session needs to know about media to send a
   // note with no text, and the media is looked up by the note's id, which the session owns.
@@ -158,7 +164,22 @@ export default function NoteWriter({
   }
 
   const sections = useMemo(() => sectionsOf(doc), [doc]);
+  const sectionTitles = useMemo(() => sections.map((s) => s.title).filter(Boolean), [sections]);
+  const live = useLiveTranscript({ owner, itemId, noteId, recording, sections: sectionTitles });
+  const hasLive = recording || live.lines.length > 0 || live.points.length > 0;
   const current = cursor === null ? null : sectionAt(doc, cursor);
+
+  // Add, in the Live panel: each point at the end of its section (made at the end if the note hasn't it), through
+  // the editor like a new section, so Undo takes it back. The points leave the panel.
+  function addPoints(ids: string[]) {
+    if (!ready || leaving) return;
+    const chosen = live.points.filter((p) => ids.includes(p.id));
+    if (!chosen.length) return;
+    const bySection = new Map<string, string[]>();
+    for (const p of chosen) bySection.set(p.section, [...(bySection.get(p.section) ?? []), p.text]);
+    replace((current) => [...bySection].reduce((next, [section, texts]) => appendToSection(next, section, texts), current));
+    live.remove(chosen.map((p) => p.id));
+  }
   const sectionProps = {
     sections,
     current,
@@ -252,6 +273,7 @@ export default function NoteWriter({
       if (recording) await recorder.current?.stop();
       const res = await deleteNoteEverywhere({ owner, noteId, serverHasIt: session.onServer });
       if (!res.ok) return setError(res.error);
+      if (owner) void dropLive(owner, noteId);
       onDeleted(noteId);
     } catch {
       setError(COPY.generic);
@@ -292,6 +314,31 @@ export default function NoteWriter({
   const cropLine = crop && note?.cropEstimate && (
     <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
   );
+  const panel = (sheet: boolean) => (
+    <LivePanel
+      lines={live.lines}
+      points={live.points}
+      status={live.status}
+      sections={sectionTitles}
+      surface={surface}
+      timeZone={timeZone}
+      sheet={sheet}
+      onAdd={addPoints}
+      onDismiss={live.remove}
+      onClose={() => (sheet ? setLiveSheet(false) : setLiveShown(false))}
+    />
+  );
+  // Live, by Record: brings the panel back beside the page, or opens the sheet on a phone.
+  const liveButton = hasLive && (!wide || !liveShown) && (
+    <button
+      type="button"
+      onClick={() => (wide ? setLiveShown(true) : setLiveSheet(true))}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium ${tone.secondary} ${TAP}`}
+    >
+      Live
+      {live.points.length > 0 && <span className="tabular-nums">· {live.points.length}</span>}
+    </button>
+  );
   return (
     <NoteScreen
       label={`Note on ${visit.title}`}
@@ -314,6 +361,14 @@ export default function NoteWriter({
         )
       }
       side={wide && ready ? <SectionList {...sectionProps} add={add} /> : undefined}
+      aside={wide && ready && hasLive && liveShown ? panel(false) : undefined}
+      overlay={
+        !wide && ready && hasLive && liveSheet ? (
+          <div className={`fixed inset-x-0 bottom-0 z-10 h-[65dvh] overflow-hidden rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.18)] ${tone.line} ${tone.card}`}>
+            {panel(true)}
+          </div>
+        ) : undefined
+      }
       strip={
         (cropLine || (!wide && ready)) && (
           <>
@@ -360,12 +415,17 @@ export default function NoteWriter({
               surface={surface}
               onRecordingChange={(on) => {
                 setRecording(on);
-                if (on) setMadeMedia(true);
+                if (on) {
+                  setMadeMedia(true);
+                  setLiveShown(true);
+                }
               }}
               stopRef={recorder}
+              onSlice={live.onSlice}
               // A take started during a delete would be kept after the drop, and make the note again.
               disabled={leaving}
             />
+            {liveButton}
             {uploading && (
               <span className={`text-xs ${tone.dim}`} aria-live="polite">
                 Uploading…

@@ -1162,3 +1162,114 @@ describe("NoteWriter: sections", () => {
     expect(follows(screenEl().querySelector("[aria-label^='Close']") ?? top("Close"), top("Note type"))).toBe(true);
   });
 });
+
+describe("NoteWriter: the live transcript", () => {
+  const SECTIONED = doc(h2("Crop and volumes"), { type: "paragraph" }, h2("Quality"), { type: "paragraph" });
+  const REPLY = {
+    lines: [{ lang: "pt", text: "As xícaras estavam limpas.", english: "The cups were clean." }],
+    points: [
+      { section: "Quality", text: "Clean cups." },
+      { section: "Logistics", text: "Ships from Santos in March." },
+    ],
+  };
+  let slice: ((s: { blob: Blob; mimeType: string; startedAt: number; durationMs: number }) => void) | undefined;
+  let liveCalls: number;
+
+  beforeEach(() => {
+    slice = undefined;
+    liveCalls = 0;
+    h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; onSlice?: typeof slice }) => {
+      slice = opts.onSlice;
+      const stop = vi.fn(async () => opts.onStopped("stopped"));
+      return { takeId: TAKE, startedAt: Date.now(), screenAwake: true, stop };
+    });
+    q.keepPart.mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url !== "/api/visit-notes/live") return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
+        liveCalls++;
+        return { ok: true, status: 200, json: async () => REPLY };
+      }),
+    );
+  });
+
+  async function recordAndHear() {
+    await act(async () => {
+      fireEvent.click(within(footer()).getByRole("button", { name: "Record" }));
+    });
+    expect(slice).toBeTypeOf("function");
+    await act(async () => slice!({ blob: new Blob(["a"], { type: "audio/mp4" }), mimeType: "audio/mp4", startedAt: Date.parse("2027-07-09T13:00:00Z"), durationMs: 15_000 }));
+    await waitFor(() => expect(liveCalls).toBe(1));
+  }
+  const panel = () => screen.getByRole("region", { name: "Live transcript" });
+
+  it("has no Live panel until a take starts, then shows what is said with the English under it", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
+    await recordAndHear();
+    expect(await within(panel()).findByText("As xícaras estavam limpas.")).toBeInTheDocument();
+    expect(within(panel()).getByText("The cups were clean.")).toBeInTheDocument();
+    expect(screenEl().querySelector("[data-note-aside]")).toContainElement(panel());
+  });
+
+  it("Add puts a point at the end of its section, and one with no section in a new one; nothing goes in by itself", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    fireEvent.click(await within(panel()).findByRole("tab", { name: /Suggestions · 2/ }));
+    expect(await box()).not.toHaveTextContent("Clean cups.");
+    const quality = within(panel()).getByText("Clean cups.").closest("li")!;
+    fireEvent.click(within(quality).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(within(panel()).queryByText("Clean cups.")).toBeNull());
+    fireEvent.click(within(panel()).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(within(panel()).getByRole("tab", { name: "Suggestions" })).toBeInTheDocument());
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    const bullets = (...texts: string[]): NoteDoc => ({ type: "bulletList", content: texts.map((t) => ({ type: "listItem", content: [p(t)] })) });
+    // The editor keeps an empty line after a list that ends the note, to type under it.
+    expect(h.save.mock.calls.at(-1)![1].content).toEqual(
+      doc(h2("Crop and volumes"), { type: "paragraph" }, h2("Quality"), bullets("Clean cups."), { type: "paragraph" }, h2("Logistics"), bullets("Ships from Santos in March."), { type: "paragraph" }),
+    );
+  });
+
+  it("× drops a point without touching the note", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    fireEvent.click(await within(panel()).findByRole("tab", { name: /Suggestions/ }));
+    fireEvent.click(within(panel()).getByRole("button", { name: "Drop: Clean cups." }));
+    expect(within(panel()).queryByText("Clean cups.")).toBeNull();
+    expect(within(panel()).getByRole("tab", { name: /Suggestions · 1/ })).toBeInTheDocument();
+    expect(await box()).not.toHaveTextContent("Clean cups.");
+  });
+
+  it("from 900 px Hide puts it away and Live, by Record, brings it back", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    expect(within(footer()).queryByRole("button", { name: /^Live/ })).toBeNull();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Live · 2" }));
+    expect(panel()).toBeInTheDocument();
+  });
+
+  it("on a phone it is a sheet, opened by Live and closed by its Close", async () => {
+    viewport(390);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Live · 2" }));
+    expect(screenEl().querySelector("[data-note-aside]")).toBeNull();
+    expect(within(panel()).getByText("The cups were clean.")).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
+  });
+});
