@@ -28,6 +28,7 @@ vi.mock("./recording-queue", () => ({ waitingParts: vi.fn(), subscribeQueue: vi.
 vi.mock("./note-sync", () => ({
   SYNC_DELAY_MS: 3_000,
   OPEN_WAIT_MS: 1_500,
+  CLOSE_WAIT_MS: 2_000,
   syncNote: h.syncNote,
   sendNote: h.sendNote,
   loadTheirs: h.loadTheirs,
@@ -35,7 +36,7 @@ vi.mock("./note-sync", () => ({
   settledSends: h.settledSends,
 }));
 
-import { SYNC_DELAY_MS } from "./note-sync";
+import { CLOSE_WAIT_MS, SYNC_DELAY_MS } from "./note-sync";
 import { RETRY_MS } from "./use-recording-queue";
 import { useNoteSession } from "./use-note-session";
 
@@ -656,6 +657,80 @@ describe("what is left unsent", () => {
     let out: { left: string } | undefined;
     await act(async () => { out = await result.current.flush(); });
     expect(out!.left).toBe("memory-only");
+  });
+});
+
+describe("flushing to close", () => {
+  /** A send that hangs until the test answers it. */
+  function hang(mock: typeof h.syncNote) {
+    let answer: (v: unknown) => void = () => {};
+    mock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    return (v: unknown) => answer(v);
+  }
+
+  it("waits for the send at most CLOSE_WAIT_MS when the device holds what is on screen; the send goes on behind it", async () => {
+    const { result } = await open();
+    const answer = hang(h.syncNote);
+    act(() => result.current.setDoc(doc("typed")));
+    let out: unknown;
+    void result.current.flushForClose().then((o) => (out = o));
+    await settle(CLOSE_WAIT_MS - 1);
+    expect(out).toBeUndefined();
+    await settle(1);
+    expect(out).toEqual({ kind: "sending", noteId: NOTE_ID, left: "on-device" });
+    expect(h.kept.get(`${OWNER}:${NOTE_ID}`)).toMatchObject({ doc: doc("typed"), dirty: true });
+    // The send was not given up: it lands later, as any send does.
+    answer({ kind: "saved", updatedAt: "T1", noteId: NOTE_ID });
+    await settle();
+    expect(result.current.status).toBe("saved");
+  });
+
+  it("is what the send says when it ends in time", async () => {
+    const { result } = await open();
+    act(() => result.current.setDoc(doc("typed")));
+    let out: unknown;
+    await act(async () => { out = await result.current.flushForClose(); });
+    expect(out).toEqual({ kind: "saved", updatedAt: "T1", noteId: NOTE_ID, left: "nothing" });
+  });
+
+  it("with nothing left to keep, the cap applies too", async () => {
+    const { result } = await open();
+    hang(h.syncNote);
+    let out: unknown;
+    void result.current.flushForClose().then((o) => (out = o));
+    await settle(CLOSE_WAIT_MS);
+    expect(out).toEqual({ kind: "sending", noteId: NOTE_ID, left: "nothing" });
+  });
+
+  it("a note held in memory only waits for its send, however long", async () => {
+    h.keepNote.mockResolvedValue(false);
+    let answer: (v: unknown) => void = () => {};
+    h.sendNote.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const { result } = await open();
+    act(() => result.current.setDoc(doc("typed")));
+    let out: unknown;
+    void result.current.flushForClose().then((o) => (out = o));
+    await settle(CLOSE_WAIT_MS * 10);
+    expect(out).toBeUndefined();
+    answer({ result: { kind: "waiting" }, next: stored({ doc: doc("typed") }) });
+    await settle();
+    expect(out).toMatchObject({ kind: "waiting", left: "memory-only" });
+  });
+
+  it("the device's keep finishes first: a keep that fails makes it memory-only, so it waits", async () => {
+    const { result } = await open();
+    let keep: (ok: boolean) => void = () => {};
+    h.keepNote.mockImplementation(() => new Promise<boolean>((resolve) => (keep = resolve)));
+    h.sendNote.mockImplementation(() => new Promise(() => {}));
+    act(() => result.current.setDoc(doc("typed")));
+    let out: unknown;
+    void result.current.flushForClose().then((o) => (out = o));
+    await settle(CLOSE_WAIT_MS * 2);
+    expect(out).toBeUndefined();
+    keep(false);
+    await settle(CLOSE_WAIT_MS * 2);
+    expect(out).toBeUndefined();
+    expect(h.sendNote).toHaveBeenCalledTimes(1);
   });
 });
 

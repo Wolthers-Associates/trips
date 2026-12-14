@@ -7,7 +7,7 @@ import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
 import * as noteStore from "@/lib/notes/note-store";
 import { keepNote, storedNote, storedNotes, type StoredNote } from "@/lib/notes/note-store";
-import { forgetMoves } from "@/lib/notes/note-sync";
+import { CLOSE_WAIT_MS, forgetMoves } from "@/lib/notes/note-sync";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 
 const h = vi.hoisted(() => ({
@@ -383,6 +383,35 @@ describe("NoteWriter: Done and Close", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(await storedNotes(OWNER, { dirty: true })).toHaveLength(1);
   });
+
+  it("with no answer, Done closes within CLOSE_WAIT_MS with the note on the device, and the send lands behind it", async () => {
+    let answer!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const confirm = vi.spyOn(window, "confirm");
+    await typed("At the farm");
+    const pressed = Date.now();
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1), { timeout: CLOSE_WAIT_MS + 2_000 });
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(CLOSE_WAIT_MS - 50);
+    expect(confirm).not.toHaveBeenCalled();
+    const [copy] = await storedNotes(OWNER, { dirty: true });
+    expect(copy.doc).toEqual(doc(p("At the farm")));
+    // The send was never given up: it lands, and the device's copy is the server's.
+    await act(async () => answer({ ok: true, value: { noteId: copy.noteId, updatedAt: STAMP } }));
+    await waitFor(async () => expect(await storedNotes(OWNER, { dirty: true })).toEqual([]));
+  });
+
+  it("a note held in memory only still waits for its send, past CLOSE_WAIT_MS", async () => {
+    let answer!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await typed("At the farm", { draftOwner: null });
+    done();
+    await new Promise((r) => setTimeout(r, CLOSE_WAIT_MS + 300));
+    expect(spies.onClose).not.toHaveBeenCalled();
+    expect(top("Done")).toBeDisabled();
+    await act(async () => answer({ ok: true, value: { noteId: PLANNED, updatedAt: STAMP } }));
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+  }, 10_000);
 
   it("a note the device can't keep, not sent, asks before Close lets it go", async () => {
     h.save.mockRejectedValue(new TypeError("Failed to fetch"));

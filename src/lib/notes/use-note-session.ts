@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EMPTY_DOC } from "./doc";
 import { newNoteId } from "./ids";
 import { adoptDraft, dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
+import { CLOSE_WAIT_MS, holdNote, loadTheirs as dropTheirs, sendNote, OPEN_WAIT_MS, settledSends, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
 import type { NoteDoc, VisitNote } from "./types";
 import { RETRY_MS } from "./use-recording-queue";
 
@@ -22,6 +22,8 @@ export type SaveStatus = "idle" | "saving" | "saved" | "on-device" | "not-kept" 
 export type Left = "nothing" | "on-device" | "memory-only";
 /** What flush resolves: the send's outcome, and what is left unsent after it. */
 export type FlushOutcome = SyncOutcome & { left: Left };
+/** What flushForClose resolves: the send's outcome, or "sending" when the send was still out at CLOSE_WAIT_MS. */
+export type CloseOutcome = FlushOutcome | { kind: "sending"; noteId: string; left: "nothing" | "on-device" };
 
 interface Args {
   owner: string | null;
@@ -436,6 +438,27 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     [send],
   );
 
+  /**
+   * Done, Close and Escape: sends now, and says whether the screen may go. The device's keeps land first, since what
+   * they leave decides: when the device holds what is on screen (or nothing is left), the send is waited for at most
+   * CLOSE_WAIT_MS and then goes on behind the screen, where the Notes section's own sending takes over once the hold
+   * is let go. A note held in memory only waits for its send, however long: closing would lose it.
+   */
+  const flushForClose = useCallback(async (): Promise<CloseOutcome> => {
+    const sending = flush();
+    await keeping.current;
+    const left = leftOf(live.current!);
+    if (left === "memory-only") return sending;
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      cap = setTimeout(() => resolve(null), CLOSE_WAIT_MS);
+    });
+    const out = await Promise.race([sending, late]).finally(() => clearTimeout(cap));
+    if (out) return out;
+    void sending.catch(() => undefined);
+    return { kind: "sending", noteId: live.current!.noteId, left };
+  }, [flush, leftOf]);
+
   /** Keeps the note on the device as it stands (no change made), e.g. a blank new note whose recordings wait here. */
   const keepAsIs = useCallback(async (): Promise<boolean> => {
     await keeping.current;
@@ -513,5 +536,5 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     };
   }, [waiting, send]);
 
-  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, status, message, onServer, flush, keepMine, loadTheirs, keepAsIs, halt };
+  return { ready, noteId, doc, setDoc, template, setTemplate, shareWithHost, setShareWithHost, status, message, onServer, flush, flushForClose, keepMine, loadTheirs, keepAsIs, halt };
 }

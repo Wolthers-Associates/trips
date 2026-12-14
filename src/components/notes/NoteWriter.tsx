@@ -33,8 +33,9 @@ export const NOT_KEPT = "This note isn't saved yet and this device can't keep it
 // Writes a note, new or saved, on the full-screen note screen. There is no Save: the session (useNoteSession) keeps
 // every change on the device at once and sends it a few seconds later, and the top bar says where the note stands.
 // Done and Close are the only ways out (Escape is Close), and both end the same way: a take in progress stops, the
-// note is sent now, and only then does the screen go. That matters most where the hook holds the note in memory
-// (nobody to keep for, or a device that can't keep): a screen that went away inside the wait would drop it.
+// note is sent now, and the screen goes once the send has answered, or after CLOSE_WAIT_MS when the device holds the
+// note (the send then finishes behind it). Where the hook holds the note in memory (nobody to keep for, or a device
+// that can't keep) the screen waits for the send, however long: a screen that went away inside the wait would drop it.
 // A new note has its id from the moment it opens (a recording made with no signal needs a note to belong to); the
 // writer is never remounted when the server gets the note, so what is being typed stays under the cursor.
 export default function NoteWriter({
@@ -198,12 +199,13 @@ export default function NoteWriter({
   /**
    * Sends the note and says whether the screen may go. The session says what is left unsent after the send, and that
    * decides: saved, or nothing left, or the device holds it: go. Only a note the device can't hold (memory-only) asks.
-   * A blank note with nothing in it leaves nothing on the device; a new blank note whose recordings wait on this
-   * device keeps its blank copy, so "Continue your note" reopens it under the same id and later recordings and text
-   * stay one note.
+   * A send with no answer within CLOSE_WAIT_MS goes on behind the screen when the device holds the note (the session
+   * waits longer only for a note in memory). A blank note with nothing in it leaves nothing on the device; a new blank
+   * note whose recordings wait on this device keeps its blank copy, so "Continue your note" reopens it under the same
+   * id and later recordings and text stay one note.
    */
   async function settle(): Promise<boolean> {
-    const out = await session.flush();
+    const out = await session.flushForClose();
     if (out.kind === "saved") return true;
     if (out.kind === "conflict" || out.kind === "refused") return false; // the top bar says why, with the choices
     if (docText(latest.current.doc) === "") {
@@ -217,6 +219,7 @@ export default function NoteWriter({
         return true;
       }
     }
+    if (out.kind === "sending") return true;
     return out.left !== "memory-only" || window.confirm(NOT_KEPT);
   }
 

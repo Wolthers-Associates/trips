@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The session with the real device store and the real sender (only the server's action is faked), and the waits
-// shortened (SYNC_DELAY_MS 100, OPEN_WAIT_MS 300) so a stalled send can be seen in real time. Every step waits on
+// shortened (SYNC_DELAY_MS 100, OPEN_WAIT_MS 300, CLOSE_WAIT_MS 200) so a stalled send can be seen in real time. Every step waits on
 // what the session says (ready, a request made, a status), never on a fixed sleep: under load a sleep is too short.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -9,10 +9,10 @@ import { act, renderHook } from "@testing-library/react";
 import type { NoteDoc, VisitNote } from "./types";
 
 const h = vi.hoisted(() => ({ action: vi.fn() }));
-const { SYNC, OPEN } = vi.hoisted(() => ({ SYNC: 100, OPEN: 300 }));
+const { SYNC, OPEN, CLOSE } = vi.hoisted(() => ({ SYNC: 100, OPEN: 300, CLOSE: 200 }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 vi.mock("./recording-queue", () => ({ waitingParts: vi.fn(async () => []), subscribeQueue: vi.fn(() => () => {}), flushQueue: vi.fn() }));
-vi.mock("./note-sync", async (original) => ({ ...(await original<typeof import("./note-sync")>()), SYNC_DELAY_MS: SYNC, OPEN_WAIT_MS: OPEN }));
+vi.mock("./note-sync", async (original) => ({ ...(await original<typeof import("./note-sync")>()), SYNC_DELAY_MS: SYNC, OPEN_WAIT_MS: OPEN, CLOSE_WAIT_MS: CLOSE }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
 import { forgetMoves, NOTE_GONE, settledSends, syncAllNotes, syncNote } from "./note-sync";
@@ -35,17 +35,23 @@ const dirty = (id = A, o: Partial<StoredNote> = {}): StoredNote => ({
 });
 const sleep = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
-/** The server: takes a save only on the stamp it last gave out for the note; a note it has been told is gone is gone. */
+/**
+ * The server: takes a save on the stamp it last gave out for the note, or on an older one when the row already holds
+ * this save or the earlier try the device says went unanswered; a note it has been told is gone is gone.
+ */
 let current: Record<string, number>;
+let rows: Record<string, NoteDoc>;
 let gone: Set<string>;
-let gate: { hold: boolean; fail: boolean; failCreate: boolean; release: () => void; waiting: Promise<void> };
+let gate: { hold: boolean; fail: boolean; failCreate: boolean; loseAnswer: boolean; release: () => void; waiting: Promise<void> };
+type Input = { noteId?: string; newId?: string; baseUpdatedAt?: string; content: NoteDoc; unanswered?: NoteDoc };
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
   forgetMoves();
   current = { [A]: 0, [B]: 0 };
+  rows = { [A]: doc("server"), [B]: doc("server") };
   gone = new Set();
-  gate = { hold: false, fail: false, failCreate: false, release: () => {}, waiting: Promise.resolve() };
-  h.action.mockReset().mockImplementation(async (_item: string, input: { noteId?: string; newId?: string; baseUpdatedAt?: string }) => {
+  gate = { hold: false, fail: false, failCreate: false, loseAnswer: false, release: () => {}, waiting: Promise.resolve() };
+  h.action.mockReset().mockImplementation(async (_item: string, input: Input) => {
     if (gate.hold) {
       gate.hold = false;
       await gate.waiting;
@@ -58,9 +64,16 @@ beforeEach(() => {
     const id = (input.noteId ?? input.newId)!;
     if (input.noteId) {
       if (gone.has(id)) return { ok: false, error: NOTE_GONE };
-      if (input.baseUpdatedAt !== stamp(current[id] ?? 0)) return { ok: false, error: CHANGED };
+      const holds = (d?: NoteDoc) => d !== undefined && JSON.stringify(d) === JSON.stringify(rows[id]);
+      if (input.baseUpdatedAt !== stamp(current[id] ?? 0) && !holds(input.content) && !holds(input.unanswered)) return { ok: false, error: CHANGED };
     }
     current[id] = (current[id] ?? 0) + 1;
+    rows[id] = input.content;
+    if (gate.loseAnswer) {
+      // Saved, but the answer never reaches the device.
+      gate.loseAnswer = false;
+      throw new TypeError("Failed to fetch");
+    }
     return { ok: true, value: { noteId: id, updatedAt: stamp(current[id]) } };
   });
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
@@ -312,5 +325,55 @@ describe("a late send's result is applied in order, never over a newer one", () 
     expect(await storedNote(OWNER, A)).toEqual(before);
     expect(view.result.current.status).toBe("on-device");
     view.unmount();
+  });
+});
+
+describe("the whole weak-signal story", () => {
+  it("a stalled send, a close within the cap, a reopen, the late answer applied, then a lost answer that is no conflict", async () => {
+    // At the farm: typing goes out, and the signal stalls.
+    const first = mount();
+    await ready(first);
+    hold();
+    act(() => first.result.current.setDoc(doc("typed at the farm")));
+    await waitFor1(() => h.action.mock.calls.length === 1);
+
+    // Done: the close comes back within the cap, with the note on the device, while the send is still out.
+    let closed: Awaited<ReturnType<View["result"]["current"]["flushForClose"]>> | undefined;
+    const started = Date.now();
+    void first.result.current.flushForClose().then((o) => (closed = o));
+    await waitFor1(() => closed !== undefined);
+    expect(Date.now() - started).toBeLessThan(CLOSE + OPEN);
+    expect(closed).toEqual({ kind: "sending", noteId: A, left: "on-device" });
+    expect(await storedNote(OWNER, A)).toMatchObject({ dirty: true, doc: doc("typed at the farm"), baseUpdatedAt: stamp(0) });
+    first.unmount();
+
+    // Opened again before the answer: it opens from the device once the open's own wait has passed.
+    const again = mount();
+    await ready(again);
+    expect(again.result.current.doc).toEqual(doc("typed at the farm"));
+    expect(again.result.current.status).toBe("on-device");
+
+    // The stalled send's answer arrives late, and the reopened session takes it.
+    gate.release();
+    await waitFor1(() => again.result.current.status === "saved");
+    expect(await storedNote(OWNER, A)).toMatchObject({ dirty: false, baseUpdatedAt: stamp(1) });
+    expect(h.action).toHaveBeenCalledTimes(1);
+
+    // Typed on; this save lands but its answer is lost.
+    gate.loseAnswer = true;
+    act(() => again.result.current.setDoc(doc("the dry spell")));
+    await waitFor1(() => h.action.mock.calls.length === 2 && again.result.current.status === "on-device");
+    expect(current[A]).toBe(2);
+    expect(await storedNote(OWNER, A)).toMatchObject({ baseUpdatedAt: stamp(1), unanswered: doc("the dry spell") });
+
+    // The next save is on the old base; the server sees it holds the lost try, and takes it.
+    act(() => again.result.current.setDoc(doc("the dry spell in September")));
+    await waitFor1(() => h.action.mock.calls.length === 3 && again.result.current.status === "saved");
+    expect(h.action.mock.calls[2][1]).toMatchObject({ baseUpdatedAt: stamp(1), unanswered: doc("the dry spell") });
+    expect(rows[A]).toEqual(doc("the dry spell in September"));
+    expect(await storedNote(OWNER, A)).toMatchObject({ dirty: false, baseUpdatedAt: stamp(3) });
+    expect(await storedNote(OWNER, A)).not.toHaveProperty("unanswered");
+    expect(seen).not.toContain("conflict");
+    again.unmount();
   });
 });

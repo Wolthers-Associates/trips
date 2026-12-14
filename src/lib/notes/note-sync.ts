@@ -24,6 +24,17 @@ export interface SyncOptions {
 export const SYNC_DELAY_MS = 3_000;
 /** How long opening a note waits for a send already under way for it; after that it opens with what the device holds. */
 export const OPEN_WAIT_MS = 1_500;
+/**
+ * A save that hasn't answered in this long has failed (no signal), as recording-queue's withinTime has it: it ends as
+ * waiting and is tried again later. The request itself may still land; the next save then shows the server it holds
+ * what this device sent (StoredNote.unanswered), so that is no conflict.
+ */
+export const SEND_LIMIT_MS = 20_000;
+/**
+ * How long Done, Close and Escape wait for the send when the device holds what is on screen; after that the screen
+ * goes and the send finishes behind it. A note held in memory only waits for its send, however long.
+ */
+export const CLOSE_WAIT_MS = 2_000;
 
 // The server's messages (MESSAGES in action-helpers) that mean "never as it is": retrying can't help. That module is
 // server-only, so the text is repeated here; the test checks each is still in it. Any other failure just waits.
@@ -47,10 +58,19 @@ interface Attempt {
   answered: boolean;
 }
 
+/** The call, or a failure once it has had SEND_LIMIT_MS to answer. */
+function withinLimit<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("SEND_TIMEOUT")), SEND_LIMIT_MS);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<Attempt> {
   const answer = (result: SyncResult, gone = false): Attempt => ({ result, gone, answered: true });
   try {
-    const res = await saveVisitNoteAction(note.itemId, {
+    const res = await withinLimit(saveVisitNoteAction(note.itemId, {
       ...(note.isNew ? { newId: note.noteId } : { noteId: note.noteId, baseUpdatedAt: note.baseUpdatedAt }),
       content: note.doc,
       shareWithHost: note.shareWithHost,
@@ -59,7 +79,7 @@ async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<Attempt
       ...(!note.isNew && note.unanswered ? { unanswered: note.unanswered } : {}),
       ...(opts.expectPhotos ? { expectPhotos: true } : {}),
       ...(opts.keepMine ? { keepMine: true } : {}),
-    });
+    }));
     if (res.ok && res.value) return answer({ kind: "saved", updatedAt: res.value.updatedAt });
     if (res.ok) return answer({ kind: "waiting" });
     if (res.error === NOTE_GONE) return note.isNew ? answer({ kind: "refused", message: res.error }) : answer({ kind: "waiting" }, true);
@@ -105,10 +125,14 @@ const moved = new Map<string, string>();
 // session typing into it. A count per note, so two holders (two Notes sections, a StrictMode remount) don't undo each other.
 const holds = new Map<string, number>();
 
-/** For tests: a fresh page load knows no moves and no holds. */
+// The run of syncAllNotes going on now, per owner, and whether it was asked to go round once more.
+const sweeps = new Map<string, { run: Promise<void>; again: boolean }>();
+
+/** For tests: a fresh page load knows no moves, no holds and no run of syncAllNotes. */
 export function forgetMoves(): void {
   moved.clear();
   holds.clear();
+  sweeps.clear();
 }
 
 function follow(owner: string, noteId: string): string {
@@ -195,8 +219,34 @@ async function syncOnce(owner: string, startId: string, opts: SyncOptions): Prom
   return { ...result, noteId };
 }
 
-/** Every dirty note of this owner, oldest change first, except the ones held open. One failing doesn't hold back the rest. */
-export async function syncAllNotes(owner: string): Promise<void> {
+/**
+ * Every dirty note of this owner, oldest change first, except the ones held open. One failing doesn't hold back the
+ * rest. One run at a time per owner, like the recording queue's flush: every Notes section calls this (on mount, when
+ * the browser is back online, every RETRY_MS), and on a stalled signal runs side by side would queue sends faster than
+ * they end. A call while one runs starts none; it has the run go round once more, for what changed meanwhile.
+ */
+export function syncAllNotes(owner: string): Promise<void> {
+  const going = sweeps.get(owner);
+  if (going) {
+    going.again = true;
+    return going.run;
+  }
+  const sweep = { run: Promise.resolve(), again: false };
+  sweep.run = (async () => {
+    try {
+      do {
+        sweep.again = false;
+        await syncEach(owner);
+      } while (sweep.again);
+    } finally {
+      if (sweeps.get(owner) === sweep) sweeps.delete(owner);
+    }
+  })();
+  sweeps.set(owner, sweep);
+  return sweep.run;
+}
+
+async function syncEach(owner: string): Promise<void> {
   const dirty = (await storedNotes(owner, { dirty: true })).sort((a, b) => a.changedAt - b.changedAt);
   for (const n of dirty) {
     if (isHeld(owner, n.noteId)) continue;

@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ action: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { CHANGED_ELSEWHERE, EMPTY_NOTE, forgetMoves, holdNote, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, sendNote, settledSends, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
+import { CHANGED_ELSEWHERE, CLOSE_WAIT_MS, EMPTY_NOTE, forgetMoves, holdNote, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, SEND_LIMIT_MS, sendNote, settledSends, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -314,8 +314,10 @@ describe("syncAllNotes and loadTheirs", () => {
     expect(await storedNote(OWNER, NOTE_A)).toBeNull();
   });
 
-  it("waits SYNC_DELAY_MS", () => {
+  it("waits SYNC_DELAY_MS; a send gives up after SEND_LIMIT_MS; closing waits CLOSE_WAIT_MS", () => {
     expect(SYNC_DELAY_MS).toBe(3_000);
+    expect(SEND_LIMIT_MS).toBe(20_000);
+    expect(CLOSE_WAIT_MS).toBe(2_000);
   });
 });
 
@@ -472,5 +474,86 @@ describe("a save whose answer never came", () => {
     await syncNote(OWNER, NOTE_A);
     expect((await syncNote(OWNER, NOTE_A)).kind).toBe("conflict");
     expect(await storedNote(OWNER, NOTE_A)).toEqual(saved());
+  });
+});
+
+/** Lets the device's writes (fake-indexeddb runs them on setImmediate, which these tests leave real) go on. */
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe("a send that hangs", () => {
+  it("gives up after SEND_LIMIT_MS: waiting, the note still dirty, and what went remembered", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+      h.action.mockImplementation(() => new Promise(() => {}));
+      let out: unknown;
+      void syncNote(OWNER, NOTE_A).then((o) => (out = o));
+      while (h.action.mock.calls.length === 0) await tick();
+      await vi.advanceTimersByTimeAsync(SEND_LIMIT_MS - 1);
+      for (let i = 0; i < 5; i++) await tick();
+      expect(out).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      while (out === undefined) await tick();
+      expect(out).toEqual({ kind: "waiting", noteId: NOTE_A });
+      expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ isNew: false, baseUpdatedAt: "T0", unanswered: doc("hello") }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an answer in time leaves no timer behind", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await keepNote(note());
+      h.action.mockResolvedValue(ok("T1"));
+      expect((await syncNote(OWNER, NOTE_A)).kind).toBe("saved");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("syncAllNotes: one run at a time per owner", () => {
+  it("a call while one runs starts no second run; the run goes round once more and sends what changed meanwhile", async () => {
+    await keepNote(note({ noteId: NOTE_A, changedAt: 1_000 }));
+    await keepNote(note({ noteId: NOTE_B, changedAt: 9_000, doc: doc("b") }));
+    let running = 0;
+    let most = 0;
+    let holdB = true;
+    let answerB = () => {};
+    h.action.mockImplementation(async (_item: string, input: { newId?: string; noteId?: string }) => {
+      running++;
+      most = Math.max(most, running);
+      const id = input.newId ?? input.noteId;
+      if (id === NOTE_B && holdB) await new Promise<void>((resolve) => (answerB = resolve));
+      running--;
+      return { ok: true, value: { noteId: id, updatedAt: "T1" } };
+    });
+    const first = syncAllNotes(OWNER);
+    // A has gone up; B is out and hangs. A is typed in again meanwhile.
+    await vi.waitFor(() => expect(h.action).toHaveBeenCalledTimes(2));
+    await keepNote(note({ noteId: NOTE_A, changedAt: 5_000, doc: doc("a again"), isNew: false, baseUpdatedAt: "T1" }));
+    const second = syncAllNotes(OWNER);
+    const third = syncAllNotes(OWNER);
+    await new Promise((r) => setTimeout(r, 20));
+    // Nothing else went out beside B.
+    expect(h.action).toHaveBeenCalledTimes(2);
+    holdB = false;
+    answerB();
+    await Promise.all([first, second, third]);
+    expect(most).toBe(1);
+    expect(h.action).toHaveBeenCalledTimes(3);
+    expect(h.action.mock.calls[2][1]).toMatchObject({ noteId: NOTE_A, content: doc("a again") });
+    expect((await storedNotes(OWNER, { dirty: true })).length).toBe(0);
+  });
+
+  it("a run that has ended doesn't stop the next", async () => {
+    await keepNote(note());
+    h.action.mockResolvedValue(ok());
+    await syncAllNotes(OWNER);
+    await keepNote(note({ doc: doc("more"), isNew: false, baseUpdatedAt: "T1", changedAt: 2_000 }));
+    await syncAllNotes(OWNER);
+    expect(h.action).toHaveBeenCalledTimes(2);
   });
 });
