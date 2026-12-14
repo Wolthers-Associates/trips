@@ -61,7 +61,7 @@ export const TONES: Record<NotesSurface, Tone> = {
     focus: "focus-within:border-it-dim",
     placeholder: "[&_p.is-editor-empty:first-child]:before:text-it-faint",
     stick: "top-0 bg-it-field",
-    highlight: "[&_mark]:bg-it-review [&_mark]:text-inherit",
+    highlight: "[&_mark]:bg-it-today-ring [&_mark]:text-inherit",
   },
 };
 

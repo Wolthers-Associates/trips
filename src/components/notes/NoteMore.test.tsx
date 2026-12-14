@@ -43,3 +43,28 @@ describe("NoteMore", () => {
     expect(container.innerHTML).not.toContain("cal-");
   });
 });
+
+describe("NoteMore: ticked items and groups", () => {
+  it("shows a checked item as a menuitemcheckbox, a radio item as a menuitemradio, and a group's heading", () => {
+    const pick = vi.fn();
+    render(
+      <NoteMore
+        surface="calendar"
+        items={[
+          { label: "SWOT", checked: true, radio: true, heading: "Note type", onSelect: () => {} },
+          { label: "Minutes", checked: false, radio: true, onSelect: pick },
+          { label: "Share with host", checked: false, onSelect: () => {} },
+          { label: "Delete this note", danger: true, onSelect: () => {} },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByText("Note type")).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: "SWOT" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Minutes" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("menuitem", { name: "Delete this note" })).not.toHaveAttribute("aria-checked");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Minutes" }));
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+});

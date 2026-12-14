@@ -1,11 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { TAP, TONES, type NotesSurface } from "./tone";
+
+export interface MoreItem {
+  label: string;
+  danger?: boolean;
+  /** A ticked or unticked item (Share with host); a menuitemcheckbox, or with `radio` a menuitemradio (the note types). */
+  checked?: boolean;
+  radio?: boolean;
+  /** A small label above this item, where a group starts. */
+  heading?: string;
+  onSelect(): void;
+}
 
 // The writer's "More": a quiet button that opens a short menu (Delete this note, and what later tasks add). It closes
 // on a pick, a tap outside and Escape; Escape here is its own, so the note screen behind it stays open.
-export default function NoteMore({ surface, items }: { surface: NotesSurface; items: { label: string; danger?: boolean; onSelect(): void }[] }) {
+export default function NoteMore({ surface, items }: { surface: NotesSurface; items: MoreItem[] }) {
   const tone = TONES[surface];
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -47,20 +58,28 @@ export default function NoteMore({ surface, items }: { surface: NotesSurface; it
         More
       </button>
       {open && (
-        <div id={menuId} role="menu" aria-label="More" className={`absolute right-0 top-full z-10 mt-1 min-w-44 rounded-lg border p-1 shadow-lg ${tone.line} ${tone.card}`}>
+        <div id={menuId} role="menu" aria-label="More" className={`absolute right-0 top-full z-30 mt-1 max-h-[70dvh] min-w-44 overflow-y-auto rounded-lg border p-1 shadow-lg ${tone.line} ${tone.card}`}>
           {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-              className={`block w-full rounded-md px-3 py-2 text-left text-sm ${item.danger ? tone.error : tone.ink} ${TAP}`}
-            >
-              {item.label}
-            </button>
+            <Fragment key={item.label}>
+              {item.heading && <p className={`px-3 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide ${tone.dim}`}>{item.heading}</p>}
+              <button
+                type="button"
+                role={item.checked === undefined ? "menuitem" : item.radio ? "menuitemradio" : "menuitemcheckbox"}
+                aria-checked={item.checked}
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect();
+                }}
+                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${item.danger ? tone.error : tone.ink} ${TAP}`}
+              >
+                {item.checked !== undefined && (
+                  <span aria-hidden="true" className="w-4 flex-none text-center">
+                    {item.checked ? "✓" : ""}
+                  </span>
+                )}
+                {item.label}
+              </button>
+            </Fragment>
           ))}
         </div>
       )}

@@ -1,24 +1,32 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { docText } from "@/lib/notes/doc";
 import { deletePrompt } from "@/lib/notes/format";
 import { dropStoredNote } from "@/lib/notes/note-store";
 import { waitingParts } from "@/lib/notes/recording-queue";
+import { insertAfterSection, moveSection, applyType, sectionAt, sectionsOf } from "@/lib/notes/sections";
+import type { SectionKind } from "@/lib/notes/section-kinds";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import { useNoteSession } from "@/lib/notes/use-note-session";
 import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import CropEstimateBox, { addedDay, cropOffered } from "./CropEstimateBox";
+import AddSectionMenu from "./AddSectionMenu";
 import { deleteNoteEverywhere } from "./delete-note";
 import LazyNoteEditor from "./LazyNoteEditor";
-import NoteMore from "./NoteMore";
+import type { NoteEditorHandle } from "./NoteEditor";
+import NoteMore, { type MoreItem } from "./NoteMore";
 import NotePhotos, { CameraIcon, COPY } from "./NotePhotos";
 import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
 import NoteScreen from "./NoteScreen";
+import NoteTypeMenu from "./NoteTypeMenu";
 import RecordButton from "./RecordButton";
 import SaveState from "./SaveState";
-import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
+import SectionChips from "./SectionChips";
+import SectionList from "./SectionList";
+import { TAP, TONES, type NotesSurface } from "./tone";
+import { useWide } from "./useWide";
 
 export const NOT_KEPT = "This note isn't saved yet and this device can't keep it. Close anyway?";
 
@@ -79,6 +87,10 @@ export default function NoteWriter({
   // The crop estimate panel (staff), opened from More; a Crop and harvest report note has it open already.
   const [cropOpen, setCropOpen] = useState(false);
   const creating = useRef<Promise<string | null> | null>(null);
+  // The editor's handle, and the block its cursor is in (the section list marks that block's section).
+  const editorHandle = useRef<NoteEditorHandle>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const wide = useWide();
 
   // The note this screen holds, as it is known one render late: the session needs to know about media to send a
   // note with no text, and the media is looked up by the note's id, which the session owns.
@@ -96,7 +108,6 @@ export default function NoteWriter({
   const waiting = visitWaiting.filter((p) => p.noteId === noteId);
   const recordings = note?.recordings ?? [];
   const partsSoFar = new Set([...recordings.map((r) => r.id), ...waiting.filter((p) => !p.refused).map((p) => p.id)]).size;
-  const empty = docText(doc) === "";
   const { flush: flushQueue } = useQueueFlusher(owner);
   // What the closing routine reads: the screen as it is now, not as it was when the button was pressed.
   const latest = useRef({ doc, onServer: session.onServer });
@@ -109,12 +120,44 @@ export default function NoteWriter({
     if (docText(next) === "") session.setTemplate(null);
   }
 
+  // A whole-document change (a type, a move, a new section) goes through the editor, so Undo reverses it and the
+  // cursor stays; the editor's update then reaches `edit` like any typing and the session keeps it. Only without an
+  // editor yet (it is still loading) does the session get it directly: never both.
+  function replace(next: NoteDoc) {
+    if (leaving) return;
+    if (editorHandle.current) editorHandle.current.replaceDoc(next);
+    else session.setDoc(next);
+  }
+
+  // An empty note takes the type's whole text; a written one only the sections it lacks, and nothing written changes.
   function pick(id: string) {
     const t = templateById(id);
-    if (!t) return;
-    session.setDoc(structuredClone(t.doc));
+    if (!t || leaving) return;
+    replace(applyType(doc, t));
     session.setTemplate(t.id);
   }
+
+  function addSection(kind: SectionKind) {
+    if (leaving) return;
+    if (kind.blocks === null) return setCropOpen(true);
+    // After the section the cursor is in; the lead text, or no cursor, is in none, and the new one goes at the end.
+    const after = sectionAt(doc, editorHandle.current?.cursorBlock() ?? -1);
+    const sections = sectionsOf(doc);
+    const first = after === null ? (doc.content ?? []).length : sections[after].to;
+    replace(insertAfterSection(doc, structuredClone(kind.blocks), after));
+    editorHandle.current?.goToBlock(first);
+  }
+
+  const sections = useMemo(() => sectionsOf(doc), [doc]);
+  const current = cursor === null ? null : sectionAt(doc, cursor);
+  const sectionProps = {
+    sections,
+    current,
+    surface,
+    editable: !leaving,
+    onGo: (i: number) => editorHandle.current?.goToBlock(sections[i].from),
+    onMove: (from: number, to: number) => replace(moveSection(doc, from, to)),
+  };
 
   // Adding a photo to a note the server doesn't have yet: send it first, once, even if photos are added twice
   // quickly. The session keeps a note nobody typed in first, so the photos have something to attach to.
@@ -211,34 +254,66 @@ export default function NoteWriter({
   const busy = uploading || leaving;
   const canDelete = session.onServer || waiting.length > 0 || madeMedia;
   // The estimate is sent for a note the server has, so a new note offers it once the list has it.
-  const moreItems: { label: string; danger?: boolean; onSelect(): void }[] = [];
-  if (note && crop && cropOffered(note, crop.visitDay)) moreItems.push({ label: "Crop estimate", onSelect: () => setCropOpen((o) => !o) });
+  const cropAllowed = Boolean(note && crop && cropOffered(note, crop.visitDay));
+  const moreItems: MoreItem[] = [];
+  if (cropAllowed) moreItems.push({ label: "Crop estimate", onSelect: () => setCropOpen((o) => !o) });
+  if (!wide) {
+    // Below 900 px the top bar has no room for these.
+    if (!leaving) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
+    moreItems.push({ label: "Share with host", checked: session.shareWithHost, onSelect: () => session.setShareWithHost(!session.shareWithHost) });
+  }
   if (canDelete) moreItems.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
+  const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={leaving} />;
+  const share = (
+    <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
+      <input type="checkbox" checked={session.shareWithHost} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
+      Share with host
+    </label>
+  );
+  const saveLine = (
+    <SaveState
+      status={session.status}
+      message={session.message}
+      surface={surface}
+      onKeepMine={() => void session.keepMine()}
+      onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
+    />
+  );
+  const cropLine = crop && note?.cropEstimate && (
+    <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
+  );
   return (
     <NoteScreen
       label={`Note on ${visit.title}`}
       title={visit.title}
       when={visit.when}
       surface={surface}
+      wide
       onClose={() => void leave("close")}
       closeDisabled={busy}
+      // From 900 px Share with host sits in the bar before the save line; below that it is in More.
       status={
-        <SaveState
-          status={session.status}
-          message={session.message}
-          surface={surface}
-          onKeepMine={() => void session.keepMine()}
-          onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
-        />
+        wide ? (
+          <div className="flex items-center gap-3">
+            {share}
+            {saveLine}
+          </div>
+        ) : (
+          saveLine
+        )
       }
+      side={wide && ready ? <SectionList {...sectionProps} add={add} /> : undefined}
       strip={
-        crop &&
-        note?.cropEstimate && (
-          <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
+        (cropLine || (!wide && ready)) && (
+          <>
+            {cropLine}
+            {!wide && ready && <SectionChips {...sectionProps} add={add} />}
+          </>
         )
       }
       actions={
         <>
+          {wide && ready && <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />}
           <button
             type="button"
             disabled={busy}
@@ -281,15 +356,6 @@ export default function NoteWriter({
               // A take started during a delete would be kept after the drop, and make the note again.
               disabled={leaving}
             />
-            <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
-              <input
-                type="checkbox"
-                checked={session.shareWithHost}
-                onChange={(e) => session.setShareWithHost(e.target.checked)}
-                className="h-4 w-4"
-              />
-              Share with host
-            </label>
             {uploading && (
               <span className={`text-xs ${tone.dim}`} aria-live="polite">
                 Uploading…
@@ -304,24 +370,7 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
-          {empty && (
-            <select
-              aria-label="Start from a template"
-              value=""
-              onChange={(e) => pick(e.target.value)}
-              className={`block w-full rounded-md border px-2 py-1.5 text-xs ${tone.field} ${TAP} ${NO_ZOOM}`}
-            >
-              <option value="" disabled>
-                Start from a template
-              </option>
-              {TEMPLATES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" />
+          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} />
           <NotePhotos
             noteId={session.onServer ? noteId : null}
             photos={note?.photos ?? []}

@@ -172,3 +172,52 @@ describe("NoteReader", () => {
     expect(rowButton).toHaveFocus();
   });
 });
+
+describe("NoteReader: sections", () => {
+  const h2 = (t: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: t }] });
+  const para = (t: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+  const sectioned = () => note({ content: { type: "doc", content: [h2("Quality"), para("Screen 17"), h2("Next steps"), para("Send samples")] }, text: "Quality Screen 17 Next steps Send samples" });
+  function viewport(width: number) {
+    vi.stubGlobal("matchMedia", (query: string) => {
+      const min = /min-width:\s*(\d+)px/.exec(query);
+      return { matches: min ? width >= Number(min[1]) : false, media: query, addEventListener: () => {}, removeEventListener: () => {} };
+    });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the sections as chips below 900 px and as a list from 900 px, with no handles, menus or Add section", async () => {
+    viewport(390);
+    const view = read({ note: sectioned() });
+    const strip = screenEl().querySelector("[data-note-strip]") as HTMLElement;
+    expect(within(strip).getByRole("button", { name: "Next steps" })).toBeInTheDocument();
+    expect(within(screenEl()).queryByRole("button", { name: "Add section" })).toBeNull();
+    expect(within(screenEl()).queryByRole("button", { name: /^Options for/ })).toBeNull();
+    view.unmount();
+    viewport(1024);
+    read({ note: sectioned() });
+    const side = screenEl().querySelector("[data-note-side]") as HTMLElement;
+    expect(within(side).getByRole("heading", { name: "Sections" })).toBeInTheDocument();
+    expect(within(side).queryByRole("button", { name: /^Drag / })).toBeNull();
+    expect(within(side).queryByRole("button", { name: "Section options" })).toBeNull();
+    expect(within(screenEl()).queryByRole("button", { name: "Add section" })).toBeNull();
+    expect(screenEl().querySelector("[data-note-strip]")).toBeNull();
+  });
+
+  it("a section jumps the read-only note to its heading and is marked", async () => {
+    viewport(1024);
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    read({ note: sectioned() });
+    await screen.findByRole("heading", { level: 2, name: "Next steps" });
+    const side = screenEl().querySelector("[data-note-side]") as HTMLElement;
+    fireEvent.click(within(side).getByRole("button", { name: "Next steps" }));
+    expect(scroll.mock.instances.at(-1)).toBe(screen.getByRole("heading", { level: 2, name: "Next steps" }));
+    expect(within(side).getByRole("button", { name: "Next steps" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("a note with no headings has no list and no chips", () => {
+    viewport(390);
+    read();
+    expect(screenEl().querySelector("[data-note-strip]")).toBeNull();
+    expect(screenEl().querySelector("[data-note-side]")).toBeNull();
+  });
+});

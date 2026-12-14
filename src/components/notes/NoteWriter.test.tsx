@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { templateById } from "@/lib/notes/templates";
 import { UUID_RE } from "@/lib/notes/ids";
 import { keepNote, storedNote, storedNotes, type StoredNote } from "@/lib/notes/note-store";
 import { forgetMoves } from "@/lib/notes/note-sync";
@@ -52,6 +53,7 @@ const anId = expect.stringMatching(UUID_RE);
 
 const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
+const h2 = (text: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 const serverNote = (extra: Partial<VisitNote> = {}): VisitNote => ({
   id: SERVER_ID,
   planItemId: "i1",
@@ -162,24 +164,50 @@ describe("NoteWriter: the screen", () => {
     expect(screen.queryByRole("combobox", { name: "Start from a template" })).toBeNull();
   });
 
-  it("offers Start from a template on an empty note; SWOT fills it and is saved with its id", async () => {
+  it("the template drop-down is gone: the note type is a menu in the top bar", async () => {
     write();
     await box();
-    const picker = screen.getByRole("combobox", { name: "Start from a template" });
-    fireEvent.change(picker, { target: { value: "swot" } });
-    expect(within(screenEl()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
     expect(screen.queryByRole("combobox", { name: "Start from a template" })).toBeNull();
-    done();
-    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][1]).toMatchObject({ newId: anId, template: "swot" });
+    expect(top("Note type")).toBeInTheDocument();
   });
 
-  it("the bottom bar has Photo, Record and Share with host, and Share goes with the note", async () => {
+  it("picking a type on an empty note fills it, and the session keeps it with its id", async () => {
+    write();
+    await box();
+    fireEvent.click(top("Note type"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "SWOT" }));
+    expect(within(screenEl()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
+    expect(top("SWOT")).toBeInTheDocument();
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][1]).toMatchObject({ newId: anId, template: "swot", content: templateById("swot")!.doc });
+  });
+
+  it("picking a type on a written note adds only the missing sections, and what was written is still there", async () => {
+    const written = doc(h2("Attendees"), p("Ann and Bo"), h2("Notes of mine"), p("Dry spell in September"));
+    write({ note: serverNote({ content: written, text: "Attendees\nAnn and Bo\nNotes of mine\nDry spell in September" }) });
+    await box();
+    fireEvent.click(top("Note type"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Meeting minutes" }));
+    const headings = within(screenEl()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent);
+    // "Attendees" was there already (once); the rest of the type follows what was written.
+    expect(headings).toEqual(["Attendees", "Notes of mine", "Agenda", "Discussion", "Decisions", "Action items"]);
+    expect(await box()).toHaveTextContent("Ann and Bo");
+    expect(await box()).toHaveTextContent("Dry spell in September");
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    const sent = h.save.mock.calls[0][1] as { content: NoteDoc; template: string };
+    expect(sent.template).toBe("minutes");
+    expect(sent.content.content!.slice(0, 4)).toEqual(written.content);
+  });
+
+  it("the bottom bar has Photo and Record, and Share with host is in the top bar from 900 px and goes with the note", async () => {
     write();
     paste(await box(), "Good meeting");
     const names = within(footer()).getAllByRole("button").map((b) => b.textContent);
     expect(names).toEqual(["Photo", "Record"]);
-    fireEvent.click(within(footer()).getByRole("checkbox", { name: "Share with host" }));
+    expect(within(footer()).queryByRole("checkbox", { name: "Share with host" })).toBeNull();
+    fireEvent.click(within(screenEl().querySelector("[data-note-status]") as HTMLElement).getByRole("checkbox", { name: "Share with host" }));
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
     expect(h.save.mock.calls[0][1]).toMatchObject({ shareWithHost: true });
@@ -901,5 +929,179 @@ describe("NoteWriter: opening", () => {
     await box();
     await waitFor(() => expect(onNoteId).toHaveBeenCalledWith(PLANNED));
     expect(onNoteId).not.toHaveBeenCalledWith(expect.not.stringMatching(UUID_RE));
+  });
+});
+
+
+/** The page's width, for the 900 px query. */
+function viewport(width: number) {
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query);
+    return { matches: min ? width >= Number(min[1]) : false, media: query, addEventListener: () => {}, removeEventListener: () => {} };
+  });
+}
+type Inner = HTMLElement & { editor: { commands: { setTextSelection(pos: number): boolean }; state: { doc: { descendants(f: (n: { isText: boolean; text?: string }, pos: number) => void): void }; selection: { $from: { parent: { textContent: string } } } } } };
+/** Puts the cursor in the text that holds `text`. */
+async function cursorIn(text: string) {
+  const editor = ((await box()) as Inner).editor;
+  let at = -1;
+  editor.state.doc.descendants((n, pos) => {
+    if (n.isText && n.text === text) at = pos + 1;
+  });
+  act(() => void editor.commands.setTextSelection(at));
+  return editor;
+}
+const headings = () => within(screenEl()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent);
+const TWO = doc(p("Lead text"), h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
+const twoNote = () => serverNote({ content: TWO, text: "Lead text\nQuality\nScreen 17\nNext steps\nSend samples" });
+
+describe("NoteWriter: sections", () => {
+  it("at 390 px has the chips and the type inside More; at 1024 px it has the side list and the type in the top bar", async () => {
+    viewport(390);
+    const narrow = write({ note: twoNote() });
+    await box();
+    const strip = screenEl().querySelector("[data-note-strip]") as HTMLElement;
+    expect(within(strip).getByRole("button", { name: "Quality" })).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: "Add section" })).toBeInTheDocument();
+    expect(screenEl().querySelector("[data-note-side]")).toBeNull();
+    expect(within(screenEl()).queryByRole("button", { name: "Note type" })).toBeNull();
+    expect(within(screenEl().querySelector("[data-note-status]") as HTMLElement).queryByRole("checkbox")).toBeNull();
+    fireEvent.click(top("More"));
+    expect(screen.getByRole("menuitemradio", { name: "Supplier visit" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toBeInTheDocument();
+    narrow.unmount();
+
+    viewport(1024);
+    write({ note: twoNote() });
+    await box();
+    const side = screenEl().querySelector("[data-note-side]") as HTMLElement;
+    expect(within(side).getByRole("heading", { name: "Sections" })).toBeInTheDocument();
+    expect(within(side).getByRole("button", { name: "Next steps" })).toBeInTheDocument();
+    expect(screenEl().querySelector("[data-note-strip]")).toBeNull();
+    expect(top("Note type")).toBeInTheDocument();
+    expect(within(screenEl()).getByRole("checkbox", { name: "Share with host" })).toBeInTheDocument();
+  });
+
+  it("at 390 px Share with host in More goes with the note, and a type picked there fills it", async () => {
+    viewport(390);
+    write();
+    await box();
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "SWOT" }));
+    expect(headings()).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Share with host" }));
+    fireEvent.click(top("More"));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Share with host" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "SWOT" }));
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    expect(h.save.mock.calls[0][1]).toMatchObject({ shareWithHost: true, template: "swot" });
+  });
+
+  it("moving a section changes the editor and what the session keeps, and one undo puts it back", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    const editor = await cursorIn("Screen 17");
+    const side = screenEl().querySelector("[data-note-side]") as HTMLElement;
+    // The cursor's section is marked.
+    expect(within(side).getByRole("button", { name: "Quality" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(within(within(side).getByRole("button", { name: "Quality" }).closest("li") as HTMLElement).getByRole("button", { name: "Section options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+    expect(headings()).toEqual(["Next steps", "Quality"]);
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    const sent = h.save.mock.calls.at(-1)![1] as { content: NoteDoc };
+    expect(sent.content).toEqual(doc(p("Lead text"), h2("Next steps"), p("Send samples"), h2("Quality"), p("Screen 17")));
+    expect(editor).toBeDefined();
+  });
+
+  it("a move keeps the same editor (no remount) and undo reverses it", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    const before = await box();
+    fireEvent.click(within(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Quality" }).closest("li") as HTMLElement).getByRole("button", { name: "Section options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
+    expect(await box()).toBe(before);
+    act(() => void (before as unknown as { editor: { commands: { undo(): boolean } } }).editor.commands.undo());
+    expect(headings()).toEqual(["Quality", "Next steps"]);
+  });
+
+  it("jumping to a section puts the cursor at its heading and marks it", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    const editor = await cursorIn("Lead text");
+    fireEvent.click(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Next steps" }));
+    expect(editor.state.selection.$from.parent.textContent).toBe("Next steps");
+    expect(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Next steps" })).toHaveAttribute("aria-current", "true");
+  });
+
+  const addAction = () => {
+    fireEvent.click(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Add section" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Action items" }));
+  };
+
+  it("adding Action items after the section holding the cursor puts it right after that section", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    const editor = await cursorIn("Screen 17");
+    addAction();
+    expect(headings()).toEqual(["Quality", "Action items", "Next steps"]);
+    expect(editor.state.selection.$from.parent.textContent).toBe("Action items");
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
+    const sent = h.save.mock.calls.at(-1)![1] as { content: NoteDoc };
+    expect(sent.content.content!.map((b) => b.type)).toEqual(["paragraph", "heading", "paragraph", "heading", "taskList", "heading", "paragraph"]);
+  });
+
+  it("with the cursor in the lead text it goes at the end", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    await cursorIn("Lead text");
+    addAction();
+    expect(headings()).toEqual(["Quality", "Next steps", "Action items"]);
+  });
+
+  it("Crop estimate in the menu opens the panel and inserts nothing", async () => {
+    viewport(1024);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+    try {
+      write({ note: twoNote(), crop: { visitDay: "2026-12-14", companyName: "Cooxupé Santos" } });
+      await box();
+      expect(screen.queryByRole("region", { name: /Crop estimate/ })).toBeNull();
+      fireEvent.click(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Add section" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Crop estimate" }));
+      expect(within(screenEl()).getByRole("region", { name: "Crop estimate from Cooxupé Santos" })).toBeInTheDocument();
+      expect(headings()).toEqual(["Quality", "Next steps"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clients and a note the server doesn't have yet are not offered Crop estimate", async () => {
+    viewport(1024);
+    write({ note: twoNote() });
+    await box();
+    fireEvent.click(within(screenEl().querySelector("[data-note-side]") as HTMLElement).getByRole("button", { name: "Add section" }));
+    expect(screen.queryByRole("menuitem", { name: "Crop estimate" })).toBeNull();
+  });
+
+  it("the type menu and the section controls are inert while the screen is closing", async () => {
+    viewport(1024);
+    let release!: (v: unknown) => void;
+    h.save.mockImplementation(() => new Promise((r) => (release = r)));
+    write({ note: twoNote() });
+    await box();
+    paste(await box(), " more");
+    done();
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    const side = screenEl().querySelector("[data-note-side]") as HTMLElement;
+    expect(top("Note type")).toBeDisabled();
+    expect(within(side).getByRole("button", { name: "Add section" })).toBeDisabled();
+    expect(within(side).queryByRole("button", { name: "Section options" })).toBeNull();
+    expect(within(side).queryByRole("button", { name: /^Drag / })).toBeNull();
+    await act(async () => release({ ok: true, value: { noteId: SERVER_ID, updatedAt: STAMP } }));
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalled());
   });
 });

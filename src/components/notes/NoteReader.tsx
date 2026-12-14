@@ -1,16 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { sectionsOf } from "@/lib/notes/sections";
 import { deletePrompt, formatNoteTime } from "@/lib/notes/format";
 import type { VisitNote } from "@/lib/notes/types";
 import CropEstimateBox, { addedDay, cropOffered } from "./CropEstimateBox";
 import { deleteNoteEverywhere } from "./delete-note";
 import LazyNoteEditor from "./LazyNoteEditor";
+import type { NoteEditorHandle } from "./NoteEditor";
 import NoteMore from "./NoteMore";
 import NotePhotos, { COPY } from "./NotePhotos";
 import NoteRecordings from "./NoteRecordings";
 import NoteScreen from "./NoteScreen";
+import SectionChips from "./SectionChips";
+import SectionList from "./SectionList";
 import { TAP, TONES, type NotesSurface } from "./tone";
+import { useWide } from "./useWide";
 
 // A note read on the note screen, which every row opens: the company and the visit's time with who wrote it, Edit for
 // whoever may, and More (Crop estimate for staff, Delete for whoever may). Below: the note as it was saved, its photos
@@ -51,6 +56,11 @@ export default function NoteReader({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
+  // The sections only jump here; the one jumped to is marked (a read-only note has no cursor).
+  const wide = useWide();
+  const editorHandle = useRef<NoteEditorHandle>(null);
+  const [went, setWent] = useState<number | null>(null);
+  const sections = useMemo(() => sectionsOf(note.content), [note.content]);
 
   async function remove() {
     if (!window.confirm(deletePrompt(note.photos.length > 0, note.recordings.length > 0 || recordingsHere))) return;
@@ -71,6 +81,23 @@ export default function NoteReader({
   if (crop && cropOffered(note, crop.visitDay)) items.push({ label: "Crop estimate", onSelect: () => setCropOpen((o) => !o) });
   if (note.canDelete) items.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
 
+  const sectionProps = {
+    sections,
+    current: went,
+    surface,
+    editable: false,
+    onGo: (i: number) => {
+      setWent(i);
+      editorHandle.current?.goToBlock(sections[i].from);
+    },
+    onMove: () => {},
+    add: null,
+  };
+  const cropLine = crop && note.cropEstimate && (
+    <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
+  );
+  const chips = !wide && sections.length > 0;
+
   return (
     <NoteScreen
       label={`Note on ${visit.title}`}
@@ -80,10 +107,14 @@ export default function NoteReader({
       surface={surface}
       onClose={onClose}
       closeDisabled={deleting}
+      wide
+      side={wide && sections.length > 0 ? <SectionList {...sectionProps} /> : undefined}
       strip={
-        crop &&
-        note.cropEstimate && (
-          <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
+        (cropLine || chips) && (
+          <>
+            {cropLine}
+            {chips && <SectionChips {...sectionProps} />}
+          </>
         )
       }
       actions={
@@ -111,7 +142,7 @@ export default function NoteReader({
         </time>
         {note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
       </div>
-      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} />}
+      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} handleRef={editorHandle} />}
       {note.photos.length > 0 && (
         <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} onLinksExpired={onLinksExpired} />
       )}

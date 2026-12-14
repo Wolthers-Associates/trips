@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { createRef, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import NoteEditor from "./NoteEditor";
+import NoteEditor, { type NoteEditorHandle } from "./NoteEditor";
 import { EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
 import type { NoteDoc } from "@/lib/notes/types";
@@ -204,5 +204,72 @@ describe("NoteEditor", () => {
     render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
     expect(box().className).toContain("text-it-ink");
     expect(box().className).not.toContain("text-cal-");
+  });
+});
+
+type Inner = HTMLElement & { editor: { commands: { undo(): boolean; setTextSelection(pos: number): boolean }; getJSON(): NoteDoc; state: { selection: { $from: { parentOffset: number } } } } };
+const inner = () => box() as Inner;
+const h2 = (t: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: t }] });
+
+describe("NoteEditor handle", () => {
+  const before = doc(h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
+  const after = doc(h2("Next steps"), p("Send samples"), h2("Quality"), p("Screen 17"));
+
+  it("replaceDoc swaps the document and one undo restores the old one", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(after));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Next steps", "Quality"]);
+    // The editor's normal change path reports it, once: that is how the session keeps it.
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lastDoc(onChange)).toEqual(after);
+    act(() => void inner().editor.commands.undo());
+    expect(inner().editor.getJSON()).toEqual(before);
+  });
+
+  it("replaceDoc with the same document changes nothing and reports nothing", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(structuredClone(before)));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("replaceDoc does nothing while the editor is not editable", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable={false} value={before} onChange={onChange} handleRef={handle} />);
+    act(() => handle.current!.replaceDoc(after));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Quality", "Next steps"]);
+  });
+
+  it("goToBlock moves the cursor to that block", () => {
+    const handle = createRef<NoteEditorHandle>();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} />);
+    act(() => handle.current!.goToBlock(2));
+    expect(handle.current!.cursorBlock()).toBe(2);
+    expect(inner().editor.state.selection.$from.parentOffset).toBe(0);
+  });
+
+  it("goToBlock scrolls the block to the top of the page, on a read-only editor too", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    render(<NoteEditor editable={false} value={before} handleRef={handle} />);
+    act(() => handle.current!.goToBlock(2));
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    expect(scroll.mock.instances[0]).toBe(screen.getByRole("heading", { level: 2, name: "Next steps" }));
+    scroll.mockRestore();
+  });
+
+  it("cursorBlock reports the block under the cursor, and onCursor says when it moves", () => {
+    const handle = createRef<NoteEditorHandle>();
+    const onCursor = vi.fn();
+    render(<NoteEditor editable value={before} onChange={vi.fn()} handleRef={handle} onCursor={onCursor} />);
+    // Block 1 is the paragraph "Screen 17": "Quality" (7 letters) takes positions 0-9.
+    act(() => void inner().editor.commands.setTextSelection(11));
+    expect(handle.current!.cursorBlock()).toBe(1);
+    expect(onCursor).toHaveBeenLastCalledWith(1);
   });
 });

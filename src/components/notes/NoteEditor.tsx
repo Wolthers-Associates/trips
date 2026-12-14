@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { Selection } from "@tiptap/pm/state";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Highlight from "@tiptap/extension-highlight";
@@ -36,6 +37,8 @@ function noteExtensions(placeholder: string) {
 const BODY = [
   "break-words text-sm leading-relaxed outline-none",
   "[&>:first-child]:mt-0 [&_p]:my-1",
+  // A block jumped to lands under the sticky toolbar, not behind it.
+  "[&>*]:scroll-mt-14",
   "[&_u]:underline [&_u]:underline-offset-2 [&_mark]:rounded-sm [&_mark]:px-0.5",
   "[&_h2]:mb-1 [&_h2]:mt-3 [&_h2]:text-[15px] [&_h2]:font-semibold",
   "[&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:text-sm [&_h3]:font-semibold",
@@ -103,6 +106,18 @@ const BUTTONS: { key: Mark; label: string; icon: React.ReactNode; run: (e: Edito
   },
 ];
 
+/** What the note page asks of the editor it holds: moving sections and types are whole-document changes, and the section list jumps. */
+export interface NoteEditorHandle {
+  /** Replaces the whole document in one step that Undo reverses, keeping focus. */
+  replaceDoc(next: NoteDoc): void;
+  /** Scrolls block `index` of doc.content to the top of the page and puts the cursor at its start. */
+  goToBlock(index: number): void;
+  /** The index in doc.content of the block holding the cursor, or null. */
+  cursorBlock(): number | null;
+}
+
+const cursorBlockOf = (e: Editor): number | null => (e.isDestroyed ? null : e.state.selection.$from.index(0));
+
 const NOTHING_ACTIVE: Record<Mark, boolean> = { bold: false, italic: false, underline: false, highlight: false, heading: false, bullet: false, numbered: false, tick: false };
 
 export default function NoteEditor({
@@ -112,6 +127,8 @@ export default function NoteEditor({
   placeholder = "",
   surface = "calendar",
   label = "Note",
+  handleRef,
+  onCursor,
 }: {
   value: NoteDoc;
   onChange?: (doc: NoteDoc) => void;
@@ -120,13 +137,19 @@ export default function NoteEditor({
   surface?: NotesSurface;
   /** The editable box's accessible name. */
   label?: string;
+  /** Filled with the editor's handle (see NoteEditorHandle) while it is mounted. */
+  handleRef?: Ref<NoteEditorHandle>;
+  /** The block under the cursor, whenever the cursor or the text changes (the section list marks its section). */
+  onCursor?: (block: number | null) => void;
 }) {
   const tone = TONES[surface];
   // What the editor last showed or reported; a value that differs came from outside (a template) and is loaded.
   const shown = useRef<NoteDoc>(value);
   const onChangeRef = useRef(onChange);
+  const onCursorRef = useRef(onCursor);
   useEffect(() => {
     onChangeRef.current = onChange;
+    onCursorRef.current = onCursor;
   });
   const [extensions] = useState(() => noteExtensions(placeholder));
   const [initial] = useState(value);
@@ -154,7 +177,9 @@ export default function NoteEditor({
         const doc = e.getJSON() as NoteDoc;
         shown.current = doc;
         onChangeRef.current?.(doc);
+        onCursorRef.current?.(cursorBlockOf(e));
       },
+      onSelectionUpdate: ({ editor: e }) => onCursorRef.current?.(cursorBlockOf(e)),
     },
     [],
   );
@@ -168,6 +193,38 @@ export default function NoteEditor({
   useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      replaceDoc(next) {
+        // Through the editor's own update, so the caller hears of it as of any typing and keeps it the same way. A
+        // read-only editor (the screen is closing) changes nothing; the same document is no step on the Undo list.
+        if (!editor || editor.isDestroyed || !editor.isEditable) return;
+        if (JSON.stringify(editor.getJSON()) === JSON.stringify(next)) return;
+        // Focus is its own command: on a phone it moves focus at once, which makes a transaction, and one built in the
+        // same chain would then be applied to a newer state (a "mismatched transaction").
+        editor.commands.setContent(next, { emitUpdate: true });
+        editor.commands.focus();
+      },
+      goToBlock(index) {
+        if (!editor || editor.isDestroyed) return;
+        const { doc } = editor.state;
+        if (index < 0 || index >= doc.childCount) return;
+        let pos = 0;
+        for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize;
+        // The cursor goes to the first place text can be in the block; a read-only note has none, and only scrolls.
+        if (editor.isEditable) {
+          editor.commands.setTextSelection(Selection.near(doc.resolve(pos + 1), 1).from);
+          editor.commands.focus();
+        }
+        const dom = editor.view.nodeDOM(pos);
+        if (dom instanceof Element) dom.scrollIntoView({ block: "start" });
+      },
+      cursorBlock: () => (editor ? cursorBlockOf(editor) : null),
+    }),
+    [editor],
+  );
 
   const active =
     useEditorState({
