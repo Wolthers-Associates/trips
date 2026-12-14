@@ -10,6 +10,7 @@ vi.mock("@/app/trips/[key]/company-actions", () => ({ createCompanyAction: vi.fn
 vi.mock("@/app/trips/[key]/people-actions", () => ({ addTripPersonAction: vi.fn(), updateTripPersonAction: vi.fn(), removeTripPersonAction: vi.fn() }));
 vi.mock("@/app/trips/[key]/actions", () => ({
   addVisitAction: vi.fn(),
+  addNextVisitAction: vi.fn().mockResolvedValue({ ok: true }),
   moveItemAction: vi.fn(),
   setOvernightAction: vi.fn(),
   planTripAction: vi.fn(),
