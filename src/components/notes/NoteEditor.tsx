@@ -10,12 +10,13 @@ import TaskItem from "@tiptap/extension-task-item";
 import Highlight from "@tiptap/extension-highlight";
 import Placeholder from "@tiptap/extension-placeholder";
 import type { NoteDoc } from "@/lib/notes/types";
+import { SectionFold, setFoldNoteId, unfoldBlock } from "./section-fold";
 import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 // The one editor for notes: writing them, and showing them read-only (so nothing is rendered from raw HTML).
 // The schema is the whole paste filter: StarterKit's extras are switched off, so pasted quotes, code, links,
 // strike, rules and images become plain text or drop out; underline and highlight (one colour) are kept. The server's cleanDoc checks again.
-function noteExtensions(placeholder: string) {
+function noteExtensions(placeholder: string, noteId: string | null) {
   return [
     StarterKit.configure({
       heading: { levels: [2, 3] },
@@ -31,6 +32,8 @@ function noteExtensions(placeholder: string) {
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
+    // Folding only changes what is drawn; the document is never touched. Without a note id it does nothing.
+    SectionFold({ noteId }),
   ];
 }
 
@@ -135,6 +138,7 @@ export default function NoteEditor({
   label = "Note",
   handleRef,
   onCursor,
+  noteId = null,
 }: {
   value: NoteDoc;
   onChange?: (doc: NoteDoc) => void;
@@ -147,6 +151,8 @@ export default function NoteEditor({
   handleRef?: Ref<NoteEditorHandle>;
   /** The block under the cursor, whenever the cursor or the text changes (the section list marks its section). */
   onCursor?: (block: number | null) => void;
+  /** The note's id: sections can be folded, and what is folded is remembered on this device under it. It may change while the editor lives (a new note's id is settled by the server); the editor is not made again. */
+  noteId?: string | null;
 }) {
   const tone = TONES[surface];
   // What the editor last showed or reported; a value that differs came from outside (a template) and is loaded.
@@ -157,7 +163,7 @@ export default function NoteEditor({
     onChangeRef.current = onChange;
     onCursorRef.current = onCursor;
   });
-  const [extensions] = useState(() => noteExtensions(placeholder));
+  const [extensions] = useState(() => noteExtensions(placeholder, noteId));
   const [initial] = useState(value);
   const editorProps = useMemo(
     (): { attributes: Record<string, string> } => ({
@@ -197,6 +203,10 @@ export default function NoteEditor({
   }, [editor, value]);
 
   useEffect(() => {
+    if (editor) setFoldNoteId(editor, noteId);
+  }, [editor, noteId]);
+
+  useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
   }, [editor, editable]);
 
@@ -223,6 +233,8 @@ export default function NoteEditor({
         if (!editor || editor.isDestroyed) return;
         const { doc } = editor.state;
         if (index < 0 || index >= doc.childCount) return;
+        // A jump into a folded section opens it first, so there is something to land on.
+        unfoldBlock(editor, index);
         let pos = 0;
         for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize;
         // The cursor goes to the first place text can be in the block; a read-only note has none, and only scrolls.

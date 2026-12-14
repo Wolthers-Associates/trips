@@ -380,7 +380,7 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
-          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} />
+          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} />
           <NotePhotos
             noteId={session.onServer ? noteId : null}
             photos={note?.photos ?? []}

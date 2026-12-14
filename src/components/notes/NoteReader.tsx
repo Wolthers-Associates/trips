@@ -142,7 +142,7 @@ export default function NoteReader({
         </time>
         {note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
       </div>
-      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} handleRef={editorHandle} />}
+      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} handleRef={editorHandle} noteId={note.id} />}
       {note.photos.length > 0 && (
         <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} onLinksExpired={onLinksExpired} />
       )}

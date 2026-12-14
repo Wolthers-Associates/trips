@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import NoteEditor, { type NoteEditorHandle } from "./NoteEditor";
 import { EMPTY_DOC } from "@/lib/notes/doc";
 import { templateById } from "@/lib/notes/templates";
+import { readFolded } from "./section-fold";
 import type { NoteDoc } from "@/lib/notes/types";
 
 const LABELS = ["Bold", "Italic", "Underline", "Highlight", "Heading", "Bullet list", "Numbered list", "Tick boxes"];
@@ -324,5 +325,57 @@ describe("NoteEditor handle", () => {
     unmount();
     render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} surface="trip" />);
     expect(box().className).toContain("[&_mark]:bg-it-today-ring");
+  });
+});
+
+describe("NoteEditor folding", () => {
+  const note = doc(h2("Quality"), p("Screen 17"), h2("Next steps"), p("Send samples"));
+  const foldButtons = () => screen.queryAllByRole("button", { name: /fold section/i });
+  const hiddenBlocks = () => [...document.querySelectorAll(".ProseMirror > *")].map((el) => el.classList.contains("hidden"));
+
+  it("goToBlock into a folded section unfolds it, on a read-only editor too", () => {
+    for (const editable of [true, false]) {
+      const handle = createRef<NoteEditorHandle>();
+      vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      const { unmount } = render(<NoteEditor editable={editable} value={note} onChange={vi.fn()} handleRef={handle} noteId="fold-goto" />);
+      fireEvent.click(foldButtons()[0]);
+      expect(hiddenBlocks()).toEqual([false, true, false, false]);
+      act(() => handle.current!.goToBlock(1));
+      expect(hiddenBlocks()).toEqual([false, false, false, false]);
+      unmount();
+      localStorage.clear();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("folding in the writer is no change: onChange is not called, folding again is not either", () => {
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={note} onChange={onChange} noteId="fold-quiet" />);
+    fireEvent.click(foldButtons()[0]);
+    fireEvent.click(foldButtons()[0]);
+    expect(onChange).not.toHaveBeenCalled();
+    localStorage.clear();
+  });
+
+  it("a new noteId keeps the same editor and the fold, and moves what is stored", () => {
+    const { rerender } = render(<NoteEditor editable value={note} onChange={vi.fn()} noteId="planned-1" />);
+    fireEvent.click(foldButtons()[0]);
+    const node = box();
+    rerender(<NoteEditor editable value={note} onChange={vi.fn()} noteId="server-1" />);
+    expect(box()).toBe(node);
+    expect(hiddenBlocks()).toEqual([false, true, false, false]);
+    expect(readFolded("server-1")).toEqual(new Set(["quality#0"]));
+    expect(readFolded("planned-1").size).toBe(0);
+    localStorage.clear();
+  });
+
+  it("a read-only note folds too, and with no noteId has no buttons", () => {
+    const { unmount } = render(<NoteEditor editable={false} value={note} noteId="fold-read" />);
+    fireEvent.click(foldButtons()[1]);
+    expect(hiddenBlocks()).toEqual([false, false, false, true]);
+    unmount();
+    localStorage.clear();
+    render(<NoteEditor editable={false} value={note} />);
+    expect(foldButtons()).toHaveLength(0);
   });
 });

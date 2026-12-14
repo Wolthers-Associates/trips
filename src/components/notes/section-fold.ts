@@ -1,0 +1,256 @@
+import { Extension, type Editor } from "@tiptap/react";
+import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { sectionsOf, type Section } from "@/lib/notes/sections";
+import type { NoteDoc } from "@/lib/notes/types";
+import { TAP } from "./tone";
+
+/** localStorage key for one note's folded sections on this device. */
+export const foldKey = (noteId: string) => `trips:note-fold:${noteId}`;
+
+/** A section's identity for folding: its trimmed lower-case title and which occurrence of that title it is. */
+export function foldId(sections: Section[], index: number): string {
+  const title = sections[index].title.trim().toLowerCase();
+  let occurrence = 0;
+  for (let i = 0; i < index; i++) if (sections[i].title.trim().toLowerCase() === title) occurrence++;
+  return `${title}#${occurrence}`;
+}
+
+/** What this device remembers as folded for the note. Blocked storage, or a value that isn't a list of strings, gives nothing folded. */
+export function readFolded(noteId: string): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(foldKey(noteId)) ?? "[]");
+    return Array.isArray(parsed) && parsed.every((x) => typeof x === "string") ? new Set(parsed as string[]) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+/** Remembers the folded sections; none folded removes the key. Full or blocked storage is ignored: folding is a convenience. */
+export function writeFolded(noteId: string, folded: Set<string>): void {
+  try {
+    if (folded.size === 0) localStorage.removeItem(foldKey(noteId));
+    else localStorage.setItem(foldKey(noteId), JSON.stringify([...folded]));
+  } catch {
+    // Nothing to do: the section is folded for now, and forgotten when the page is.
+  }
+}
+
+// What is known about the sections of the document the plugin last saw: where the blocks after each heading are.
+interface Placed {
+  id: string;
+  /** The heading's block index in doc.content, and where its node starts. */
+  block: number;
+  heading: number;
+  /** Where the heading's text ends (the cursor's place at the end of the title). */
+  headingEnd: number;
+  /** The blocks after the heading are [from, to) in document positions; from === to when there are none. */
+  from: number;
+  to: number;
+  /** Block indexes in doc.content, for the blocks after the heading. */
+  blocks: number[];
+}
+
+interface FoldState {
+  noteId: string | null;
+  folded: Set<string>;
+  placed: Placed[];
+  decorations: DecorationSet;
+}
+
+type Msg =
+  | { toggle: string; fold: boolean }
+  | { unfold: string }
+  | { unfoldBlock: number }
+  | { noteId: string | null };
+
+const KEY = new PluginKey<FoldState>("sectionFold");
+
+function place(doc: EditorState["doc"]): Placed[] {
+  const sections = sectionsOf(doc.toJSON() as NoteDoc);
+  const offsets: number[] = [];
+  let at = 0;
+  doc.forEach((node) => {
+    offsets.push(at);
+    at += node.nodeSize;
+  });
+  return sections.map((s, i) => {
+    const heading = offsets[s.from];
+    const headingNode = doc.child(s.from);
+    const headingEnd = heading + headingNode.nodeSize - 1;
+    const blocks: number[] = [];
+    for (let b = s.from + 1; b < s.to; b++) blocks.push(b);
+    const to = s.to < doc.childCount ? offsets[s.to] : doc.content.size;
+    return { id: foldId(sections, i), block: s.from, heading, headingEnd, from: headingEnd + 1, to, blocks };
+  });
+}
+
+const CHEVRON =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+function toggleSection(view: EditorView, id: string, fold: boolean) {
+  const st = KEY.getState(view.state);
+  if (!st) return;
+  const tr = view.state.tr.setMeta(KEY, { toggle: id, fold } satisfies Msg).setMeta("addToHistory", false);
+  const target = st.placed.find((p) => p.id === id);
+  const { from, to } = view.state.selection;
+  // A cursor left among the hidden blocks would type into text nobody sees: it goes to the end of the heading.
+  if (fold && target && ((from > target.headingEnd && from < target.to) || (to > target.headingEnd && to < target.to))) {
+    tr.setSelection(TextSelection.create(tr.doc, target.headingEnd));
+  }
+  view.dispatch(tr);
+}
+
+function foldButton(view: EditorView, id: string, folded: boolean): HTMLElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("aria-expanded", String(!folded));
+  b.setAttribute("aria-label", folded ? "Unfold section" : "Fold section");
+  b.contentEditable = "false";
+  b.dataset.foldId = id;
+  b.innerHTML = CHEVRON;
+  // Tall enough to tap on a touch screen, without making the heading's line taller: the extra height is taken back by the margin.
+  b.className = `mr-1 inline-grid h-6 min-w-6 place-items-center align-middle opacity-60 hover:opacity-100 ${TAP} [@media(hover:none)]:min-w-11 [@media(hover:none)]:-my-2.5 ${folded ? "-rotate-90" : ""}`;
+  // Keep focus (and the phone keyboard) in the text while pressing: iOS sends the pointer event first, desktops the mouse one.
+  b.addEventListener("pointerdown", (e) => e.preventDefault());
+  b.addEventListener("mousedown", (e) => e.preventDefault());
+  b.addEventListener("click", () => {
+    const hadFocus = document.activeElement === b;
+    toggleSection(view, id, !folded);
+    // The button is drawn anew; a keyboard user stays on it.
+    if (hadFocus) view.dom.querySelector<HTMLElement>(`button[data-fold-id="${CSS.escape(id)}"]`)?.focus();
+  });
+  return b;
+}
+
+function build(doc: EditorState["doc"], placed: Placed[], folded: Set<string>): DecorationSet {
+  const list: Decoration[] = [];
+  for (const p of placed) {
+    const isFolded = folded.has(p.id);
+    list.push(
+      Decoration.widget(p.heading + 1, (view) => foldButton(view, p.id, isFolded), {
+        side: -1,
+        key: `fold:${p.id}:${isFolded}`,
+        ignoreSelection: true,
+        stopEvent: () => true,
+      }),
+    );
+    if (!isFolded) continue;
+    // Hidden from sight and from assistive technology, but still in the document: it is saved, and found by search.
+    let pos = p.from;
+    for (const b of p.blocks) {
+      const node = doc.child(b);
+      list.push(Decoration.node(pos, pos + node.nodeSize, { class: "hidden", hidden: "" }));
+      pos += node.nodeSize;
+    }
+  }
+  return DecorationSet.create(doc, list);
+}
+
+function initial(doc: EditorState["doc"], noteId: string | null): FoldState {
+  const placed = place(doc);
+  const folded = noteId ? readFolded(noteId) : new Set<string>();
+  return { noteId, folded, placed, decorations: noteId ? build(doc, placed, folded) : DecorationSet.empty };
+}
+
+/** TipTap extension: a fold button on each level-2 heading, and the blocks of a folded section hidden. Inert without a noteId. */
+export function SectionFold(opts: { noteId: string | null }) {
+  return Extension.create({
+    name: "sectionFold",
+    addProseMirrorPlugins() {
+      return [
+        new Plugin<FoldState>({
+          key: KEY,
+          state: {
+            init: (_, state) => initial(state.doc, opts.noteId),
+            apply(tr, prev, _old, next) {
+              const msg = tr.getMeta(KEY) as Msg | undefined;
+              let { noteId, folded } = prev;
+              let placed = prev.placed;
+              const docChanged = tr.docChanged;
+              if (docChanged) placed = place(next.doc);
+              if (msg && "noteId" in msg && msg.noteId !== noteId) {
+                // Another note's id (or the same note re-keyed by the server): a re-key keeps what is folded, anything else loads.
+                folded = noteId && msg.noteId ? folded : msg.noteId ? readFolded(msg.noteId) : new Set();
+                noteId = msg.noteId;
+              } else if (msg && "toggle" in msg) {
+                folded = new Set(folded);
+                if (msg.fold) folded.add(msg.toggle);
+                else folded.delete(msg.toggle);
+                // The user folded or unfolded something: forget what no section is called any more.
+                const ids = new Set(placed.map((p) => p.id));
+                folded = new Set([...folded].filter((id) => ids.has(id)));
+              } else if (msg && "unfold" in msg) {
+                folded = new Set(folded);
+                folded.delete(msg.unfold);
+              } else if (msg && "unfoldBlock" in msg) {
+                const id = placed.find((p) => p.block === msg.unfoldBlock || p.blocks.includes(msg.unfoldBlock))?.id;
+                if (id && folded.has(id)) {
+                  folded = new Set(folded);
+                  folded.delete(id);
+                }
+              }
+              if (docChanged && folded.size) {
+                // A section whose title changed is a different section: what was folded under the old title is open again.
+                const was = new Set(prev.placed.map((p) => p.id));
+                const now = new Set(placed.map((p) => p.id));
+                const gone = [...folded].filter((id) => was.has(id) && !now.has(id));
+                if (gone.length) folded = new Set([...folded].filter((id) => !gone.includes(id)));
+              }
+              if (!noteId) return { noteId, folded, placed, decorations: DecorationSet.empty };
+              if (!docChanged && folded === prev.folded && noteId === prev.noteId) return prev;
+              return { noteId, folded, placed, decorations: build(next.doc, placed, folded) };
+            },
+          },
+          props: {
+            decorations: (state) => KEY.getState(state)?.decorations ?? null,
+          },
+          // A cursor among hidden blocks never stays. One that was put there (an arrow key, a new block, a jump) opens
+          // their section, and so does a block added to a folded section (Enter at the end of its heading makes one). One that only ended up there (a whole-document replace keeps its place at the end) goes to the
+          // end of the section's heading, so a section that was moved stays folded.
+          appendTransaction(trs, old, next) {
+            const st = KEY.getState(next);
+            if (!st || st.folded.size === 0 || !next.selection.empty) return null;
+            const at = next.selection.from;
+            const hit = st.placed.find((p) => st.folded.has(p.id) && at > p.from && at < p.to);
+            if (!hit) return null;
+            const before = KEY.getState(old)?.placed.find((p) => p.id === hit.id);
+            const grew = !!before && before.blocks.length < hit.blocks.length;
+            if (grew || trs.some((t) => t.selectionSet)) return next.tr.setMeta(KEY, { unfold: hit.id } satisfies Msg).setMeta("addToHistory", false);
+            return next.tr.setSelection(TextSelection.create(next.doc, hit.headingEnd)).setMeta("addToHistory", false);
+          },
+          view() {
+            return {
+              update(view, prevState) {
+                const now = KEY.getState(view.state);
+                const was = KEY.getState(prevState);
+                if (!now || !was) return;
+                if (now.noteId !== was.noteId) {
+                  // Re-keyed while the note is open: what is folded moves to the new key.
+                  if (was.noteId && now.noteId) {
+                    writeFolded(now.noteId, now.folded);
+                    writeFolded(was.noteId, new Set());
+                  }
+                } else if (now.noteId && now.folded !== was.folded) {
+                  writeFolded(now.noteId, now.folded);
+                }
+              },
+            };
+          },
+        }),
+      ];
+    },
+  });
+}
+
+/** Tells the editor which note it holds, without making it again: the id of a new note can change while it is written. */
+export function setFoldNoteId(editor: Editor, noteId: string | null): void {
+  if (editor.isDestroyed || KEY.getState(editor.state)?.noteId === noteId || !KEY.getState(editor.state)) return;
+  editor.view.dispatch(editor.state.tr.setMeta(KEY, { noteId } satisfies Msg).setMeta("addToHistory", false));
+}
+
+/** Opens the section that holds block `index` of doc.content, if it is folded (a jump into it). */
+export function unfoldBlock(editor: Editor, index: number): void {
+  if (editor.isDestroyed || !KEY.getState(editor.state)?.folded.size) return;
+  editor.view.dispatch(editor.state.tr.setMeta(KEY, { unfoldBlock: index } satisfies Msg).setMeta("addToHistory", false));
+}
