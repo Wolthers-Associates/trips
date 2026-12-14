@@ -99,9 +99,10 @@ describe("VisitPopover notes", () => {
     try {
       replies.v1 = { notes: [note("n1", "Bought 300 bags")], canWrite: true };
       render(<VisitPopover item={{ ...companyVisit, day: "2026-12-14" }} tripKey="RIC-DEC26" onClose={() => {}} />);
-      // The note is opened (it is the writer's own), and the box is under its text.
+      // The note is opened to read, and the box is in a panel from More.
       fireEvent.click(await screen.findByRole("button", { name: /^Note by Daniel/ }));
-      fireEvent.click(await screen.findByRole("button", { name: "Add crop estimate" }));
+      fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Crop estimate" }));
       expect(screen.getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
       expect(screen.getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
     } finally {

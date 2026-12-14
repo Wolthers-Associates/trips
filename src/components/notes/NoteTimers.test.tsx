@@ -142,6 +142,8 @@ describe("the Notes section leaves the open note to its writer", () => {
   const open = async () => {
     render(<VisitNotes itemId="i1" tripKey="RIC-DEC26" initial={[serverNote()]} canWrite surface="calendar" draftOwner={OWNER} visit={VISIT} />);
     fireEvent.click(screen.getByRole("button", { name: /^Note by Daniel/ }));
+    // The row opens the reader; Edit opens the writer.
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Note on Cooxupé" })).getByRole("button", { name: "Edit" }));
     return screen.findByRole("textbox", { name: "Note" });
   };
   const dialog = () => screen.getByRole("dialog", { name: "Note on Cooxupé" });

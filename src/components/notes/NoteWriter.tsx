@@ -9,7 +9,7 @@ import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import { useNoteSession } from "@/lib/notes/use-note-session";
 import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
-import CropEstimateBox from "./CropEstimateBox";
+import CropEstimateBox, { addedDay, cropOffered } from "./CropEstimateBox";
 import { deleteNoteEverywhere } from "./delete-note";
 import LazyNoteEditor from "./LazyNoteEditor";
 import NoteMore from "./NoteMore";
@@ -76,6 +76,8 @@ export default function NoteWriter({
   // Done, Close or Delete under way.
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The crop estimate panel (staff), opened from More; a Crop and harvest report note has it open already.
+  const [cropOpen, setCropOpen] = useState(false);
   const creating = useRef<Promise<string | null> | null>(null);
 
   // The note this screen holds, as it is known one render late: the session needs to know about media to send a
@@ -208,6 +210,10 @@ export default function NoteWriter({
 
   const busy = uploading || leaving;
   const canDelete = session.onServer || waiting.length > 0 || madeMedia;
+  // The estimate is sent for a note the server has, so a new note offers it once the list has it.
+  const moreItems: { label: string; danger?: boolean; onSelect(): void }[] = [];
+  if (note && crop && cropOffered(note, crop.visitDay)) moreItems.push({ label: "Crop estimate", onSelect: () => setCropOpen((o) => !o) });
+  if (canDelete) moreItems.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
   return (
     <NoteScreen
       label={`Note on ${visit.title}`}
@@ -225,6 +231,12 @@ export default function NoteWriter({
           onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
         />
       }
+      strip={
+        crop &&
+        note?.cropEstimate && (
+          <p className={`py-1.5 text-xs font-medium ${tone.ink2}`}>Added to crop estimates · {addedDay(note.cropEstimate.addedAt, timeZone)}</p>
+        )
+      }
       actions={
         <>
           <button
@@ -235,7 +247,7 @@ export default function NoteWriter({
           >
             Done
           </button>
-          {canDelete && <NoteMore surface={surface} items={[{ label: "Delete this note", danger: true, onSelect: () => void remove() }]} />}
+          <NoteMore surface={surface} items={moreItems} />
         </>
       }
       footer={
@@ -289,6 +301,9 @@ export default function NoteWriter({
     >
       {ready && (
         <>
+          {note && crop && (cropOpen || note.template === "crop-report") && (
+            <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
+          )}
           {empty && (
             <select
               aria-label="Start from a template"
@@ -332,8 +347,6 @@ export default function NoteWriter({
             onLinksExpired={onLinksExpired}
           />
           <WaitingNotice parts={waiting.filter((p) => !p.refused)} surface={surface} onRetry={flushQueue} />
-          {/* The staff crop estimate box, until the sections of Task 7 give it a place. */}
-          {note && crop && <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} onAdded={onChanged} />}
         </>
       )}
     </NoteScreen>

@@ -38,6 +38,7 @@ export default function NoteScreen({
   label,
   title,
   when,
+  by,
   surface,
   onClose,
   closeDisabled = false,
@@ -54,6 +55,8 @@ export default function NoteScreen({
   title: string;
   /** The visit's day and time. */
   when: string;
+  /** Who wrote the note, under the company (the reader's top bar); the writer's own. */
+  by?: string;
   surface: NotesSurface;
   /** Close, and Escape. */
   onClose: () => void;
@@ -61,6 +64,7 @@ export default function NoteScreen({
   closeDisabled?: boolean;
   /** The top bar's right end: where the note stands, and Done. */
   actions: ReactNode;
+  /** The bottom bar; none while it is empty (the reader's shows only an error). */
   footer: ReactNode;
   /**
    * Where the note stands (the save line). Rendered once: in the bar, before the actions, from 640 px; below that on
@@ -134,6 +138,7 @@ export default function NoteScreen({
           </button>
           <div className="min-w-0 flex-1">
             <p className={`truncate text-sm font-semibold ${tone.ink}`}>{title}</p>
+            {by && <p className={`truncate text-xs ${tone.ink2}`}>by {by}</p>}
             {when && <p className={`truncate text-xs ${tone.dim}`}>{when}</p>}
           </div>
           {status !== undefined && (
@@ -159,13 +164,15 @@ export default function NoteScreen({
           <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"}`}>{children}</div>
         </div>
       </div>
-      <div
-        data-note-footer=""
-        style={{ marginBottom: keyboard.inset || undefined }}
-        className={`flex-none border-t ${tone.line} ${keyboard.inset ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
-      >
-        <div className={`mx-auto w-full ${span} px-4 py-2`}>{footer}</div>
-      </div>
+      {footer && (
+        <div
+          data-note-footer=""
+          style={{ marginBottom: keyboard.inset || undefined }}
+          className={`flex-none border-t ${tone.line} ${keyboard.inset ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
+        >
+          <div className={`mx-auto w-full ${span} px-4 py-2`}>{footer}</div>
+        </div>
+      )}
     </div>,
     document.body,
   );

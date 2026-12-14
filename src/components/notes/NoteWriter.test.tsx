@@ -222,7 +222,7 @@ describe("NoteWriter: the screen", () => {
     expect(spies.onClose).not.toHaveBeenCalled();
   });
 
-  it("shows the crop estimate box under the body when the visit has one, once the server has the note", async () => {
+  it("opens the crop estimate panel for a Crop and harvest report when the visit has one, once the server has the note", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
     try {
@@ -237,6 +237,30 @@ describe("NoteWriter: the screen", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("NoteWriter: crop estimate in More", () => {
+  const crop = { visitDay: "2026-12-14", companyName: "Cooxupé Santos" };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("More has Crop estimate when the visit has one and the server has the note, and it opens the panel", async () => {
+    write({ note: serverNote(), crop });
+    await box();
+    expect(screen.queryByRole("region", { name: /Crop estimate/ })).toBeNull();
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Crop estimate" }));
+    expect(within(screenEl()).getByLabelText("Arabica")).toBeInTheDocument();
+  });
+
+  it("a new note, or one without a crop, has no Crop estimate item", async () => {
+    write({ note: null, crop });
+    await box();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
 });
 

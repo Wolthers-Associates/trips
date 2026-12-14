@@ -92,6 +92,8 @@ export default function DevNotesPage() {
           surface="calendar"
           timeZone="America/Sao_Paulo"
           draftOwner="dev-owner"
+          // Staff data, so the Crop estimate item and panel can be looked at (today: a visit too far ahead offers none).
+          crop={{ visitDay: new Date().toISOString().slice(0, 10), companyName: "Cooxupé" }}
           visit={{ title: "Cooxupé", when: "Tue 6 Jul · 14:00–16:30" }}
         />
       </div>

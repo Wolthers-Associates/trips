@@ -34,15 +34,22 @@ function totalOf(arabica: number | null, conilon: number | null): number | null 
   return arabica === null && conilon === null ? null : (arabica ?? 0) + (conilon ?? 0);
 }
 
+/** The day a note's estimate was added, as the note screen's band says it ("14 Dec 2026"; formatNoteTime gives "14 Dec 2026, 14:00"). */
+export const addedDay = (addedAt: string, timeZone: string) => formatNoteTime(addedAt, timeZone).split(",")[0];
+
+/** Whether More offers the box: an estimate already sent always shows; otherwise not before the visit (sys refuses a day after tomorrow). */
+export const cropOffered = (note: VisitNote, visitDay: string) => note.cropEstimate !== null || !isAfterTomorrow(visitDay, new Date());
+
 // Staff only (VisitNotes renders it for staff): sends the crop estimate a host gave on the visit to sys, once per note.
-// Open by itself on a Crop and harvest report note; on other notes behind "Add crop estimate". Not offered on a visit
-// more than a day ahead. Once sent it shows what went, and is corrected in sys.
+// Open by itself on a Crop and harvest report note, or when the note screen's More opened it; otherwise behind
+// "Add crop estimate". Not offered on a visit more than a day ahead. Once sent it shows what went, and is corrected in sys.
 export default function CropEstimateBox({
   note,
   visitDay,
   companyName,
   surface,
   timeZone = "America/Sao_Paulo",
+  startOpen = false,
   onAdded,
 }: {
   note: VisitNote;
@@ -53,11 +60,13 @@ export default function CropEstimateBox({
   surface: NotesSurface;
   /** The trip's clock, for the day it was added. */
   timeZone?: string;
+  /** Opened from the note screen's More: the form is up at once, not behind "Add crop estimate". */
+  startOpen?: boolean;
   onAdded?: () => void;
 }) {
   const tone = TONES[surface];
   const id = useId();
-  const [open, setOpen] = useState(note.template === "crop-report");
+  const [open, setOpen] = useState(startOpen || note.template === "crop-report");
   // The visit's crop is picked to start with, as in sys's own form; the next is one tap away.
   const [crop, setCrop] = useState(() => cropOnIso(visitDay));
   const [arabica, setArabica] = useState("");
@@ -71,8 +80,7 @@ export default function CropEstimateBox({
   if (sent) {
     return (
       <section aria-label={label} className="mt-2 text-xs">
-        {/* formatNoteTime gives "14 Dec 2026, 14:00": the day is before the comma. */}
-        <p className={`font-medium ${tone.ink}`}>Added to crop estimates · {formatNoteTime(sent.addedAt, timeZone).split(",")[0]}</p>
+        <p className={`font-medium ${tone.ink}`}>Added to crop estimates · {addedDay(sent.addedAt, timeZone)}</p>
         <p className={`tabular-nums ${tone.dim}`}>
           {sent.crop} · Arabica {bagsText(sent.arabica)} · Conilon {bagsText(sent.conilon)} · Total {bagsText(totalOf(sent.arabica, sent.conilon))} million bags
         </p>

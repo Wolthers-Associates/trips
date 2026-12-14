@@ -2,19 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
-import { deletePrompt, formatNoteTime } from "@/lib/notes/format";
 import { docText } from "@/lib/notes/doc";
 import { dropStoredNote, storedNotes, subscribeNoteStore, type StoredNote } from "@/lib/notes/note-store";
 import { syncAllNotes } from "@/lib/notes/note-sync";
 import type { VisitNote } from "@/lib/notes/types";
 import { RETRY_MS, useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
-import CropEstimateBox from "./CropEstimateBox";
-import { deleteNoteEverywhere } from "./delete-note";
-import LazyNoteEditor from "./LazyNoteEditor";
-import NotePhotos, { COPY } from "./NotePhotos";
-import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
+import NoteReader from "./NoteReader";
+import { WaitingNotice } from "./NoteRecordings";
 import NoteRow from "./NoteRow";
-import NoteScreen from "./NoteScreen";
 import NoteWriter from "./NoteWriter";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
@@ -75,7 +70,7 @@ function useUnsentNotes(owner: string | null, itemId: string): StoredNote[] {
 // The Notes section of one company visit, on the staff calendar's visit popover and on the trip page.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
 // work the same way. A reload that fails keeps the list it has. Notes are listed as rows; a note opens on the
-// full-screen note screen: written (a note you can edit, or a new one) or, for now, read. Notes and recordings kept
+// full-screen note screen: read (every row) or written (a new note, or Edit on one you may edit). Notes and recordings kept
 // on this device for this visit are sent from here and counted under the list.
 export default function VisitNotes({
   itemId,
@@ -223,9 +218,15 @@ export default function VisitNotes({
     setOpen({ mode: "write", id: null });
   }
 
+  // Every row opens the reader; the writer opens from its Edit.
   function openRow(n: VisitNote) {
     setWriterId(null);
-    setOpen(n.canEdit && writable ? { mode: "write", id: n.id } : { mode: "read", id: n.id });
+    setOpen({ mode: "read", id: n.id });
+  }
+
+  function edit(id: string) {
+    setWriterId(null);
+    setOpen({ mode: "write", id });
   }
 
   function deleted(id: string) {
@@ -297,14 +298,16 @@ export default function VisitNotes({
         />
       )}
       {reading && (
-        <ReadOnlyNote
-          note={reading}
+        <NoteReader
+          // Whoever may edit a note still can't where the visit isn't writable.
+          note={writable ? reading : { ...reading, canEdit: false }}
           visit={visit}
           surface={surface}
           timeZone={timeZone}
           crop={crop}
           draftOwner={draftOwner}
           recordingsHere={waiting.some((p) => p.noteId === reading.id)}
+          onEdit={() => edit(reading.id)}
           onClose={leave}
           onChanged={changed}
           onLinksExpired={linksExpired}
@@ -312,110 +315,5 @@ export default function VisitNotes({
         />
       )}
     </section>
-  );
-}
-
-// A note that can't be edited, read on the note screen: who wrote it and when, its text, photos and recordings, and
-// Delete for whoever may. A stop-gap: the reader replaces it.
-function ReadOnlyNote({
-  note,
-  visit,
-  surface,
-  timeZone,
-  crop,
-  draftOwner,
-  recordingsHere,
-  onClose,
-  onChanged,
-  onLinksExpired,
-  onDeleted,
-}: {
-  note: VisitNote;
-  visit: { title: string; when: string };
-  surface: NotesSurface;
-  timeZone: string;
-  crop?: { visitDay: string; companyName: string };
-  draftOwner: string | null;
-  /** This device has recordings of the note still waiting to upload: Delete takes them too. */
-  recordingsHere: boolean;
-  onClose: () => void;
-  onChanged: () => void;
-  onLinksExpired: () => void;
-  onDeleted: (noteId: string) => void;
-}) {
-  const tone = TONES[surface];
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function remove() {
-    if (!window.confirm(deletePrompt(note.photos.length > 0, note.recordings.length > 0 || recordingsHere))) return;
-    setDeleting(true);
-    setError(null);
-    try {
-      const res = await deleteNoteEverywhere({ owner: draftOwner, noteId: note.id, serverHasIt: true });
-      if (!res.ok) return setError(res.error);
-      onDeleted(note.id);
-    } catch {
-      setError(COPY.offline);
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <NoteScreen
-      label={`Note on ${visit.title}`}
-      title={visit.title}
-      when={visit.when}
-      surface={surface}
-      onClose={onClose}
-      closeDisabled={deleting}
-      actions={null}
-      footer={
-        <>
-          {error && (
-            <p role="alert" className={`mb-1.5 text-xs ${tone.error}`}>
-              {error}
-            </p>
-          )}
-          {note.canDelete && (
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => void remove()}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
-            >
-              {deleting ? "Deleting…" : "Delete"}
-            </button>
-          )}
-        </>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className={`font-semibold ${tone.ink}`}>{note.authorName}</span>
-        <time dateTime={note.createdAt} className={tone.dim}>
-          {formatNoteTime(note.createdAt, timeZone)}
-        </time>
-        {note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
-      </div>
-      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} />}
-      {note.photos.length > 0 && (
-        <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} onLinksExpired={onLinksExpired} />
-      )}
-      {note.recordings.length > 0 && (
-        <NoteRecordings
-          recordings={note.recordings}
-          waiting={[]}
-          canEdit={false}
-          canRetry={note.canDelete}
-          noteId={note.id}
-          surface={surface}
-          timeZone={timeZone}
-          onChanged={onChanged}
-          onLinksExpired={onLinksExpired}
-        />
-      )}
-      {crop && <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} onAdded={onChanged} />}
-    </NoteScreen>
   );
 }
