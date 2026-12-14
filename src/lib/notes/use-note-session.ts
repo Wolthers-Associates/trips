@@ -88,6 +88,8 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   // Keeps land in the order they were made: a late one must never write over a newer one. `pending` counts them, so a
   // keep with nothing ahead of it is called at once.
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
+  // How many of the session's own sends have had their outcome applied (a late outcome is skipped once one has).
+  const ownSettled = useRef(0);
   const pending = useRef(0);
   const opened = useRef<{ owner: string | null; itemId: string } | null>(null);
   // Stopped by halt (a delete is under way): the timer and the retries send nothing until the next change.
@@ -203,19 +205,19 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       setMessage(null);
       setReady(true);
       if (late && owner) {
-        // The stalled send lands: its outcome is the session's, like one of its own sends. Never after the screen has gone.
+        // The stalled send lands: its outcome is the session's, like one of its own sends, and is applied at once, in
+        // the order the sends ran. Never after the screen has gone, after a halt, or when an own send has settled since
+        // the open (that send ran after this one in note-sync's chain, so what it settled already includes it).
         const { id, outcome } = late;
         const openedAt = l.version;
+        const ownAtOpen = ownSettled.current;
         void outcome.then((o) => {
-          if (!o || cancelled) return;
-          chain.current = chain.current.then(async () => {
-            if (!mounted.current || cancelled) return;
-            await settleOutcome(owner, o, id, openedAt);
-            if (mounted.current) {
-              setNoteId(l.noteId);
-              setOnServer(!l.isNew);
-            }
-          }).catch(() => undefined);
+          if (!o || cancelled || !mounted.current || halted.current || ownSettled.current !== ownAtOpen) return;
+          applyOutcome(owner, o, id, openedAt);
+          setNoteId(l.noteId);
+          setOnServer(!l.isNew);
+          showOutcome(o, l.version === openedAt);
+          void rekeep(owner, id, openedAt).catch(() => undefined);
         });
       }
     })();
@@ -264,8 +266,8 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
    * is kept next must carry them. They come from the outcome, not from reading the store back: a keep made as the
    * save landed may already have been written over the settled copy. `version` is the version that was sent.
    */
-  const settleOutcome = useCallback(
-    async (who: string, outcome: SyncOutcome, startedAs: string, version: number): Promise<void> => {
+  const applyOutcome = useCallback(
+    (who: string, outcome: SyncOutcome, startedAs: string, version: number): void => {
       const l = live.current!;
       if (outcome.kind === "saved") {
         l.isNew = false;
@@ -277,14 +279,51 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       }
       l.noteId = outcome.noteId;
       holdAs(who, l.noteId);
-      // Typing that arrived while the save was landing was kept on the old id and base (a keep is a plain write).
-      // Keep it again on the new ones, then remove what was written under an id the save moved away from.
+    },
+    [holdAs],
+  );
+
+  /**
+   * Typing that arrived while a save was landing was kept on the old id and base (a keep is a plain write). Keep it
+   * again on the new ones, then remove what was written under an id the save moved away from.
+   */
+  const rekeep = useCallback(
+    async (who: string, startedAs: string, version: number): Promise<void> => {
+      const l = live.current!;
       if (l.kept && (l.version !== version || pending.current > 0)) {
         const ok = await keepLive();
         if (ok && l.noteId !== startedAs) await dropStoredNote(who, startedAs);
       }
     },
-    [holdAs, keepLive],
+    [keepLive],
+  );
+
+  const settleOutcome = useCallback(
+    async (who: string, outcome: SyncOutcome, startedAs: string, version: number): Promise<void> => {
+      applyOutcome(who, outcome, startedAs, version);
+      await rekeep(who, startedAs, version);
+    },
+    [applyOutcome, rekeep],
+  );
+
+  /** What the line says of an outcome; `current` is whether nothing was typed since the send began. */
+  const showOutcome = useCallback(
+    (outcome: SyncOutcome, current: boolean) => {
+      switch (outcome.kind) {
+        case "saved":
+          show(current ? "saved" : "saving");
+          break;
+        case "conflict":
+          show("conflict");
+          break;
+        case "refused":
+          show("refused", outcome.message);
+          break;
+        default:
+          break;
+      }
+    },
+    [show],
   );
 
   const send = useCallback((opts: SyncOptions = {}, quiet = false): Promise<FlushOutcome> => {
@@ -305,6 +344,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       if (who && l.kept) {
         outcome = await syncNote(who, l.noteId, { hasMedia: media, ...opts });
         await settleOutcome(who, outcome, startedAs, version);
+        ownSettled.current += 1;
       } else {
         const sent: StoredNote = {
           owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
@@ -325,6 +365,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           }
         }
       }
+      if (!(who && l.kept)) ownSettled.current += 1;
       if (mounted.current) {
         setNoteId(l.noteId);
         setOnServer(!l.isNew);
@@ -401,6 +442,9 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     await chain.current;
+    // A send still out for the note that this session's chain doesn't hold (the section's, after a capped open).
+    const { owner: who } = args.current;
+    if (who) await settledSends(who, live.current!.noteId).catch(() => undefined);
     await keeping.current;
   }, []);
 
