@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EMPTY_DOC } from "./doc";
 import { newNoteId } from "./ids";
-import { adoptDraft, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
+import { adoptDraft, dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
 import { loadTheirs as dropTheirs, sendNote, SYNC_DELAY_MS, syncNote, type SyncOptions, type SyncOutcome } from "./note-sync";
 import type { NoteDoc, VisitNote } from "./types";
 import { RETRY_MS } from "./use-recording-queue";
@@ -68,7 +68,12 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   // After "Load that version": the next version of the note to arrive from the server replaces what is shown.
-  const awaitingTheirs = useRef<string | null>(null);
+  const awaitingTheirs = useRef<{ stamp: string; version: number } | null>(null);
+  // Keeps land in the order they were made: a late one must never write over a newer one. `pending` counts them, so a
+  // keep with nothing ahead of it is called at once.
+  const keeping = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
+  const opened = useRef<{ owner: string | null; itemId: string } | null>(null);
 
   const show = useCallback((s: SaveStatus, m: string | null = null) => {
     if (!mounted.current) return;
@@ -87,9 +92,23 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   // Open: adopt an old draft, then take the device's dirty copy if there is one, else the server's note.
   useEffect(() => {
     mounted.current = true;
-    let cancelled = false;
+    return () => {
+      mounted.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     const l = live.current!;
     const server = args.current.note;
+    // The server's copy of the note this hook already holds (one it just created or re-keyed) is not another note:
+    // nothing is reopened, and what is being typed stays.
+    if (opened.current && opened.current.owner === owner && opened.current.itemId === itemId && server && server.id === l.noteId) return;
+    opened.current = { owner, itemId };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    let cancelled = false;
     const fromServer = (): Live => ({
       ...l,
       noteId: server?.id ?? newNoteId(),
@@ -108,8 +127,11 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
           await adoptDraft(owner, itemId, server ? { noteId: server.id, baseUpdatedAt: server.updatedAt, shareWithHost: server.shareWithHost } : null);
           // adoptDraft says nothing when the store already held a dirty copy, so the store is what is asked.
           const kept = server ? await storedNote(owner, server.id) : (await storedNotes(owner, { itemId })).find((n) => n.isNew && n.dirty);
-          if (kept?.dirty) {
-            dirty = true;
+          // A clean copy is the server's version as of one of this device's own saves: newer than the page's note, it is
+          // the one to go on from (the list hasn't refreshed yet); otherwise the page's note is.
+          const newer = !!kept && !!server && !!kept.baseUpdatedAt && Date.parse(kept.baseUpdatedAt) > Date.parse(server.updatedAt);
+          if (kept && (kept.dirty || newer)) {
+            dirty = kept.dirty;
             next = { ...next, noteId: kept.noteId, isNew: kept.isNew, baseUpdatedAt: kept.baseUpdatedAt, doc: kept.doc, template: kept.template, shareWithHost: kept.shareWithHost };
           }
         } catch {
@@ -125,31 +147,65 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     })();
     return () => {
       cancelled = true;
-      mounted.current = false;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
     };
     // A different person, visit or note is a different session.
   }, [owner, itemId, note?.id]);
+
+  /** Keeps the note as it is now, after any keep still on its way. Resolves whether the device kept it. */
+  const keepLive = useCallback((): Promise<boolean> => {
+    const l = live.current!;
+    const { owner: who, itemId: item } = args.current;
+    if (!who || !l.kept) return Promise.resolve(false);
+    const run = () => {
+      // Built when it is its turn, so a keep that waited still writes the newest text on the newest base.
+      const copy: StoredNote = {
+        owner: who, itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
+        isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: l.changedAt,
+      };
+      return keepNote(copy).then((ok) => {
+        if (!ok) l.kept = false; // from here the hook holds the note and sends it itself
+        return ok;
+      });
+    };
+    const p = pending.current === 0 ? run() : keeping.current.then(run);
+    pending.current += 1;
+    keeping.current = p.then(
+      () => undefined,
+      () => undefined,
+    ).then(() => {
+      pending.current -= 1;
+    });
+    return p;
+  }, []);
 
   const send = useCallback((opts: SyncOptions = {}, quiet = false): Promise<SyncOutcome> => {
     const run = chain.current.then(async (): Promise<SyncOutcome> => {
       const l = live.current!;
       const { owner: who, itemId: item, hasMedia: media } = args.current;
       const version = l.version;
+      const startedAs = l.noteId;
+      // Typing since "Load that version" is the person's own: the server's next version must not replace it.
+      if (awaitingTheirs.current && awaitingTheirs.current.version !== version) awaitingTheirs.current = null;
       if (!quiet) show("saving");
       let outcome: SyncOutcome;
       if (who && l.kept) {
         outcome = await syncNote(who, l.noteId, { hasMedia: media, ...opts });
-        // The save moved the note's base (and, for a re-keyed note, its id): what is kept next must carry them.
-        l.noteId = outcome.noteId;
-        const copy = await storedNote(who, l.noteId);
-        if (copy) {
-          l.isNew = copy.isNew;
-          l.baseUpdatedAt = copy.baseUpdatedAt;
-        } else if (outcome.kind === "saved") {
+        // The save moved the note's base (and, for a re-keyed note, its id): what is kept next must carry them. They
+        // come from the outcome, not from reading the store back: a keep made as the save landed may already have
+        // been written over the settled copy.
+        if (outcome.kind === "saved") {
           l.isNew = false;
           l.baseUpdatedAt = outcome.updatedAt;
+        } else if (outcome.noteId !== startedAs) {
+          l.isNew = true; // re-keyed and not yet sent: the server has nothing under the new id
+          l.baseUpdatedAt = null;
+        }
+        l.noteId = outcome.noteId;
+        // Typing that arrived while the save was landing was kept on the old id and base (a keep is a plain write).
+        // Keep it again on the new ones, then remove what was written under an id the save moved away from.
+        if (l.kept && (l.version !== version || pending.current > 0)) {
+          const ok = await keepLive();
+          if (ok && l.noteId !== startedAs) await dropStoredNote(who, startedAs);
         }
       } else {
         const sent: StoredNote = {
@@ -187,7 +243,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     });
     chain.current = run.catch(() => undefined);
     return run;
-  }, [show]);
+  }, [show, keepLive]);
 
   /** One change: shown, kept on the device now, and sent after the wait. */
   const change = useCallback(
@@ -196,17 +252,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       Object.assign(l, patch);
       l.version += 1;
       l.changedAt = Math.max(Date.now(), l.changedAt + 1);
-      const who = args.current.owner;
-      if (who && l.kept) {
-        const mine = l.changedAt;
-        const copy: StoredNote = {
-          owner: who, itemId: args.current.itemId, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
-          isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: mine,
-        };
-        void keepNote(copy).then((ok) => {
-          if (!ok) l.kept = false; // from here the hook holds the note and sends it itself
-        });
-      }
+      void keepLive();
       show("saving");
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -214,7 +260,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
         void send().catch(() => undefined);
       }, SYNC_DELAY_MS);
     },
-    [send, show],
+    [send, show, keepLive],
   );
 
   const setDoc = useCallback((next: NoteDoc) => { setDocState(next); change({ doc: next }); }, [change]);
@@ -242,11 +288,11 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
     if (who) await dropTheirs(who, l.noteId);
     if (!server) return;
     // The caller reloads the list; until the new version arrives, the one the page already had is shown.
-    awaitingTheirs.current = server.updatedAt;
     Object.assign(l, {
       noteId: server.id, isNew: false, baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost,
       kept: who !== null, version: l.version + 1,
     });
+    awaitingTheirs.current = { stamp: server.updatedAt, version: l.version };
     showLive(l);
     show("idle");
   }, [show, showLive]);
@@ -255,7 +301,7 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
   const serverStamp = note?.updatedAt ?? null;
   useEffect(() => {
     const server = args.current.note;
-    if (!server || awaitingTheirs.current === null || awaitingTheirs.current === server.updatedAt) return;
+    if (!server || awaitingTheirs.current === null || awaitingTheirs.current.stamp === server.updatedAt) return;
     awaitingTheirs.current = null;
     const l = live.current!;
     Object.assign(l, { baseUpdatedAt: server.updatedAt, doc: server.content, template: server.template, shareWithHost: server.shareWithHost });

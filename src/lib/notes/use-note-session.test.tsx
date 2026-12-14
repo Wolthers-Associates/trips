@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./note-store", () => ({
   keepNote: h.keepNote,
+  dropStoredNote: async (owner: string, id: string) => void h.kept.delete(`${owner}:${id}`),
   adoptDraft: h.adoptDraft,
   storedNote: async (owner: string, id: string) => (h.kept.get(`${owner}:${id}`) as StoredNote | undefined) ?? null,
   storedNotes: async (owner: string, f: { itemId?: string } = {}) =>
@@ -154,6 +155,7 @@ describe("writing", () => {
     const { result } = await open({ hasMedia: true });
     act(() => result.current.setTemplate("cupping"));
     act(() => result.current.setShareWithHost(false));
+    await settle();
     expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ template: "cupping", shareWithHost: false });
     await settle(SYNC_DELAY_MS);
     expect(h.syncNote).toHaveBeenCalledTimes(1);
@@ -360,5 +362,121 @@ describe("sending", () => {
     expect(result.current.doc).toEqual(doc("newer"));
     act(() => result.current.setDoc(doc("mine")));
     expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ baseUpdatedAt: "T7" });
+  });
+});
+
+describe("typing as a save lands", () => {
+  /** A send that stays open until released; releasing settles the store the way settleNote does, then answers. */
+  function hold(settleStore: () => void, outcome: object) {
+    let release = () => {};
+    h.syncNote.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => {
+            settleStore();
+            resolve(outcome);
+          };
+        }),
+    );
+    h.syncNote.mockResolvedValue({ kind: "saved", updatedAt: "T2", noteId: NOTE_ID });
+    return () => release();
+  }
+
+  it("a keystroke before the hook has read the settled copy keeps the new base, not the old one", async () => {
+    const { result } = await open();
+    const release = hold(() => put(stored({ dirty: false, baseUpdatedAt: "T1", doc: doc("one") })), { kind: "saved", updatedAt: "T1", noteId: NOTE_ID });
+    act(() => result.current.setDoc(doc("one")));
+    await settle(SYNC_DELAY_MS);
+    await act(async () => {
+      release();
+      result.current.setDoc(doc("two"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(h.kept.get(`${OWNER}:${NOTE_ID}`)).toMatchObject({ baseUpdatedAt: "T1", doc: doc("two"), dirty: true, isNew: false });
+  });
+
+  it("the same across a re-key leaves one copy, under the new id", async () => {
+    const { result } = await open();
+    const release = hold(
+      () => {
+        h.kept.delete(`${OWNER}:${NOTE_ID}`);
+        put(stored({ noteId: OTHER_ID, dirty: false, isNew: false, baseUpdatedAt: "T9", doc: doc("one") }));
+      },
+      { kind: "saved", updatedAt: "T9", noteId: OTHER_ID },
+    );
+    act(() => result.current.setDoc(doc("one")));
+    await settle(SYNC_DELAY_MS);
+    await act(async () => {
+      release();
+      result.current.setDoc(doc("two"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect([...h.kept.keys()]).toEqual([`${OWNER}:${OTHER_ID}`]);
+    expect(h.kept.get(`${OWNER}:${OTHER_ID}`)).toMatchObject({ baseUpdatedAt: "T9", doc: doc("two"), dirty: true });
+  });
+
+  it("typing during a send ends as saving, then saved after the follow-up send", async () => {
+    const { result } = await open();
+    const release = hold(() => put(stored({ dirty: false, baseUpdatedAt: "T1" })), { kind: "saved", updatedAt: "T1", noteId: NOTE_ID });
+    act(() => result.current.setDoc(doc("one")));
+    await settle(SYNC_DELAY_MS);
+    act(() => result.current.setDoc(doc("two")));
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.status).toBe("saving");
+    await settle(SYNC_DELAY_MS);
+    expect(result.current.status).toBe("saved");
+    expect(h.syncNote).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the note arriving from the server", () => {
+  it("a new note the hook created, handed back, changes nothing", async () => {
+    const { result, rerender } = await open({ note: null });
+    const id = result.current.noteId;
+    h.syncNote.mockImplementation(async () => {
+      put(stored({ noteId: id, dirty: false, isNew: false, baseUpdatedAt: "T1" }));
+      return { kind: "saved", updatedAt: "T1", noteId: id };
+    });
+    act(() => result.current.setDoc(doc("one")));
+    await settle(SYNC_DELAY_MS);
+    act(() => result.current.setDoc(doc("two")));
+    rerender({ owner: OWNER, itemId: "i1", note: server({ id, content: doc("one"), updatedAt: "T1" }), hasMedia: false });
+    act(() => result.current.setDoc(doc("three")));
+    await settle();
+    expect(result.current).toMatchObject({ doc: doc("three"), status: "saving", ready: true });
+    await settle(SYNC_DELAY_MS);
+    expect(h.syncNote).toHaveBeenCalledTimes(2);
+    expect(result.current.status).toBe("saved");
+  });
+
+  it("a reload with the same stamp after loadTheirs does not make a later own save look like theirs", async () => {
+    const { result, rerender } = await open();
+    await act(async () => { await result.current.loadTheirs(); });
+    rerender({ owner: OWNER, itemId: "i1", note: server(), hasMedia: false });
+    act(() => result.current.setDoc(doc("typed since")));
+    await settle(SYNC_DELAY_MS);
+    act(() => result.current.setDoc(doc("typed after")));
+    rerender({ owner: OWNER, itemId: "i1", note: server({ content: doc("typed since"), updatedAt: "T8" }), hasMedia: false });
+    await settle();
+    expect(result.current.doc).toEqual(doc("typed after"));
+  });
+});
+
+describe("a clean copy on the device", () => {
+  it("is used when its base is newer than the note the page has", async () => {
+    put(stored({ dirty: false, baseUpdatedAt: "2026-12-11T10:00:00Z", doc: doc("my own save") }));
+    const { result } = await open();
+    expect(result.current).toMatchObject({ doc: doc("my own save"), status: "idle" });
+    act(() => result.current.setDoc(doc("more")));
+    expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ baseUpdatedAt: "2026-12-11T10:00:00Z" });
+  });
+
+  it("is ignored when its base is the same as the server's, however it is written", async () => {
+    put(stored({ dirty: false, baseUpdatedAt: "2026-12-10T10:00:00.000+00:00", doc: doc("same") }));
+    const { result } = await open();
+    expect(result.current.doc).toEqual(doc("server"));
   });
 });
