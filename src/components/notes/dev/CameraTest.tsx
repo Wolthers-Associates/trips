@@ -11,13 +11,26 @@ export default function CameraTest() {
   const tone = TONES.calendar;
   const [log, setLog] = useState<string[]>([]);
   const [take, setTake] = useState<Take | null>(null);
+  const takeRef = useRef<Take | null>(null);
+  const mounted = useRef(false);
   const [seconds, setSeconds] = useState(0);
   const [live, setLive] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  const say = (line: string) => setLog((l) => [...l, `${stamp()}  ${line}`]);
+  // Callbacks that arrive after the test was left (a take stopping) are dropped.
+  const say = (line: string) => mounted.current && setLog((l) => [...l, `${stamp()}  ${line}`]);
+
+  // Leaving the test (another tab) stops a take still running, so the microphone isn't left on with no Stop button.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void takeRef.current?.stop();
+      takeRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!take) return;
@@ -36,9 +49,13 @@ export default function CameraTest() {
         onPartLost: (n) => say(`part ${n} lost`),
         onStopped: (reason) => {
           say(`onStopped(${reason})`);
-          setTake(null);
+          takeRef.current = null;
+          if (mounted.current) setTake(null);
         },
       });
+      // Left while the microphone was being asked for: the take ends at once.
+      if (!mounted.current) return void t.stop();
+      takeRef.current = t;
       setSeconds(0);
       setTake(t);
       say(`take started (${t.takeId}), screen awake: ${t.screenAwake}`);
