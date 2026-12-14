@@ -49,6 +49,8 @@ interface Live {
   /** The `version` the device's copy holds (-1: none). */
   keptVersion: number;
   changedAt: number;
+  /** Held in memory only: the document of the last send whose answer never came (note-store's `unanswered`). */
+  unanswered?: NoteDoc;
 }
 
 export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
@@ -352,11 +354,13 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
         const sent: StoredNote = {
           owner: who ?? "", itemId: item, noteId: l.noteId, doc: l.doc, template: l.template, shareWithHost: l.shareWithHost,
           isNew: l.isNew, baseUpdatedAt: l.baseUpdatedAt, dirty: true, changedAt: l.changedAt,
+          ...(l.unanswered ? { unanswered: l.unanswered } : {}),
         };
         const { result, next } = await sendNote(sent, { hasMedia: media, ...opts });
         l.noteId = next.noteId;
         l.isNew = next.isNew;
         l.baseUpdatedAt = next.baseUpdatedAt;
+        l.unanswered = next.unanswered;
         outcome = { ...result, noteId: next.noteId };
         if (result.kind === "saved") {
           l.serverVersion = version;

@@ -87,11 +87,11 @@ describe("syncNote", () => {
     expect(h.action.mock.calls[0][1].expectPhotos).toBe(true);
   });
 
-  it("waiting: the action throwing (no signal) leaves the note dirty", async () => {
+  it("waiting: the action throwing (no signal) leaves the note dirty, and remembers what was sent", async () => {
     await keepNote(note());
     h.action.mockRejectedValue(new Error("Failed to fetch"));
     expect(await syncNote(OWNER, NOTE_A)).toEqual({ kind: "waiting", noteId: NOTE_A });
-    expect(await storedNote(OWNER, NOTE_A)).toEqual(note());
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(note({ unanswered: doc("hello") }));
   });
 
   it("conflict: NOTE_CHANGED_ELSEWHERE leaves the note dirty and untouched", async () => {
@@ -235,7 +235,8 @@ describe("settling a sent note", () => {
     vi.unstubAllGlobals();
     globalThis.indexedDB = device;
     expect(out).toMatchObject({ kind: "saved", noteId: NOTE_A });
-    expect(await storedNote(OWNER, NOTE_A)).toEqual(old);
+    // Untouched but for what the send left before it went: the device couldn't write after it.
+    expect(await storedNote(OWNER, NOTE_A)).toEqual({ ...old, unanswered: old.doc });
   });
 });
 
@@ -331,7 +332,8 @@ describe("sendNote", () => {
   it("waiting, conflict, refused and empty return the note as it was", async () => {
     const n = note({ isNew: false, baseUpdatedAt: "T0" });
     h.action.mockRejectedValueOnce(new Error("offline"));
-    expect(await sendNote(n)).toEqual({ result: { kind: "waiting" }, next: n });
+    // No answer: the server may have it, so what was sent is remembered.
+    expect(await sendNote(n)).toEqual({ result: { kind: "waiting" }, next: { ...n, unanswered: n.doc } });
     h.action.mockResolvedValueOnce(fail(CHANGED_ELSEWHERE));
     expect(await sendNote(n)).toEqual({ result: { kind: "conflict" }, next: n });
     h.action.mockResolvedValueOnce(fail("Only the author can change this note."));
@@ -435,5 +437,40 @@ describe("holdNote: one sender per open note", () => {
     await sending;
     await settledSends(OWNER, NOTE_A);
     expect(settled).toBe(true);
+  });
+});
+
+describe("a save whose answer never came", () => {
+  const saved = (o: Partial<StoredNote> = {}) => note({ isNew: false, baseUpdatedAt: "T0", ...o });
+
+  it("the next save carries the document of the try that went unanswered, and an answer forgets it", async () => {
+    await keepNote(saved());
+    h.action.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await syncNote(OWNER, NOTE_A);
+    // Typed on, as the session keeps it: a whole copy of the note.
+    await keepNote(saved({ doc: doc("hello, and more"), changedAt: 2_000 }));
+    h.action.mockResolvedValueOnce(ok("T1"));
+    expect((await syncNote(OWNER, NOTE_A)).kind).toBe("saved");
+    expect(h.action.mock.calls[1][1]).toMatchObject({ noteId: NOTE_A, baseUpdatedAt: "T0", content: doc("hello, and more"), unanswered: doc("hello") });
+    expect(await storedNote(OWNER, NOTE_A)).not.toHaveProperty("unanswered");
+  });
+
+  it("the first try of a note carries none, and neither does a new note", async () => {
+    await keepNote(saved());
+    await keepNote(note({ noteId: NOTE_B }));
+    h.action.mockRejectedValue(new TypeError("Failed to fetch"));
+    await syncNote(OWNER, NOTE_A);
+    await syncNote(OWNER, NOTE_B);
+    await syncNote(OWNER, NOTE_B);
+    expect(h.action.mock.calls[0][1]).not.toHaveProperty("unanswered");
+    expect(h.action.mock.calls[2][1]).not.toHaveProperty("unanswered");
+  });
+
+  it("an answer that isn't a save forgets it too", async () => {
+    await keepNote(saved());
+    h.action.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(fail(CHANGED_ELSEWHERE));
+    await syncNote(OWNER, NOTE_A);
+    expect((await syncNote(OWNER, NOTE_A)).kind).toBe("conflict");
+    expect(await storedNote(OWNER, NOTE_A)).toEqual(saved());
   });
 });

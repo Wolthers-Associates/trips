@@ -274,6 +274,48 @@ describe("saveVisitNoteAction: edit", () => {
       expect(writes(fake.calls)).toHaveLength(2);
     });
 
+    it("takes a save the row already holds: its answer was lost, so the device's base is old", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      // As jsonb gives it back: the keys in another order.
+      row.content = { content: [{ content: [{ text: "mine", type: "text" }], type: "paragraph" }], type: "doc" };
+      // Neither the type nor Share with host is compared.
+      row.template = "swot";
+      row.share_with_host = true;
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base }))).ok).toBe(true);
+      expect(writes(fake.calls)).toHaveLength(1);
+    });
+
+    it("takes a save when the row holds the earlier try whose answer never came, cleaned as any document is", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      row.content = doc("first try");
+      const earlier = { type: "doc", content: [{ type: "paragraph", junk: true, content: [{ type: "text", text: "first try", marks: [{ type: "nope" }] }] }] };
+      expect((await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: earlier }))).ok).toBe(true);
+      expect(row.body_text).toBe("mine");
+      expect(row.content).toEqual(doc("mine"));
+    });
+
+    it("still refuses when the row holds neither: someone else changed it", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[0];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      row.content = doc("theirs");
+      expect(await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: doc("first try") }))).toEqual({ ok: false, error: MESSAGES.NOTE_CHANGED_ELSEWHERE });
+      expect(await saveVisitNoteAction("i1", input({ baseUpdatedAt: base, unanswered: "junk" }))).toEqual({ ok: false, error: MESSAGES.NOTE_CHANGED_ELSEWHERE });
+      expect(writes(fake.calls)).toEqual([]);
+    });
+
+    it("checks authorship before it looks at what the row holds", async () => {
+      const fake = seed();
+      const row = fake.tables.company_visit_notes[1];
+      row.updated_at = "2026-12-20T10:00:05+00:00";
+      expect(await saveVisitNoteAction("i1", { noteId: "n2", content: doc("theirs"), shareWithHost: false, baseUpdatedAt: base, unanswered: doc("theirs") })).toEqual({ ok: false, error: MESSAGES.NOT_NOTE_AUTHOR });
+      expect(writes(fake.calls)).toEqual([]);
+    });
+
     it("still checks authorship before the conflict", async () => {
       const fake = seed();
       fake.tables.company_visit_notes[1].updated_at = "2026-12-20T10:00:05+00:00";

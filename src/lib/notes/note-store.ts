@@ -22,6 +22,13 @@ export interface StoredNote {
   /** Changed here since the last successful save. */
   dirty: boolean;
   changedAt: number; // Date.now()
+  /**
+   * The document of the last send whose answer never came (the iPad slept, the request ran out of time): the server
+   * may have saved it all the same. The next save carries it, so the server can tell its own row from another
+   * device's change. Set when a send starts, gone once an answer of any kind arrives; a copy kept before there was
+   * such a thing has none.
+   */
+  unanswered?: NoteDoc;
 }
 
 const CHANGED = "trips:notes-kept-changed";
@@ -73,20 +80,62 @@ function changed() {
 /** What the store holds is read back through cleanDoc, so only what the editor could have written comes out. */
 function clean(raw: unknown): StoredNote | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const n = raw as StoredNote;
+  const { unanswered, ...n } = raw as StoredNote;
   const doc = cleanDoc(n.doc);
-  return doc ? { ...n, doc } : null;
+  if (!doc) return null;
+  const sent = unanswered === undefined ? null : cleanDoc(unanswered);
+  return sent ? { ...n, doc, unanswered: sent } : { ...n, doc };
 }
 
-/** false when the device can't keep it (no IndexedDB, blocked, full). Never throws. */
+/** The copy without what a send left on it: for when an answer has come. */
+function answered(note: StoredNote): StoredNote {
+  const { unanswered: _, ...rest } = note;
+  return rest;
+}
+
+/**
+ * Keeps the note as given, in place of the copy under its id. A send under way may have left the document it sent
+ * on that copy (`unanswered`); a keep that doesn't name one leaves it there, so typing while a send is out doesn't
+ * forget it. false when the device can't keep it (no IndexedDB, blocked, full). Never throws.
+ */
 export async function keepNote(note: StoredNote): Promise<boolean> {
   try {
-    await withStore("readwrite", (s) => s.put(note));
+    await withStore("readwrite", (s) => {
+      const req = s.get([note.owner, note.noteId]);
+      req.onsuccess = () => {
+        const sent = note.unanswered ?? (req.result as StoredNote | undefined)?.unanswered;
+        s.put(sent === undefined ? note : { ...note, unanswered: sent });
+      };
+    });
   } catch {
     return false;
   }
   changed();
   return true;
+}
+
+/** Runs `change` on the copy under this id, in one transaction, if there is one. Nothing is brought back. */
+async function updateKept(owner: string, noteId: string, change: (cur: StoredNote) => StoredNote): Promise<void> {
+  try {
+    await withStore("readwrite", (s) => {
+      const req = s.get([owner, noteId]);
+      req.onsuccess = () => {
+        if (req.result) s.put(change(req.result as StoredNote));
+      };
+    });
+  } catch {
+    // Nothing kept: the next send goes without it.
+  }
+}
+
+/** A send of this document starts: remembered on the copy until an answer comes. Never throws. */
+export function markSending(owner: string, noteId: string, doc: NoteDoc): Promise<void> {
+  return updateKept(owner, noteId, (cur) => ({ ...cur, unanswered: doc }));
+}
+
+/** An answer came (of any kind): the copy forgets what was sent. Never throws. */
+export function markAnswered(owner: string, noteId: string): Promise<void> {
+  return updateKept(owner, noteId, answered);
 }
 
 export async function storedNote(owner: string, noteId: string): Promise<StoredNote | null> {
@@ -115,8 +164,8 @@ export async function storedNotes(owner: string, filter?: { itemId?: string; dir
  * After a send: in one transaction, reads the copy kept under `sent`'s id and writes how it should now be kept, so
  * typing written between the send and this call can't be overwritten or deleted.
  * - Unchanged since it was sent (same changedAt): `next` is kept as given.
- * - Changed since (changedAt moved): the newer doc, template and shareWithHost stay, with next's noteId, isNew and
- *   baseUpdatedAt, and dirty: true.
+ * - Changed since (changedAt moved): the newer doc, template and shareWithHost stay, with next's noteId, isNew,
+ *   baseUpdatedAt and unanswered, and dirty: true.
  * - No longer there (dropped meanwhile): nothing is written; resolves null.
  * When next.noteId differs from sent.noteId (a re-key), the old key is deleted in the same transaction.
  * Resolves the note as kept, or null when nothing is kept. If the device can't write, nothing changes and it
@@ -134,10 +183,14 @@ export async function settleNote(sent: StoredNote, next: StoredNote): Promise<St
         req.onsuccess = () => {
           const cur = clean(req.result);
           if (!cur) return;
+          // What `next` says was left unanswered replaces what the copy remembered: an answer came, or a new try went.
           const final: StoredNote =
             cur.changedAt === sent.changedAt
               ? next
-              : { ...cur, noteId: next.noteId, isNew: next.isNew, baseUpdatedAt: next.baseUpdatedAt, dirty: true };
+              : {
+                  ...answered(cur), noteId: next.noteId, isNew: next.isNew, baseUpdatedAt: next.baseUpdatedAt, dirty: true,
+                  ...(next.unanswered ? { unanswered: next.unanswered } : {}),
+                };
           store.put(final);
           if (final.noteId !== sent.noteId) store.delete([sent.owner, sent.noteId]);
           outcome = final;

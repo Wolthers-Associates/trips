@@ -287,6 +287,20 @@ describe("status", () => {
     expect(h.sendNote.mock.calls[0][1]).toMatchObject({ hasMedia: false });
   });
 
+  it("held in memory, a send whose answer never came goes along with the next one, and an answer forgets it", async () => {
+    h.keepNote.mockResolvedValue(false);
+    h.sendNote
+      .mockImplementationOnce(async (n: StoredNote) => ({ result: { kind: "waiting" }, next: { ...n, unanswered: n.doc } }))
+      .mockImplementation(async ({ unanswered: _, ...n }: StoredNote) => ({ result: { kind: "saved", updatedAt: "T1" }, next: { ...n, dirty: false, baseUpdatedAt: "T1" } }));
+    const { result } = await open();
+    await typeAndSend(result);
+    await typeAndSend(result);
+    await typeAndSend(result);
+    expect(h.sendNote.mock.calls[0][0].unanswered).toBeUndefined();
+    expect(h.sendNote.mock.calls[1][0]).toMatchObject({ unanswered: doc("typed") });
+    expect(h.sendNote.mock.calls[2][0].unanswered).toBeUndefined();
+  });
+
   it("with no owner nothing is kept and saves go straight to the server", async () => {
     h.sendNote.mockImplementation(async (n: StoredNote) => ({ result: { kind: "waiting" }, next: n }));
     const { result } = await open({ owner: null });

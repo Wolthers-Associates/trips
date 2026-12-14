@@ -112,6 +112,21 @@ export function cleanDoc(input: unknown): NoteDoc | null {
   return { type: "doc", content: content.length ? content : [{ type: "paragraph" }] };
 }
 
+/**
+ * Whether two documents are the same by value. Key order doesn't count (a jsonb column gives keys back in its own
+ * order), nor does a key set to undefined (JSON drops it).
+ */
+export function sameDoc(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameDoc(x, b[i]));
+  }
+  if (!isObj(a) || !isObj(b)) return false;
+  const keys = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined);
+  const ka = keys(a);
+  return ka.length === keys(b).length && ka.every((k) => b[k] !== undefined && sameDoc(a[k], b[k]));
+}
+
 function inlineText(node: NoteDoc): string {
   return (node.content ?? [])
     .map((c) => (c.type === "hardBreak" ? "\n" : c.type === "text" ? (c.text ?? "") : inlineText(c)))
