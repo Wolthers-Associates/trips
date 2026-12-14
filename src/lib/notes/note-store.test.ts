@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { editDraftKey, newNoteDraftKey } from "./draft-keys";
-import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, markAnswered, markSending, settleNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
+import { adoptDraft, clearSavedNotes, dropStoredNote, keepNote, markAnswered, markSending, notesOnDevice, settleNote, storedNote, storedNotes, subscribeNoteStore, type StoredNote } from "./note-store";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -68,6 +68,18 @@ describe("note store", () => {
     expect(await storedNote(OWNER, NOTE_A)).not.toBeNull();
     expect(await storedNote(OWNER, NOTE_B)).toBeNull();
     expect(await storedNote("bbbbbbbbbbbbbbbb", NOTE_B)).toBeNull();
+  });
+
+  it("notesOnDevice counts everyone's unsent notes with something in them, as the Notes section does", async () => {
+    expect(await notesOnDevice()).toBe(0);
+    await keepNote(note({ noteId: NOTE_A, dirty: true }));
+    await keepNote(note({ noteId: NOTE_B, dirty: false })); // uploaded
+    await keepNote(note({ owner: "bbbbbbbbbbbbbbbb", noteId: NOTE_A, dirty: true })); // someone else's, still waiting
+    // A blank copy kept only so its recordings' note keeps its id: nothing to lose.
+    await keepNote(note({ owner: "bbbbbbbbbbbbbbbb", noteId: NOTE_B, dirty: true, doc: { type: "doc", content: [{ type: "paragraph" }] } }));
+    expect(await notesOnDevice()).toBe(2);
+    globalThis.indexedDB = undefined as unknown as IDBFactory;
+    expect(await notesOnDevice()).toBe(0);
   });
 
   it("keepNote resolves false and nothing throws when indexedDB is missing", async () => {

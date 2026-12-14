@@ -3,7 +3,7 @@
 // call, every call is guarded (no IndexedDB, blocked or full means nothing is kept, and reads come back empty), and
 // a window event says when something changed. Copies are kept per person (the server's draftOwnerOf), and a read
 // never returns another person's.
-import { cleanDoc } from "./doc";
+import { cleanDoc, docText } from "./doc";
 import { editDraftKey, newNoteDraftKey, readDraft, removeDraft } from "./drafts";
 import { newNoteId } from "./ids";
 import type { NoteDoc } from "./types";
@@ -219,8 +219,21 @@ export async function dropStoredNote(owner: string, noteId: string): Promise<voi
 }
 
 /**
+ * Sign-out's question: everyone's notes on this device that haven't uploaded, counted as the Notes section counts
+ * them (a blank copy, kept only so a note's id is reused, holds nothing to lose). 0 when the device can't say.
+ */
+export async function notesOnDevice(): Promise<number> {
+  try {
+    const all = (await withStore<unknown[]>("readonly", (s) => s.getAll())) ?? [];
+    return all.map(clean).filter((n) => n !== null && n.dirty && docText(n.doc) !== "").length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Sign-out: removes everyone's copies that are not dirty. Dirty ones stay for their owner, as recordings do: they
- * hold typing that hasn't reached the server. Fire and forget; never throws.
+ * hold typing that hasn't reached the server. Never throws.
  */
 export async function clearSavedNotes(): Promise<void> {
   try {
