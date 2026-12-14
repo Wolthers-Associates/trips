@@ -30,9 +30,10 @@ function useKeyboard(): { top: number; inset: number } {
   return box;
 }
 
-// A note being written or edited, over the whole screen on every device: a top bar (Close, the visit, Save), a
-// body that scrolls with one centred column, and a bottom bar that sits on the keyboard when it is up. On the page
-// body, above every sheet and panel. The page behind doesn't scroll; focus comes in and goes back to the opener.
+// A note being written or read, over the whole screen on every device: a top bar (Close, the visit, the writer's
+// actions), an optional band under it, a body that scrolls with one centred column (and, from 900 px, a side column
+// left of it), and a bottom bar that sits on the keyboard when it is up. On the page body, above every sheet and
+// panel. The page behind doesn't scroll; focus comes in and goes back to the opener.
 export default function NoteScreen({
   label,
   title,
@@ -42,6 +43,9 @@ export default function NoteScreen({
   closeDisabled = false,
   actions,
   footer,
+  strip,
+  side,
+  wide = false,
   children,
 }: {
   label: string;
@@ -54,14 +58,22 @@ export default function NoteScreen({
   onClose: () => void;
   /** Close and Escape wait (photos uploading). */
   closeDisabled?: boolean;
-  /** The top bar's right end: Save. */
+  /** The top bar's right end: where the note stands, and Done. */
   actions: ReactNode;
   footer: ReactNode;
+  /** A full-width band under the top bar; any height, as later tasks stack more than one thing in it. */
+  strip?: ReactNode;
+  /** A 208 px column left of the page, shown at 900 px and wider. */
+  side?: ReactNode;
+  /** The page column is up to 860 px (not max-w-3xl), and the body is laid out for `side`. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const tone = TONES[surface];
   const dialog = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboard();
+  // The bars and the body share one width, so the page lines up under the top bar.
+  const span = wide ? "max-w-[1092px]" : "max-w-3xl";
   const close = useRef({ onClose, closeDisabled });
   useEffect(() => {
     close.current = { onClose, closeDisabled };
@@ -105,7 +117,7 @@ export default function NoteScreen({
       className={`fixed inset-0 z-[70] flex flex-col outline-none ${tone.card} ${tone.ink}`}
     >
       <div className={`flex-none border-b pt-[env(safe-area-inset-top)] ${tone.line}`}>
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-2 py-1.5 sm:px-4">
+        <div className={`mx-auto flex w-full ${span} items-center gap-2 px-2 py-1.5 sm:px-4`}>
           <button
             type="button"
             disabled={closeDisabled}
@@ -121,15 +133,27 @@ export default function NoteScreen({
           <div className="flex flex-none items-center gap-2">{actions}</div>
         </div>
       </div>
+      {strip && (
+        <div data-note-strip="" className={`flex-none border-b ${tone.line}`}>
+          <div className={`mx-auto block w-full ${span} px-2 sm:px-4`}>{strip}</div>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto w-full max-w-3xl space-y-3 px-4 py-3">{children}</div>
+        <div className={`mx-auto flex w-full ${span} justify-center gap-6 px-4 py-3`}>
+          {side && (
+            <aside data-note-side="" className="hidden w-52 flex-none min-[900px]:block">
+              {side}
+            </aside>
+          )}
+          <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"}`}>{children}</div>
+        </div>
       </div>
       <div
         data-note-footer=""
         style={{ marginBottom: keyboard.inset || undefined }}
         className={`flex-none border-t ${tone.line} ${keyboard.inset ? "" : "pb-[env(safe-area-inset-bottom)]"}`}
       >
-        <div className="mx-auto w-full max-w-3xl px-4 py-2">{footer}</div>
+        <div className={`mx-auto w-full ${span} px-4 py-2`}>{footer}</div>
       </div>
     </div>,
     document.body,

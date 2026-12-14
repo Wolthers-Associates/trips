@@ -1,8 +1,12 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UUID_RE } from "@/lib/notes/ids";
+import { keepNote, storedNote, type StoredNote } from "@/lib/notes/note-store";
+import { forgetMoves } from "@/lib/notes/note-sync";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
-import { templateById } from "@/lib/notes/templates";
 
 const h = vi.hoisted(() => ({
   save: vi.fn(),
@@ -14,7 +18,6 @@ const h = vi.hoisted(() => ({
   upload: vi.fn(),
   addCrop: vi.fn(),
   deleteTake: vi.fn(),
-  startTake: vi.fn(),
 }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({
   saveVisitNoteAction: h.save,
@@ -27,81 +30,16 @@ vi.mock("@/app/trips/[key]/note-actions", () => ({
 vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: h.deleteTake }));
-vi.mock("@/lib/notes/recorder", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notes/recorder")>()), startTake: h.startTake }));
+vi.mock("@/lib/notes/recording-queue", async () => (await import("./recording-queue.fake")).queueModule);
 
-// This phone's waiting recordings, in memory: what recording-queue keeps in IndexedDB.
-const q = vi.hoisted(() => {
-  type Part = { id: string; owner: string; itemId: string; noteId: string; takeId: string; recordedAt: string; refused: string | null };
-  // `running`: the flush under way, as recording-queue has one per tab.
-  const state = { parts: [] as Part[], listeners: new Set<() => void>(), running: null as Promise<unknown> | null };
-  const changed = () => state.listeners.forEach((l) => l());
-  // What each does unless a test says otherwise; put back before every test.
-  const plain = {
-    keepPart: async (p: Omit<Part, "refused">) => {
-      state.parts.push({ ...p, refused: null });
-      changed();
-    },
-    waitingParts: async (owner: string, f?: { itemId?: string; noteId?: string }) =>
-      state.parts
-        .filter((p) => p.owner === owner && (!f?.itemId || p.itemId === f.itemId) && (!f?.noteId || p.noteId === f.noteId))
-        .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)),
-    dropPart: async (id: string) => {
-      state.parts = state.parts.filter((p) => p.id !== id);
-      changed();
-    },
-    dropNoteParts: async (owner: string, noteId: string) => {
-      state.parts = state.parts.filter((p) => !(p.owner === owner && p.noteId === noteId));
-      changed();
-    },
-    flushQueue: async (_owner: string) => ({ uploaded: 0, waiting: 0 }),
-    flushSettled: async () => {
-      await state.running;
-    },
-  };
-  const fns = {
-    keepPart: vi.fn(plain.keepPart),
-    waitingParts: vi.fn(plain.waitingParts),
-    dropPart: vi.fn(plain.dropPart),
-    dropNoteParts: vi.fn(plain.dropNoteParts),
-    flushQueue: vi.fn(plain.flushQueue),
-    flushSettled: vi.fn(plain.flushSettled),
-  };
-  return {
-    state,
-    ...fns,
-    subscribeQueue: (fn: () => void) => {
-      state.listeners.add(fn);
-      return () => void state.listeners.delete(fn);
-    },
-    reset() {
-      state.parts = [];
-      state.running = null;
-      fns.keepPart.mockReset().mockImplementation(plain.keepPart);
-      fns.waitingParts.mockReset().mockImplementation(plain.waitingParts);
-      fns.dropPart.mockReset().mockImplementation(plain.dropPart);
-      fns.dropNoteParts.mockReset().mockImplementation(plain.dropNoteParts);
-      fns.flushQueue.mockReset().mockImplementation(plain.flushQueue);
-      fns.flushSettled.mockReset().mockImplementation(plain.flushSettled);
-    },
-  };
-});
-vi.mock("@/lib/notes/recording-queue", () => ({
-  keepPart: q.keepPart,
-  waitingParts: q.waitingParts,
-  dropPart: q.dropPart,
-  dropNoteParts: q.dropNoteParts,
-  subscribeQueue: q.subscribeQueue,
-  flushQueue: q.flushQueue,
-  flushSettled: q.flushSettled,
-  NOTE_GONE: "That note is no longer there. Reload the page.",
-}));
-
-import type { RecordedPart, StopReason } from "@/lib/notes/recorder";
+import { q } from "./recording-queue.fake";
 import VisitNotes from "./VisitNotes";
 
-const NO_SIGNAL = "No signal? The photo didn't upload. Your text is still here — try again.";
 /** A note's id as the server gives it back. */
-const SERVER_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+const PLANNED = "6f1d2c3b-4a59-4e8f-9a7b-1c2d3e4f5a6b";
+const TAKE = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
+const STAMP = "2027-07-09T10:00:00.000Z";
+const UPLOADING = "Still uploading from the phone it was recorded on";
 
 const doc = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
 const p = (text: string): NoteDoc => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -145,25 +83,37 @@ function paste(target: Element, text: string) {
   });
 }
 
-/** Whose drafts, as the server gives it (draftOwnerOf). */
+/** Whose notes, as the server gives it (draftOwnerOf). */
 const OWNER = "a1b2c3d4e5f60718";
 const VISIT = { title: "Cooxupé", when: "Tue 6 Jul · 14:00–16:30" };
 function show(props: Partial<Parameters<typeof VisitNotes>[0]> = {}) {
   return render(<VisitNotes itemId="i1" tripKey="RIC-DEC26" initial={[]} canWrite surface="calendar" draftOwner={OWNER} visit={VISIT} {...props} />);
 }
 
-const cards = () => screen.getAllByRole("article");
-const composerBox = () => screen.getByRole("textbox", { name: "Note" });
+const rows = () => within(screen.getByRole("region", { name: "Notes" })).getAllByRole("listitem");
+const row = (name: string | RegExp) => screen.getByRole("button", { name });
 const noteScreen = () => screen.getByRole("dialog", { name: "Note on Cooxupé" });
-/** A new note's id, chosen on the phone. */
+const section = () => screen.getByRole("region", { name: "Notes" });
 const anId = expect.stringMatching(UUID_RE);
-/** Opens the note screen; its editor loads on its own, after the page. */
-function openComposer() {
-  fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
-  return screen.findByRole("textbox", { name: "Note" });
-}
+/** No signal until a test says so: the notes the section sends on its own stay on the device. */
+let offline: boolean;
+const NO_SIGNAL = new TypeError("Failed to fetch");
+const kept = (o: Partial<StoredNote> = {}): StoredNote => ({
+  owner: OWNER, itemId: "i1", noteId: PLANNED, doc: doc(p("Typed offline")), template: null, shareWithHost: false,
+  isNew: true, baseUpdatedAt: null, dirty: true, changedAt: 1, ...o,
+});
+const waitingPart = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, takeId: TAKE, part: 1, mimeType: "audio/mp4", durationMs: 60_000, recordedAt: "2027-07-09T13:00:00.000Z", sizeBytes: 5,
+  owner: OWNER, itemId: "i1", noteId: PLANNED, blob: new Blob(["audio"]), refused: null, ...extra,
+});
+const serverPart = (extra: Partial<VisitNote["recordings"][number]> = {}): VisitNote["recordings"][number] => ({
+  id: "r1", takeId: TAKE, part: 1, url: "https://s/r1.m4a?token=a", mimeType: "audio/mp4", durationMs: 300_000,
+  recordedAt: "2027-07-09T13:00:00Z", transcript: "Speaker 1: Bom dia", status: "done", ...extra,
+});
 
 beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  forgetMoves();
   for (const fn of Object.values(h)) fn.mockReset();
   localStorage.clear();
   listReplies = [];
@@ -178,11 +128,15 @@ beforeEach(() => {
     return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
   });
   vi.stubGlobal("fetch", fetchMock);
-  h.save.mockResolvedValue({ ok: true, value: { noteId: "n-new" } });
+  offline = false;
+  h.save.mockImplementation(async (_item: string, input: { noteId?: string; newId?: string }) => {
+    if (offline) throw NO_SIGNAL;
+    return { ok: true, value: { noteId: input.noteId ?? input.newId, updatedAt: STAMP } };
+  });
   h.deleteNote.mockResolvedValue({ ok: true });
   h.deletePhoto.mockResolvedValue({ ok: true });
   h.resize.mockResolvedValue({ blob: new Blob(["x"]), width: 1200, height: 900 });
-  h.uploads.mockResolvedValue({ ok: true, value: [{ photoId: "ph1", path: "n-new/ph1.jpg", token: "tok" }] });
+  h.uploads.mockResolvedValue({ ok: true, value: [{ photoId: "ph1", path: "n/ph1.jpg", token: "tok" }] });
   h.upload.mockResolvedValue(undefined);
   h.addCrop.mockResolvedValue({ ok: true, value: { addedAt: "2026-12-14T17:00:00Z" } });
   h.deleteTake.mockResolvedValue({ ok: true });
@@ -195,18 +149,18 @@ afterEach(() => {
 });
 
 describe("VisitNotes: the list", () => {
-  it("lists notes newest first, each with author, time and, if shared, the Shared with host tag", () => {
+  it("lists notes newest first, as rows with author, time, first line and, if shared, the Shared with host tag", () => {
     show({ initial: [OLDER, NEWER] });
     expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
-    const [first, second] = cards();
-    expect(within(first).getByText("Bob")).toBeInTheDocument();
+    const [first, second] = rows();
     // Times are on the trip's clock (São Paulo by default), the same on the server and in the browser.
-    expect(within(first).getByText("8 Jul 2027, 06:30")).toBeInTheDocument();
-    expect(within(first).queryByText("Shared with host")).toBeNull();
+    expect(within(first).getByRole("button", { name: "Note by Bob, 8 Jul 2027, 06:30" })).toBeInTheDocument();
     expect(within(first).getByText("Text of newer")).toBeInTheDocument();
-    expect(within(second).getByText("Ann")).toBeInTheDocument();
-    expect(within(second).getByText("7 Jul 2027, 10:05")).toBeInTheDocument();
+    expect(within(first).queryByText("Shared with host")).toBeNull();
+    expect(within(second).getByRole("button", { name: "Note by Ann, 7 Jul 2027, 10:05" })).toBeInTheDocument();
     expect(within(second).getByText("Shared with host")).toBeInTheDocument();
+    // Rows don't carry the note itself.
+    expect(screen.queryByRole("article")).toBeNull();
   });
 
   it("shows times on the clock it is given", () => {
@@ -214,20 +168,29 @@ describe("VisitNotes: the list", () => {
     expect(screen.getByText("7 Jul 2027, 15:05")).toBeInTheDocument();
   });
 
-  it("shows own notes with Edit and Delete, others' with Delete only when allowed", () => {
-    show({ initial: [MINE, STAFF_SEES, NEWER] });
-    const [mine, theirs, plain] = cards();
-    expect(within(mine).getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(within(mine).getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    expect(within(theirs).queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(within(theirs).getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    expect(within(plain).queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(within(plain).queryByRole("button", { name: "Delete" })).toBeNull();
+  it("offers no writer to someone who can't write, and says when there are no notes", () => {
+    show({ canWrite: false });
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+    expect(screen.getByText("No notes yet.")).toBeInTheDocument();
   });
 
-  it("shows a note's photos with their reading status", () => {
-    show({ initial: [note("ph", { photos: [{ id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" }] })] });
-    expect(within(cards()[0]).getByText("Reading…")).toBeInTheDocument();
+  it("uses the trip page's colours on the trip surface", () => {
+    show({ initial: [OLDER], surface: "trip" });
+    expect(section().innerHTML).toContain("it-");
+    expect(section().innerHTML).not.toContain("cal-");
+  });
+
+  it("keeps the current list when reloading it fails", async () => {
+    listReplies.push(500);
+    // A reload happens when a recording goes up.
+    q.state.parts.push(waitingPart("w1"));
+    show({ initial: [OLDER] });
+    await within(section()).findByText("1 recording waiting to upload from this computer");
+    await act(async () => {
+      await q.dropPart("w1");
+    });
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    expect(rows()).toHaveLength(1);
   });
 
   it("reloads every 15 seconds while a photo is still being read, and stops once none is", async () => {
@@ -236,6 +199,8 @@ describe("VisitNotes: the list", () => {
       const pending = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" as const };
       listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "done", transcript: "Safra 26/27" }] })], canWrite: true };
       show({ initial: [note("ph", { photos: [pending] })] });
+      fireEvent.click(row(/^Note by/));
+      expect(within(noteScreen()).getByText("Reading…")).toBeInTheDocument();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(14_000);
       });
@@ -262,6 +227,7 @@ describe("VisitNotes: the list", () => {
       listReplies.push(new TypeError("Failed to fetch"), 500);
       listDefault = { notes: [note("ph", { photos: [{ ...pending, status: "failed" }] })], canWrite: true };
       show({ initial: [note("ph", { photos: [pending] })] });
+      fireEvent.click(row(/^Note by/));
       for (const calls of [1, 2, 3]) {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(15_000);
@@ -278,1156 +244,240 @@ describe("VisitNotes: the list", () => {
     }
   });
 
-  it("offers no composer to someone who can't write, and says when there are no notes", () => {
-    show({ canWrite: false });
-    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
-    expect(screen.getByText("No notes yet.")).toBeInTheDocument();
-  });
-
-  it("uses the trip page's colours on the trip surface", () => {
-    show({ initial: [OLDER], surface: "trip" });
-    const section = screen.getByRole("region", { name: "Notes" });
-    expect(section.innerHTML).toContain("it-");
-    expect(section.innerHTML).not.toContain("cal-");
-  });
-});
-
-describe("VisitNotes: photo links", () => {
-  const signed = (id: string, token: string) => ({
-    id,
-    url: `https://s/${id}.jpg?token=${token}`,
-    thumbUrl: `https://s/${id}.thumb.jpg?token=${token}`,
-    width: 1,
-    height: 1,
-    transcript: "typed",
-    status: "done" as const,
-  });
-  const thumbOf = (n: number) => screen.getByRole("button", { name: `Open photo ${n}` }).querySelector("img");
-  const MINE_PLAIN = note("plain", { mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T10:00:00Z" });
-
-  it("keeps a photo's links across reloads, so the browser doesn't fetch it again", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    const first = signed("p1", "a");
-    // Each reload signs every link again, with a new token.
-    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "b"), signed("p2", "b")] })], canWrite: true });
-    show({ initial: [MINE_PLAIN, note("ph", { photos: [first, { ...signed("p2", "a"), thumbUrl: null }] })] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(listCalls()).toHaveLength(1));
-    await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(thumbOf(1)).toHaveAttribute("src", first.thumbUrl);
-    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
-    expect(within(screen.getByRole("dialog", { name: "Photo 1" })).getByRole("img")).toHaveAttribute("src", first.url);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    // A thumbnail that wasn't there before is taken.
-    expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=b");
-  });
-
-  it("reloads once with fresh links when a photo's link has expired", async () => {
-    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "fresh")] })], canWrite: true });
-    show({ initial: [note("ph", { photos: [signed("p1", "old")] })] });
-    fireEvent.error(thumbOf(1)!);
-    // The thumbnail fell back to the photo, whose link has expired too.
-    fireEvent.error(thumbOf(1)!);
-    await waitFor(() => expect(thumbOf(1)).toHaveAttribute("src", "https://s/p1.thumb.jpg?token=fresh"));
-    expect(listCalls()).toHaveLength(1);
-  });
-
-  it("asks for fresh links only once while that reload is on its way", async () => {
-    let answer!: (v: unknown) => void;
-    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
-    show({ initial: [note("ph", { photos: [{ ...signed("p1", "old"), thumbUrl: null }, { ...signed("p2", "old"), thumbUrl: null }] })] });
-    fireEvent.error(thumbOf(1)!);
-    fireEvent.error(thumbOf(2)!);
-    expect(listCalls()).toHaveLength(1);
-    await act(async () => answer({ ok: true, status: 200, json: async () => ({ notes: [note("ph", { photos: [signed("p1", "new"), signed("p2", "new")] })], canWrite: true }) }));
-    await waitFor(() => expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=new"));
-  });
-});
-
-describe("VisitNotes: writing a note", () => {
-  it("offers Start from a template on an empty note; SWOT fills it with the SWOT headings", async () => {
-    show();
-    await openComposer();
-    const picker = screen.getByRole("combobox", { name: "Start from a template" });
-    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toContain("SWOT");
-    fireEvent.change(picker, { target: { value: "swot" } });
-    expect(within(composerBox()).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual([
-      "Strengths", "Weaknesses", "Opportunities", "Threats",
-    ]);
-    // No longer empty, so no template offer.
-    expect(screen.queryByRole("combobox", { name: "Start from a template" })).toBeNull();
-  });
-
-  it("saves the SWOT doc with its template id", async () => {
-    show();
-    await openComposer();
-    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "swot" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: templateById("swot")!.doc, shareWithHost: false, template: "swot" });
-  });
-
-  it("has Share with host unticked by default and sends it as shareWithHost", async () => {
-    show();
-    paste(await openComposer(), "Good meeting");
-    const share = screen.getByRole("checkbox", { name: "Share with host" });
-    expect(share).not.toBeChecked();
-    fireEvent.click(share);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][1]).toMatchObject({ shareWithHost: true });
-  });
-
-  it("saves the editor's doc, then reloads the list and closes the note screen", async () => {
-    listReplies.push({ notes: [MINE], canWrite: true });
-    show();
-    paste(await openComposer(), "Good meeting");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null }));
-    await waitFor(() => expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument());
-    expect(listCalls()[0]).toEqual(["/api/visit-notes?itemId=i1", { cache: "no-store" }]);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-  });
-
-  it("keeps the text and shows the reason when saving fails", async () => {
-    h.save.mockResolvedValue({ ok: false, error: "Keep a note under 20,000 characters." });
-    show();
-    paste(await openComposer(), "Long text");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Keep a note under 20,000 characters.")).toBeInTheDocument();
-    expect(composerBox()).toHaveTextContent("Long text");
-  });
-
-  it("says there's no signal when saving can't reach the server, and keeps the text", async () => {
-    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
-    show();
-    paste(await openComposer(), "Field notes");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
-    expect(composerBox()).toHaveTextContent("Field notes");
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-  });
-
-  it("says the note was saved when the list can't be reloaded", async () => {
-    listReplies.push(new TypeError("Failed to fetch"));
-    show({ initial: [NEWER] });
-    paste(await openComposer(), "Good meeting");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Saved. Reload the page to see it.")).toBeInTheDocument();
-    expect(cards()).toHaveLength(1);
-  });
-
-  it("disables Save on an empty note", async () => {
-    show();
-    await openComposer();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  });
-
-  it("Close keeps the typed note as a draft and closes without asking", async () => {
-    const NEW_KEY = `trips:note-draft:${OWNER}:new:i1`;
-    const confirm = vi.spyOn(window, "confirm");
-    show();
-    paste(await openComposer(), "Draft");
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const kept = JSON.parse(localStorage.getItem(NEW_KEY)!);
-    expect(JSON.stringify(kept.doc)).toContain("Draft");
-    expect(kept.noteId).toMatch(UUID_RE);
-    // It comes back through Continue your note; Escape is Close too.
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Draft");
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(confirm).not.toHaveBeenCalled();
-    // With its planned id.
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][1]).toMatchObject({ newId: kept.noteId, content: doc(p("Draft")) });
-    expect(h.deleteNote).not.toHaveBeenCalled();
-  });
-
-  it("closes an empty note without asking", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    show();
-    await openComposer();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-  });
-});
-
-describe("VisitNotes: the note screen", () => {
-  it("Add a note opens the note screen, not an inline composer", async () => {
-    show({ initial: [NEWER] });
-    const box = await openComposer();
-    const dialog = noteScreen();
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(within(dialog).getByText("Cooxupé")).toBeInTheDocument();
-    expect(within(dialog).getByText("Tue 6 Jul · 14:00–16:30")).toBeInTheDocument();
-    expect(dialog).toContainElement(box);
-    expect(within(dialog).getByRole("combobox", { name: "Start from a template" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save" })).toBeInTheDocument();
-    // Nothing of it in the Notes section: the list stays as it was.
-    const section = screen.getByRole("region", { name: "Notes" });
-    expect(section).not.toContainElement(dialog);
-    expect(within(section).queryByRole("textbox")).toBeNull();
-    expect(cards()).toHaveLength(1);
-  });
-
-  it("Edit opens the note screen", async () => {
-    show({ initial: [MINE, NEWER] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    const box = await screen.findByRole("textbox", { name: "Note" });
-    expect(noteScreen()).toContainElement(box);
-    expect(box).toHaveTextContent("Text of mine");
-    expect(within(screen.getByRole("region", { name: "Notes" })).queryByRole("textbox")).toBeNull();
-  });
-
-  it("uses the trip page's colours on the trip surface", async () => {
-    show({ surface: "trip" });
-    await openComposer();
-    expect(noteScreen().className).toContain("bg-it-card");
-    expect(noteScreen().outerHTML).not.toContain("cal-");
-  });
-
-  it("keeps the editor's toolbar at the top of the screen's body while a long note scrolls", async () => {
-    for (const surface of ["calendar", "trip"] as const) {
-      const view = show({ surface });
-      await openComposer();
-      const toolbar = within(noteScreen()).getByRole("toolbar", { name: "Formatting" });
-      expect(toolbar.className).toContain("sticky");
-      expect(toolbar.className.split(" ")).toContain("top-0");
-      view.unmount();
-    }
-  });
-
-  it("leaves Escape to a photo opened from the screen, and stays open", () => {
-    const confirm = vi.spyOn(window, "confirm");
-    const photo = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" as const };
-    show({ initial: [{ ...MINE, photos: [photo] }] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Open photo 1" }));
-    const viewer = screen.getByRole("dialog", { name: "Photo 1" });
-    fireEvent.keyDown(within(viewer).getByRole("button", { name: "Close" }), { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Photo 1" })).toBeNull();
-    expect(noteScreen()).toBeInTheDocument();
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it("the planned id goes with the first save", async () => {
-    show();
-    paste(await openComposer(), "Good meeting");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    const sent = h.save.mock.calls[0][1];
-    expect(sent.newId).toMatch(UUID_RE);
-    expect(sent).not.toHaveProperty("noteId");
-  });
-
-  it("continue reuses the planned id", async () => {
-    h.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const first = show();
-    paste(await openComposer(), "Field notes");
-    // No signal: the first save doesn't go through.
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
-    const planned = h.save.mock.calls[0][1].newId as string;
-    expect(planned).toMatch(UUID_RE);
-    expect(JSON.parse(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)!).noteId).toBe(planned);
-    // The popover closes with the draft kept; the note is opened again later.
-    first.unmount();
-    show();
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Field notes");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    expect(h.save.mock.calls[1][1]).toEqual({ newId: planned, content: doc(p("Field notes")), shareWithHost: false, template: null });
-  });
-
-  describe("a note the server already has under the planned id (its recordings went up first)", () => {
-    const PLANNED = "6f1d2c3b-4a59-4e8f-9a7b-1c2d3e4f5a6b";
-    const recording = { id: "r1", takeId: "t1", part: 1, url: null, mimeType: "audio/mp4", durationMs: 300_000, recordedAt: "2027-07-09T10:00:00Z", transcript: null, status: "pending" as const };
-    const ON_SERVER = note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T10:05:00Z", recordings: [recording] });
-    beforeEach(() => {
-      localStorage.setItem(`trips:note-draft:${OWNER}:new:i1`, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
-    });
-
-    it("continue opens the note the server already has under the planned id", async () => {
-      show({ initial: [ON_SERVER, NEWER] });
-      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-      const box = await screen.findByRole("textbox", { name: "Note" });
-      expect(noteScreen()).toContainElement(box);
-      expect(box).toHaveTextContent("Typed offline");
-      // Not listed twice: the screen has it.
-      expect(cards()).toHaveLength(1);
-      expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await waitFor(() => expect(h.save).toHaveBeenCalled());
-      expect(h.save.mock.calls[0]).toEqual(["i1", { noteId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }]);
-    });
-
-    it("Edit on that note continues the typed note too", async () => {
-      show({ initial: [ON_SERVER, NEWER] });
-      fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-      expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
-      expect(cards()).toHaveLength(1);
-    });
-
-    it("Discard this note on a note already on the server asks with photos and recordings and deletes it", async () => {
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-      show({ initial: [ON_SERVER, NEWER] });
-      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-      await screen.findByRole("textbox", { name: "Note" });
-      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-      expect(confirm).toHaveBeenLastCalledWith("Discard this note, its photos and recordings?");
-      expect(h.deleteNote).not.toHaveBeenCalled();
-      expect(noteScreen()).toBeInTheDocument();
-      confirm.mockReturnValue(true);
-      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-      await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith(PLANNED));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)).toBeNull();
-    });
-
-    it("Close keeps the typed text over it, for Continue your note", async () => {
-      show({ initial: [ON_SERVER, NEWER] });
-      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-      paste(await screen.findByRole("textbox", { name: "Note" }), "More ");
-      fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-      expect(h.deleteNote).not.toHaveBeenCalled();
-      expect(JSON.parse(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)!)).toMatchObject({ noteId: PLANNED });
-      fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-      expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("More Typed offline");
-    });
-  });
-
-  it("the bottom bar has Photo and Share with host, and Photo opens the photo picker", async () => {
-    show();
-    await openComposer();
-    const footer = noteScreen().querySelector("[data-note-footer]") as HTMLElement;
-    const photo = within(footer).getByRole("button", { name: "Photo" });
-    expect(within(footer).getByRole("checkbox", { name: "Share with host" })).toBeInTheDocument();
-    // The photos' own Add photos button gives way to the bar's Photo.
-    expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
-    const input = document.querySelector("input[type='file']") as HTMLInputElement;
-    const pick = vi.spyOn(input, "click").mockImplementation(() => {});
-    fireEvent.click(photo);
-    expect(pick).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("VisitNotes: photos on a new note", () => {
-  const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
-  const fileInput = () => document.querySelector("input[type='file']") as HTMLInputElement;
-
-  it("saves the note first with expectPhotos, adds the photo, and then edits that note", async () => {
-    show();
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(h.upload).toHaveBeenCalledWith("n-new/ph1.jpg", "tok", expect.any(Blob)));
-    expect(h.save).toHaveBeenCalledTimes(1);
-    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Whiteboard")), shareWithHost: false, template: null, expectPhotos: true });
-    expect(h.uploads).toHaveBeenCalledWith("n-new", [{ width: 1200, height: 900 }]);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/visit-notes/photos/ph1/read", { method: "POST" }));
-
-    paste(composerBox(), " and more");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    expect(h.save.mock.calls[1]).toEqual(["i1", { noteId: "n-new", content: doc(p("Whiteboard and more")), shareWithHost: false, template: null }]);
-  });
-
-  it("doesn't list the note being written while its photos go up", async () => {
-    // Every reload now has the new note, with its photo.
-    listDefault = {
-      notes: [NEWER, note("n-new", { mine: true, canEdit: true, canDelete: true, photos: [{ id: "ph1", url: "https://s/ph1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" }] })],
-      canWrite: true,
-    };
-    show({ initial: [NEWER] });
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    // Reloads after the note was created, after the upload and after the read.
-    await waitFor(() => expect(listCalls().length).toBeGreaterThanOrEqual(3));
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Text of photo 1" })).toHaveValue("typed"));
-    expect(cards()).toHaveLength(1);
-    expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
-    expect(composerBox()).toHaveTextContent("Whiteboard");
-  });
-
-  it("holds Save and Close while photos are uploading, and frees them after", async () => {
-    let finish!: () => void;
-    h.upload.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
-    show();
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Discard this note" })).toBeDisabled();
-    expect(screen.getByText("Uploading…")).toBeInTheDocument();
-    await act(async () => finish());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Discard this note" })).toBeEnabled();
-    expect(screen.queryByText("Uploading…")).toBeNull();
-  });
-
-  it("frees Save and Close, with the text kept, when an upload has stalled for 60 seconds", async () => {
-    h.upload.mockReturnValueOnce(new Promise<void>(() => {}));
-    show();
-    paste(await openComposer(), "Whiteboard");
+  it("reloads every 15 seconds while a recording is being typed up", async () => {
     vi.useFakeTimers();
     try {
-      fireEvent.change(fileInput(), { target: { files: [file] } });
+      listDefault = { notes: [note("rec", { recordings: [serverPart()] })], canWrite: true };
+      show({ initial: [note("rec", { recordings: [serverPart({ status: "pending", transcript: null })] })] });
+      fireEvent.click(row(/^Note by/));
+      expect(screen.getByText("Typing up…")).toBeInTheDocument();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(15_000);
       });
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+      expect(listCalls()).toHaveLength(1);
+      expect(screen.queryByText("Typing up…")).toBeNull();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(59_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
-      expect(screen.getByText(NO_SIGNAL)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-      expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
-      expect(composerBox()).toHaveTextContent("Whiteboard");
+      expect(listCalls()).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
   });
-
-  it("Discard this note on a new note saved for its photos asks, deletes it and reloads", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    show();
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Discard this note" })).toBeEnabled());
-    await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Discard this note" }));
-    expect(confirm).toHaveBeenLastCalledWith("Discard this note, its photos and recordings?");
-    expect(h.deleteNote).not.toHaveBeenCalled();
-    expect(composerBox()).toHaveTextContent("Whiteboard");
-
-    confirm.mockReturnValue(true);
-    const before = listCalls().length;
-    fireEvent.click(screen.getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("n-new"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(listCalls().length).toBeGreaterThan(before);
-  });
-
-  it("Close on a new note its photo saved keeps it, and Continue your note opens it again", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    h.save.mockResolvedValue({ ok: true, value: { noteId: SERVER_ID } });
-    const saved = note(SERVER_ID, { content: doc(p("Whiteboard")), text: "Whiteboard", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T12:00:00Z" });
-    listDefault = { notes: [NEWER, saved], canWrite: true };
-    show({ initial: [NEWER] });
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
-    paste(composerBox(), "More ");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(h.deleteNote).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    // (Where jsdom pastes depends on its caret; both pieces are there.)
-    const box = await screen.findByRole("textbox", { name: "Note" });
-    expect(box).toHaveTextContent("Whiteboard");
-    expect(box).toHaveTextContent("More");
-    expect(cards()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    expect(h.save.mock.calls[1]).toEqual(["i1", { noteId: SERVER_ID, content: expect.anything(), shareWithHost: false, template: null }]);
-    expect(JSON.stringify(h.save.mock.calls[1][1].content)).toContain("More");
-  });
-
-  it("keeps the typed text when the photo doesn't upload, and removes the photo's row", async () => {
-    h.upload.mockRejectedValue(new Error("Failed to fetch"));
-    show();
-    paste(await openComposer(), "Notes from the cupping");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    expect(await screen.findByText(NO_SIGNAL)).toBeInTheDocument();
-    expect(h.deletePhoto).toHaveBeenCalledWith("ph1");
-    expect(composerBox()).toHaveTextContent("Notes from the cupping");
-  });
 });
 
-describe("VisitNotes: drafts kept through a reload", () => {
-  const NEW_KEY = `trips:note-draft:${OWNER}:new:i1`;
-  const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
-  const fileInput = () => document.querySelector("input[type='file']") as HTMLInputElement;
-
-  it("keeps a new note's text and template, offers to continue it, and clears it once saved", async () => {
-    const first = show();
-    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "swot" } });
-    paste(await screen.findByRole("textbox", { name: "Note" }), "Strong team");
-    // The tab is discarded (the camera opened) and the page loads again.
-    first.unmount();
-    show();
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+describe("VisitNotes: opening a note", () => {
+  it("a note you can edit opens the writer, with its text; the rest open read-only", async () => {
+    listDefault = { notes: [MINE, NEWER], canWrite: true };
+    show({ initial: [MINE, NEWER] });
+    fireEvent.click(row(/^Note by Daniel/));
     const box = await screen.findByRole("textbox", { name: "Note" });
-    expect(within(box).getAllByRole("heading", { level: 2 }).map((x) => x.textContent)).toEqual(["Strengths", "Weaknesses", "Opportunities", "Threats"]);
-    expect(box).toHaveTextContent("Strong team");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][1]).toMatchObject({ template: "swot" });
-    expect(JSON.stringify(h.save.mock.calls[0][1].content)).toContain("Strong team");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-  });
-
-  it("keeps the draft when saving fails", async () => {
-    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
-    show();
-    paste(await openComposer(), "Field notes");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
-    expect(localStorage.getItem(NEW_KEY)).toContain("Field notes");
-  });
-
-  it("Discard this note asks, then drops the draft", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    show();
-    const box = await openComposer();
-    // At the end of the screen's body, a quiet danger action.
-    const discard = within(noteScreen()).getByRole("button", { name: "Discard this note" });
-    expect(noteScreen().querySelector("[data-note-footer]")).not.toContainElement(discard);
-    expect(box.compareDocumentPosition(discard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(discard.className).toContain("text-cal-error-ink");
-    expect(discard.className).toContain("[@media(hover:none)]:min-h-11");
-    paste(box, "Not this one");
-    expect(localStorage.getItem(NEW_KEY)).toContain("Not this one");
-    fireEvent.click(discard);
-    expect(confirm).toHaveBeenLastCalledWith("Discard this note?");
-    // Refused: the screen and the draft stay.
-    expect(noteScreen()).toBeInTheDocument();
-    expect(localStorage.getItem(NEW_KEY)).toContain("Not this one");
-    confirm.mockReturnValue(true);
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-    expect(h.deleteNote).not.toHaveBeenCalled();
-  });
-
-  it("keeps no draft of a composer opened and left empty", async () => {
-    const first = show();
-    await openComposer();
-    first.unmount();
-    show();
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-  });
-
-  it("keeps the text of a closed popover too, for that visit only", async () => {
-    const first = show();
-    paste(await openComposer(), "Halfway");
-    first.unmount();
-    const other = show({ itemId: "i2" });
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-    other.unmount();
-    show();
-    expect(screen.getByRole("button", { name: "Continue your note" })).toBeInTheDocument();
-  });
-
-  it("keeps changes to a saved note under that note, through Close or a reload", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    const first = show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    paste(await screen.findByRole("textbox", { name: "Note" }), " and more");
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
-    // A new note's draft is a different thing.
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:mine`)).toContain("and more");
-    first.unmount();
-    show({ initial: [MINE] });
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-    // The card shows the note as saved; the changes come back in the editor.
-    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    // (jsdom pastes where its caret is, at the start.)
-    const box = await screen.findByRole("textbox", { name: "Note" });
-    expect(box).toHaveTextContent("and more");
+    expect(noteScreen()).toContainElement(box);
     expect(box).toHaveTextContent("Text of mine");
-    // A restored change counts as a change.
-    expect(within(noteScreen()).getByRole("button", { name: "Discard changes" })).toBeInTheDocument();
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it("keeps a new note's draft, with the id the server has it under, once its first photo has saved it, and clears it on Save", async () => {
-    h.save.mockResolvedValue({ ok: true, value: { noteId: SERVER_ID } });
-    show();
-    paste(await openComposer(), "Whiteboard");
-    fireEvent.change(fileInput(), { target: { files: [file] } });
-    await waitFor(() => expect(h.upload).toHaveBeenCalled());
-    paste(composerBox(), " and more");
-    // Still a new note, for Continue your note: under the visit, with the note's id.
-    expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toMatchObject({ noteId: SERVER_ID });
-    expect(localStorage.getItem(NEW_KEY)).toContain("Whiteboard and more");
-    expect(localStorage.getItem(`trips:note-draft:${OWNER}:edit:${SERVER_ID}`)).toBeNull();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(localStorage.getItem(NEW_KEY)).toBeNull());
-  });
-
-  it("never gives one person's draft to the next one signed in on the same phone", async () => {
-    const ann = show({ draftOwner: "aaaaaaaaaaaaaaaa", initial: [MINE] });
-    paste(await openComposer(), "Ann's unsent note");
-    ann.unmount();
-    const annAgain = show({ draftOwner: "aaaaaaaaaaaaaaaa", initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    paste(await screen.findByRole("textbox", { name: "Note" }), "Ann's edit");
-    expect(Object.keys({ ...localStorage }).sort()).toEqual(["trips:note-draft:aaaaaaaaaaaaaaaa:edit:mine", "trips:note-draft:aaaaaaaaaaaaaaaa:new:i1"]);
-    annAgain.unmount();
-    const bob = show({ draftOwner: "bbbbbbbbbbbbbbbb", initial: [MINE] });
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-    expect(await openComposer()).not.toHaveTextContent("Ann's unsent note");
-    bob.unmount();
-    show({ draftOwner: "bbbbbbbbbbbbbbbb", initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    expect(await screen.findByRole("textbox", { name: "Note" })).not.toHaveTextContent("Ann's edit");
-  });
-
-  it("keeps no draft without knowing whose it would be", async () => {
-    const first = show({ draftOwner: null });
-    paste(await openComposer(), "Nobody's");
-    expect(Object.keys({ ...localStorage })).toEqual([]);
-    first.unmount();
-    show({ draftOwner: null });
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-  });
-
-  it("writes and saves notes as before when the phone won't keep a draft", async () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("QuotaExceededError");
-    });
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new DOMException("SecurityError");
-    });
-    show();
-    paste(await openComposer(), "Good meeting");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
-  });
-});
-
-describe("VisitNotes: editing and deleting", () => {
-  it("opens an own note on the note screen, and saves it under its id", async () => {
-    show({ initial: [MINE, NEWER] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Text of mine");
-    paste(composerBox(), "!");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][0]).toBe("i1");
-    expect(h.save.mock.calls[0][1]).toMatchObject({ noteId: "mine", shareWithHost: false });
-    expect(h.save.mock.calls[0][1]).not.toHaveProperty("newId");
-    expect(JSON.stringify(h.save.mock.calls[0][1].content)).toContain("Text of mine");
-  });
-
-  it("Discard changes appears only after a change and asks", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    const EDIT_KEY = `trips:note-draft:${OWNER}:edit:mine`;
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    const box = await screen.findByRole("textbox", { name: "Note" });
-    expect(within(noteScreen()).queryByRole("button", { name: "Discard changes" })).toBeNull();
-    expect(within(noteScreen()).queryByRole("button", { name: "Discard this note" })).toBeNull();
-    paste(box, "Changed: ");
-    const discard = within(noteScreen()).getByRole("button", { name: "Discard changes" });
-    expect(discard.className).toContain("text-cal-error-ink");
-    fireEvent.click(discard);
-    expect(confirm).toHaveBeenLastCalledWith("Discard your changes?");
-    expect(noteScreen()).toBeInTheDocument();
-    expect(localStorage.getItem(EDIT_KEY)).toContain("Changed");
-    confirm.mockReturnValue(true);
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard changes" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(localStorage.getItem(EDIT_KEY)).toBeNull();
-    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
-    expect(h.save).not.toHaveBeenCalled();
-    expect(h.deleteNote).not.toHaveBeenCalled();
-  });
-
-  it("goes back to the note, unchanged, on Close", () => {
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Edit" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
-    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
-    expect(h.save).not.toHaveBeenCalled();
-  });
-
-  it("deletes a note after confirming, and reloads the list", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    listReplies.push({ notes: [NEWER], canWrite: true });
-    show({ initial: [MINE, NEWER] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
-    await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(screen.queryByText("Text of mine")).toBeNull();
-    expect(listCalls()).toHaveLength(1);
-  });
-
-  it("keeps the note when deletion isn't confirmed", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    expect(h.deleteNote).not.toHaveBeenCalled();
-  });
-
-  it("shows why a note couldn't be deleted", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    h.deleteNote.mockResolvedValue({ ok: false, error: "Only the author can change this note." });
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("Only the author can change this note.")).toBeInTheDocument();
-    expect(cards()).toHaveLength(1);
-  });
-
-  it("says there's no signal when deleting can't reach the server, and keeps the note", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("No signal? That didn't go through. Try again.")).toBeInTheDocument();
-    expect(within(cards()[0]).getByText("Text of mine")).toBeInTheDocument();
-  });
-
-  it("keeps the current list when reloading it fails", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    listReplies.push(500);
-    show({ initial: [MINE, NEWER] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(listCalls()).toHaveLength(1));
-    // The deleted note is gone; the other stays although the reload failed.
-    await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(within(cards()[0]).getByText("Bob")).toBeInTheDocument();
-  });
-});
-
-describe("VisitNotes: crop estimates (staff)", () => {
-  const STAFF_VISIT = { visitDay: "2026-12-14", companyName: "Cooxupé Santos" };
-  // The visit is today: a visit more than a day ahead offers no box.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it("offers the crop estimate box on each note to staff only", () => {
-    const view = show({ initial: [NEWER, STAFF_SEES], crop: STAFF_VISIT });
-    expect(cards().map((c) => within(c).queryByRole("button", { name: "Add crop estimate" }) !== null)).toEqual([true, true]);
-    view.unmount();
-    show({ initial: [NEWER, STAFF_SEES] });
-    expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
-    expect(screen.queryByRole("region", { name: /Crop estimate/ })).toBeNull();
-  });
-
-  it("opens the box on a note written from the Crop and harvest report template", async () => {
-    const saved = note("n-new", { template: "crop-report", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z" });
-    listReplies.push({ notes: [saved], canWrite: true });
-    show({ crop: STAFF_VISIT });
-    await openComposer();
-    fireEvent.change(screen.getByRole("combobox", { name: "Start from a template" }), { target: { value: "crop-report" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save.mock.calls[0]?.[1]).toMatchObject({ template: "crop-report" }));
-    const [card] = await waitFor(() => cards());
-    expect(within(card).getByRole("region", { name: "Crop estimate from Cooxupé Santos" })).toBeInTheDocument();
-    expect(within(card).getByLabelText("Arabica")).toBeInTheDocument();
-    expect(within(card).getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
-  });
-
-  it("reloads the list once an estimate is added", async () => {
-    const report = note("rep", { template: "crop-report" });
-    listReplies.push({ notes: [{ ...report, cropEstimate: { crop: "26/27", arabica: 4.2, conilon: null, addedAt: "2026-12-14T17:00:00Z" } }], canWrite: true });
-    show({ initial: [report], crop: STAFF_VISIT });
-    fireEvent.click(screen.getByRole("button", { name: "26/27" }));
-    fireEvent.change(screen.getByLabelText("Arabica"), { target: { value: "4.2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add to crop estimates" }));
-    expect(await screen.findByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
-    expect(h.addCrop).toHaveBeenCalledWith("rep", { crop: "26/27", arabica: 4.2, conilon: null });
-    await waitFor(() => expect(listCalls()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByText("26/27 · Arabica 4.2 · Conilon — · Total 4.2 million bags")).toBeInTheDocument());
-  });
-});
-
-describe("VisitNotes: recording a meeting", () => {
-  const NEW_KEY = `trips:note-draft:${OWNER}:new:i1`;
-  const PLANNED = "6f1d2c3b-4a59-4e8f-9a7b-1c2d3e4f5a6b";
-  const TAKE = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
-  const UPLOADING = "Still uploading from the phone it was recorded on";
-  const NOTE_GONE = "That note is no longer there. Reload the page.";
-  const NO_STORAGE = "This phone can't keep recordings. Free some space, or try another browser.";
-  /** The take startTake gave, with the callbacks it was given. Stopping delivers its last part. */
-  let take: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; stop: ReturnType<typeof vi.fn> };
-  let order: string[];
-  const recorded = (n = 1): RecordedPart => ({
-    takeId: TAKE,
-    part: n,
-    blob: new Blob(["audio"], { type: "audio/mp4" }),
-    mimeType: "audio/mp4",
-    durationMs: 120_000,
-    recordedAt: `2027-07-09T13:0${n}:00.000Z`,
-  });
-  const waitingPart = (id: string, extra: Record<string, unknown> = {}) => ({
-    id, takeId: TAKE, part: 1, mimeType: "audio/mp4", durationMs: 60_000, recordedAt: "2027-07-09T13:00:00.000Z", sizeBytes: 5,
-    owner: OWNER, itemId: "i1", noteId: PLANNED, blob: new Blob(["audio"]), refused: null, ...extra,
-  });
-  const serverPart = (extra: Partial<VisitNote["recordings"][number]> = {}): VisitNote["recordings"][number] => ({
-    id: "r1", takeId: TAKE, part: 1, url: "https://s/r1.m4a?token=a", mimeType: "audio/mp4", durationMs: 300_000,
-    recordedAt: "2027-07-09T13:00:00Z", transcript: "Speaker 1: Bom dia", status: "done", ...extra,
-  });
-  const footer = () => noteScreen().querySelector("[data-note-footer]") as HTMLElement;
-  const section = () => screen.getByRole("region", { name: "Notes" });
-  async function record() {
-    await act(async () => {
-      fireEvent.click(within(footer()).getByRole("button", { name: "Record" }));
-    });
-    expect(within(footer()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
-  }
-
-  beforeEach(() => {
-    order = [];
-    h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void }) => {
-      const stop = vi.fn(async () => {
-        order.push("stop");
-        opts.onPart(recorded());
-        opts.onStopped("stopped");
-      });
-      take = { ...opts, stop };
-      return { takeId: TAKE, startedAt: Date.now(), screenAwake: true, stop };
-    });
-    q.keepPart.mockImplementation(async (p) => {
-      await Promise.resolve();
-      order.push("kept");
-      q.state.parts.push({ ...p, refused: null });
-      q.state.listeners.forEach((l) => l());
-    });
-  });
-
-  it("Record is in the note screen's bottom bar", async () => {
-    show();
-    await openComposer();
-    const bar = footer();
-    const names = within(bar).getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Photo", "Record"]);
-    expect(within(bar).getByRole("checkbox", { name: "Share with host" })).toBeInTheDocument();
-  });
-
-  it("Save while recording stops the take first", async () => {
-    h.save.mockImplementation(async () => {
-      order.push("save");
-      return { ok: true, value: { noteId: "n-new" } };
-    });
-    show();
-    paste(await openComposer(), "Good meeting");
-    await record();
-    // Recordings never hold Save.
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    // The take stopped, and its last part was kept on the phone, before the note was saved.
-    expect(order).toEqual(["stop", "kept", "save"]);
-    expect(q.keepPart.mock.calls[0][0]).toMatchObject({ owner: OWNER, itemId: "i1", noteId: h.save.mock.calls[0][1].newId });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  });
-
-  it('Close while recording asks "Stop the recording and close?"', async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    show();
-    paste(await openComposer(), "Good meeting");
-    await record();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).toHaveBeenLastCalledWith("Stop the recording and close?");
-    // Cancel: still recording, still open.
-    expect(take.stop).not.toHaveBeenCalled();
-    expect(noteScreen()).toBeInTheDocument();
-    expect(within(footer()).getByRole("button", { name: "Stop" })).toBeInTheDocument();
-    confirm.mockReturnValue(true);
-    // Escape is Close too.
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(take.stop).toHaveBeenCalled();
-    // Everything recorded is kept.
-    expect(order).toEqual(["stop", "kept"]);
-    expect(h.deleteNote).not.toHaveBeenCalled();
-    expect(q.dropNoteParts).not.toHaveBeenCalled();
-  });
-
-  it("a recording-only new note keeps its planned id after Close", async () => {
-    const confirm = vi.spyOn(window, "confirm");
-    show();
-    await openComposer();
-    await record();
-    await act(async () => {
-      fireEvent.click(within(footer()).getByRole("button", { name: "Stop" }));
-    });
-    const planned = q.keepPart.mock.calls[0][0].noteId as string;
-    expect(planned).toMatch(UUID_RE);
-    // The note has no text and isn't on the server: Save waits for text, the recording uploads on its own.
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toMatchObject({ noteId: planned });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    expect(await within(noteScreen()).findByText(UPLOADING)).toBeInTheDocument();
-    // Recording again goes to the same note.
-    await record();
-    await act(async () => {
-      fireEvent.click(within(footer()).getByRole("button", { name: "Stop" }));
-    });
-    expect(q.keepPart.mock.calls[1][0].noteId).toBe(planned);
-  });
-
-  it("Close while recording on a note with no text keeps its planned id too", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    // The phone's list of waiting parts answers slowly.
-    q.waitingParts.mockImplementation(async (owner: string, f?: { itemId?: string; noteId?: string }) => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      return q.state.parts.filter((p) => p.owner === owner && (!f?.itemId || p.itemId === f.itemId) && (!f?.noteId || p.noteId === f.noteId));
-    });
-    show();
-    await openComposer();
-    await record();
+    expect(within(noteScreen()).getByRole("button", { name: "Done" })).toBeInTheDocument();
+    // Nothing of it in the Notes section: the list stays as it was.
+    expect(within(section()).queryByRole("textbox")).toBeNull();
     fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const planned = q.keepPart.mock.calls[0][0].noteId as string;
-    expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toMatchObject({ noteId: planned });
-    expect(screen.getByRole("button", { name: "Continue your note" })).toBeInTheDocument();
+    fireEvent.click(row(/^Note by Bob/));
+    expect(await within(noteScreen()).findByText("Text of newer")).toBeInTheDocument();
+    expect(within(noteScreen()).queryByRole("button", { name: "Done" })).toBeNull();
+    expect(within(noteScreen()).queryByRole("textbox", { name: "Note" })).toBeNull();
+    // Not theirs to delete, so no Delete.
+    expect(within(noteScreen()).queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
-  it("the new composer adopts its note when a reload brings it in", async () => {
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
-    // The page's list is from before the recordings went up; the server has the note now.
-    const onServer = note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, createdAt: "2027-07-09T13:05:00Z", recordings: [serverPart()] });
-    listDefault = { notes: [onServer, NEWER], canWrite: true };
-    show({ initial: [NEWER] });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    await waitFor(() => expect(listCalls()).toHaveLength(1));
-    expect(await within(noteScreen()).findByText("Recording · 5 min · 10:00")).toBeInTheDocument();
-    // Not listed twice: the screen has it.
-    expect(cards()).toHaveLength(1);
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-    expect(h.save.mock.calls[0][1]).toEqual({ noteId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
-  });
-
-  it("Save is on for a new note with no text whose recordings are on the server", async () => {
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(), template: null, noteId: PLANNED }));
-    const onServer = note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] });
-    show({ initial: [onServer] });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-  });
-
-  it("Discard while recording stops first, then asks; a note only on this phone loses its waiting recordings", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    // Nothing of it reached the server.
-    h.deleteNote.mockResolvedValue({ ok: false, error: NOTE_GONE });
-    show();
-    await openComposer();
-    await record();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(confirm).toHaveBeenLastCalledWith("Discard this note, its photos and recordings?"));
-    expect(order).toEqual(["stop", "kept"]);
-    expect(noteScreen()).toBeInTheDocument();
-    expect(q.dropNoteParts).not.toHaveBeenCalled();
-    const planned = q.keepPart.mock.calls[0][0].noteId as string;
-    confirm.mockReturnValue(true);
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, planned);
-    expect(q.state.parts).toEqual([]);
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-    // Its planned id is deleted on the server too, in case a part went up; "no longer there" is fine.
-    expect(h.deleteNote).toHaveBeenCalledWith(planned);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
-  });
-
-  it("Discard of a just-recorded note waits for the upload under way, then deletes the note it made", async () => {
-    const server = { hasNote: false };
-    let uploadEnds!: () => void;
-    show();
-    paste(await openComposer(), "Good meeting");
-    await record();
-    // From here a flush takes what waits on the phone, and holds it until its upload ends; that upload makes the note.
-    q.flushQueue.mockImplementation(async (owner: string) => {
-      if (!q.state.running) {
-        const held = q.state.parts.filter((x) => x.owner === owner);
-        q.state.running = new Promise<void>((resolve) => {
-          uploadEnds = () => {
-            if (held.length) {
-              server.hasNote = true;
-              order.push("uploaded");
-            }
-            q.state.running = null;
-            resolve();
-          };
-        });
-      }
-      await q.state.running;
-      return { uploaded: 1, waiting: 0 };
-    });
-    h.deleteNote.mockImplementation(async () => {
-      order.push("delete");
-      return server.hasNote ? { ok: true } : { ok: false, error: NOTE_GONE };
-    });
-    vi.spyOn(window, "confirm").mockImplementation(() => {
-      order.push("confirm");
-      return true;
-    });
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(q.dropNoteParts).toHaveBeenCalled());
-    // The part left the phone's queue, but the flush took it before the question: the note isn't deleted yet.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-    expect(h.deleteNote).not.toHaveBeenCalled();
-    expect(noteScreen()).toBeInTheDocument();
-    // Held meanwhile, as while photos upload: the screen can't close under the discard, and says what it is doing.
-    expect(within(noteScreen()).getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(within(noteScreen()).getByRole("button", { name: "Discarding…" })).toBeDisabled();
-    // Nothing new can start on a note being thrown away: a new take would be kept after the drop and make it again.
-    expect(within(noteScreen()).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(within(footer()).getByRole("button", { name: "Photo" })).toBeDisabled();
-    expect(within(footer()).getByRole("button", { name: "Record" })).toBeDisabled();
-    await act(async () => uploadEnds());
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(order).toEqual(["stop", "kept", "confirm", "uploaded", "delete"]);
-    expect(h.deleteNote).toHaveBeenCalledWith(q.keepPart.mock.calls[0][0].noteId);
-  });
-
-  it("Discard of a recording only on this phone, with no signal, still discards it here", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
-    show();
-    await openComposer();
-    await record();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(q.state.parts).toEqual([]);
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-  });
-
-  it("Save while recording stays on the screen and says why when the last part can't be kept", async () => {
-    q.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
-    show();
-    paste(await openComposer(), "Good meeting");
-    await record();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await within(footer()).findByRole("alert")).toHaveTextContent(NO_STORAGE);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
-    expect(h.save).not.toHaveBeenCalled();
-    expect(noteScreen()).toBeInTheDocument();
-    // Told once: Save then saves the text.
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(h.save).toHaveBeenCalled());
-  });
-
-  it("Close while recording stays on the screen and says why when the last part can't be kept", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    q.keepPart.mockRejectedValueOnce(new Error("NO_STORAGE"));
-    show();
-    paste(await openComposer(), "Good meeting");
-    await record();
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
-    expect(await within(footer()).findByRole("alert")).toHaveTextContent(NO_STORAGE);
-    expect(noteScreen()).toBeInTheDocument();
-    expect(within(footer()).getByRole("button", { name: "Record" })).toBeInTheDocument();
-  });
-
-  it("Discard this note on a note already on the server deletes it and drops this phone's waiting parts for it", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
-    q.state.parts.push(waitingPart("w1", { takeId: "t-later" }));
-    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h.deleteNote).toHaveBeenCalledWith(PLANNED);
-    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, PLANNED);
-    // The phone's parts first, then any upload under way ends, then the delete: nothing goes up after it.
-    expect(q.dropNoteParts.mock.invocationCallOrder[0]).toBeLessThan(q.flushSettled.mock.invocationCallOrder[0]);
-    expect(q.flushSettled.mock.invocationCallOrder.at(-1)!).toBeLessThan(h.deleteNote.mock.invocationCallOrder[0]);
-  });
-
-  it("Discard of a note the server no longer has counts as done", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    h.deleteNote.mockResolvedValue({ ok: false, error: NOTE_GONE });
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
-    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
-    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Discard this note" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-  });
-
-  it("the note screen shows its recordings and this phone's waiting ones, with Try again", async () => {
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(p("Typed offline")), template: null, noteId: PLANNED }));
-    q.state.parts.push(waitingPart("w1", { takeId: "t-later", recordedAt: "2027-07-09T15:00:00.000Z" }), waitingPart("w-other", { noteId: "other-note" }));
-    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
-    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
-    await screen.findByRole("textbox", { name: "Note" });
+  it("a read-only note shows its photos and recordings, and Delete only when allowed", async () => {
+    const photo = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: null, status: "pending" as const };
+    show({ initial: [{ ...STAFF_SEES, photos: [photo], recordings: [serverPart(), serverPart({ id: "r2", part: 2, recordedAt: "2027-07-09T13:05:00Z", url: null, status: "pending" })] }] });
+    fireEvent.click(row(/^Note by Guest/));
     const dialog = noteScreen();
-    expect(within(dialog).getByText("Recording · 5 min · 10:00")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Recording")).toHaveAttribute("src", "https://s/r1.m4a?token=a");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Transcript" }));
-    expect(within(dialog).getByText("Speaker 1: Bom dia")).toBeInTheDocument();
-    expect(await within(dialog).findByText(UPLOADING)).toBeInTheDocument();
-    // Only this note's waiting recording is counted here.
-    expect(within(dialog).getByText("1 recording waiting to upload from this phone")).toBeInTheDocument();
-    const before = q.flushQueue.mock.calls.length;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
-    expect(q.flushQueue).toHaveBeenCalledTimes(before + 1);
-    expect(q.flushQueue).toHaveBeenLastCalledWith(OWNER);
+    expect(within(dialog).getByText("Reading…")).toBeInTheDocument();
+    expect(within(dialog).getByText("Recording · 10 min · 10:00")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Part 1 of 2")).toHaveAttribute("src", "https://s/r1.m4a?token=a");
+    expect(within(dialog).getByText(UPLOADING)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Remove recording/ })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
-  it("uploads waiting recordings when the Notes section and when the note screen appear", async () => {
+  it("uses the trip page's colours on the trip surface", async () => {
+    show({ surface: "trip" });
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    await screen.findByRole("textbox", { name: "Note" });
+    expect(noteScreen().className).toContain("bg-it-card");
+    expect(noteScreen().outerHTML).not.toContain("cal-");
+  });
+
+  it("Add a note opens the writer, and Close with nothing in it leaves nothing behind", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    listDefault = { notes: [NEWER], canWrite: true };
+    show({ initial: [NEWER] });
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(noteScreen()).toContainElement(box);
+    expect(within(section()).queryByRole("textbox")).toBeNull();
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("Done on a new note saves it, closes, and the list reloads with it", async () => {
+    listDefault = { notes: [NEWER], canWrite: true };
     show();
-    expect(q.flushQueue).toHaveBeenCalledWith(OWNER);
-    const before = q.flushQueue.mock.calls.length;
-    await openComposer();
-    expect(q.flushQueue.mock.calls.length).toBeGreaterThan(before);
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    paste(await screen.findByRole("textbox", { name: "Note" }), "Good meeting");
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(within(rows()[0]).getByText("Text of newer")).toBeInTheDocument();
   });
 
-  it("the Notes section shows the waiting notice with Try again", async () => {
+  it("Continue your note appears for a dirty new note kept on the device, and opens it with its text", async () => {
+    offline = true;
+    await keepNote(kept());
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue your note" }));
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
+    // The section tried to send it as it appeared, and couldn't.
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    offline = false;
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // With its planned id.
+    expect(h.save).toHaveBeenLastCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null });
+    // Sent, so there is nothing to continue.
+    expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
+  });
+
+  it("a note kept on the device is sent as the section appears, so there is nothing to continue", async () => {
+    await keepNote(kept());
+    show();
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith("i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }));
+    expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue your note" })).toBeNull();
+  });
+
+  it("Continue your note also offers what an older version kept as a draft in the browser", async () => {
+    localStorage.setItem(`trips:note-draft:${OWNER}:new:i1`, JSON.stringify({ doc: doc(p("Old draft")), template: null, noteId: PLANNED }));
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Continue your note" }));
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Old draft");
+  });
+
+  it("a note kept for another person is not offered", async () => {
+    await keepNote(kept({ owner: "someone-else" }));
+    show();
+    expect(await screen.findByRole("button", { name: "Add a note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue your note" })).toBeNull();
+  });
+
+  it("goes on with the note the server has under the planned id (its recordings went up first)", async () => {
+    offline = true;
+    await keepNote(kept());
+    listDefault = { notes: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })], canWrite: true };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue your note" }));
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
+    // The list brought the note in: its recording is shown on the screen, and what was typed is still there.
+    expect(await within(noteScreen()).findByLabelText("Recording")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("keeps the writer, and its editor, when the first photo makes the note and the list brings it in", async () => {
+    show({ initial: [NEWER] });
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    paste(box, "Whiteboard");
+    // Every reload from now on has the note under the id the writer planned.
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).startsWith("/api/visit-notes?")) return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
+      const id = h.save.mock.calls[0][1].newId as string;
+      const created = note(id, { mine: true, canEdit: true, canDelete: true, content: doc(p("Whiteboard")), text: "Whiteboard", createdAt: "2027-07-09T12:00:00Z" });
+      return { ok: true, status: 200, json: async () => ({ notes: [NEWER, created], canWrite: true }) };
+    });
+    const file = new File(["x"], "board.jpg", { type: "image/jpeg" });
+    fireEvent.change(document.querySelector("input[type='file']") as HTMLInputElement, { target: { files: [file] } });
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(h.upload).toHaveBeenCalled());
+    // The same editor, the same text, and typing goes on.
+    expect(screen.getByRole("textbox", { name: "Note" })).toBe(box);
+    paste(box, " more");
+    expect(box).toHaveTextContent("Whiteboard more");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+});
+
+describe("VisitNotes: notes and recordings kept on this device", () => {
+  it("the notice counts notes and recordings waiting", async () => {
+    offline = true;
+    await keepNote(kept());
+    await keepNote(kept({ noteId: "22222222-2222-4222-8222-222222222222", doc: doc(p("Another")) }));
+    // Another visit's, another person's, and a clean one are not counted.
+    await keepNote(kept({ noteId: "33333333-3333-4333-8333-333333333333", itemId: "i2" }));
+    await keepNote(kept({ noteId: "44444444-4444-4444-8444-444444444444", owner: "someone-else" }));
+    await keepNote(kept({ noteId: "55555555-5555-4555-8555-555555555555", dirty: false, isNew: false, baseUpdatedAt: STAMP }));
     q.state.parts.push(
       waitingPart("w1"),
       waitingPart("w2", { part: 2, recordedAt: "2027-07-09T13:05:00.000Z" }),
       waitingPart("w3", { takeId: "t2", noteId: "n-two", recordedAt: "2027-07-09T16:00:00.000Z" }),
-      // Another visit's, and another person's: not counted here.
       waitingPart("w4", { takeId: "t3", itemId: "i2" }),
       waitingPart("w5", { takeId: "t4", owner: "someone-else" }),
     );
     show({ initial: [NEWER] });
-    expect(await within(section()).findByText("2 recordings waiting to upload from this phone")).toBeInTheDocument();
-    const before = q.flushQueue.mock.calls.length;
+    expect(await within(section()).findByText("2 notes and 2 recordings waiting to upload from this computer")).toBeInTheDocument();
+    // Every note of this person's the device holds was tried, whichever visit it is on.
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(3));
+  });
+
+  it("sends the notes kept here when the section appears and when the browser comes back online, and says when they're gone", async () => {
+    offline = true;
+    await keepNote(kept());
+    show();
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save.mock.calls[0]).toEqual(["i1", { newId: PLANNED, content: doc(p("Typed offline")), shareWithHost: false, template: null }]);
+    expect(await within(section()).findByText("1 note waiting to upload from this computer")).toBeInTheDocument();
+    // Signal is back.
+    offline = false;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(section()).queryByText(/waiting to upload/)).toBeNull());
+    // The list is looked at again once a note has gone up.
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
+    expect((await storedNote(OWNER, PLANNED))?.dirty).toBe(false);
+  });
+
+  it("Try again sends recordings and notes", async () => {
+    offline = true;
+    await keepNote(kept());
+    q.state.parts.push(waitingPart("w1"));
+    show();
+    await within(section()).findByText("1 note and 1 recording waiting to upload from this computer");
+    const flushes = q.flushQueue.mock.calls.length;
+    const saves = h.save.mock.calls.length;
+    offline = false;
     fireEvent.click(within(section()).getByRole("button", { name: "Try again" }));
-    expect(q.flushQueue).toHaveBeenCalledTimes(before + 1);
+    expect(q.flushQueue).toHaveBeenCalledTimes(flushes + 1);
     expect(q.flushQueue).toHaveBeenLastCalledWith(OWNER);
+    await waitFor(() => expect(h.save.mock.calls.length).toBe(saves + 1));
+  });
+
+  it("marks the row of a note that still has something waiting here", async () => {
+    q.state.parts.push(waitingPart("w1", { noteId: "mine" }));
+    show({ initial: [MINE, NEWER] });
+    expect(await within(rows()[0]).findByText("Waiting to upload")).toBeInTheDocument();
+    expect(within(rows()[1]).queryByText("Waiting to upload")).toBeNull();
+  });
+
+  it("uploads waiting recordings when the Notes section appears", () => {
+    show();
+    expect(q.flushQueue).toHaveBeenCalledWith(OWNER);
   });
 
   it("a refused recording shows in the Notes section with the server's message and Remove from this phone", async () => {
@@ -1444,7 +494,7 @@ describe("VisitNotes: recording a meeting", () => {
   it("reloads the list once a recording waiting here has gone up", async () => {
     q.state.parts.push(waitingPart("w1"));
     show();
-    await within(section()).findByText("1 recording waiting to upload from this phone");
+    await within(section()).findByText("1 recording waiting to upload from this computer");
     expect(listCalls()).toHaveLength(0);
     // The upload finished: the queue drops the part.
     await act(async () => {
@@ -1453,106 +503,184 @@ describe("VisitNotes: recording a meeting", () => {
     await waitFor(() => expect(listCalls()).toHaveLength(1));
     expect(within(section()).queryByText(/waiting to upload/)).toBeNull();
   });
+});
 
-  it("deleting a note drops this phone's waiting parts for it", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
-    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, "mine");
+describe("VisitNotes: photo links", () => {
+  const signed = (id: string, token: string) => ({
+    id,
+    url: `https://s/${id}.jpg?token=${token}`,
+    thumbUrl: `https://s/${id}.thumb.jpg?token=${token}`,
+    width: 1,
+    height: 1,
+    transcript: "typed",
+    status: "done" as const,
   });
+  const thumbOf = (n: number) => screen.getByRole("button", { name: `Open photo ${n}` }).querySelector("img");
 
-  it("deleting a note from its card waits for an upload under way, so none of it goes up after", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    let uploadEnds!: () => void;
-    q.state.running = new Promise<void>((resolve) => (uploadEnds = resolve));
-    show({ initial: [MINE] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, "mine"));
+  it("keeps a photo's links across reloads, so the browser doesn't fetch it again", async () => {
+    const first = signed("p1", "a");
+    // Each reload signs every link again, with a new token.
+    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "b"), signed("p2", "b")] })], canWrite: true });
+    q.state.parts.push(waitingPart("w1"));
+    show({ initial: [note("ph", { photos: [first, { ...signed("p2", "a"), thumbUrl: null }] })] });
+    await within(section()).findByText("1 recording waiting to upload from this computer");
+    fireEvent.click(row(/^Note by/));
+    // A recording went up: the list is loaded again.
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await q.dropPart("w1");
     });
-    expect(h.deleteNote).not.toHaveBeenCalled();
-    expect(within(cards()[0]).getByRole("button", { name: "Deleting…" })).toBeDisabled();
-    await act(async () => uploadEnds());
-    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith("mine"));
-    await waitFor(() => expect(screen.queryAllByRole("article")).toHaveLength(0));
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    // The thumbnail that wasn't there before is taken; the one shown keeps its link.
+    await waitFor(() => expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=b"));
+    expect(thumbOf(1)).toHaveAttribute("src", first.thumbUrl);
+    fireEvent.click(screen.getByRole("button", { name: "Open photo 1" }));
+    expect(within(screen.getByRole("dialog", { name: "Photo 1" })).getByRole("img")).toHaveAttribute("src", first.url);
   });
 
-  it("the card's Delete asks about the photos and recordings it takes with it", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    const photo = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" as const };
-    const own = (id: string, extra: Partial<VisitNote> = {}) => note(id, { mine: true, canEdit: true, canDelete: true, ...extra });
-    // A note whose only recording is still on this phone.
-    q.state.parts.push(waitingPart("w1", { noteId: "here" }));
-    show({
-      initial: [
-        own("both", { createdAt: "2027-07-09T10:05:00Z", photos: [photo], recordings: [serverPart()] }),
-        own("recs", { createdAt: "2027-07-09T10:04:00Z", recordings: [serverPart()] }),
-        own("here", { createdAt: "2027-07-09T10:03:00Z" }),
-        own("pics", { createdAt: "2027-07-09T10:02:00Z", photos: [photo] }),
-        own("plain", { createdAt: "2027-07-09T10:01:00Z" }),
-      ],
-    });
-    await within(section()).findByText("1 recording waiting to upload from this phone");
-    const asked = (i: number) => {
-      fireEvent.click(within(cards()[i]).getByRole("button", { name: "Delete" }));
-      return confirm.mock.lastCall?.[0];
-    };
-    expect(asked(0)).toBe("Delete this note, its photos and recordings?");
-    expect(asked(1)).toBe("Delete this note and its recordings?");
-    expect(asked(2)).toBe("Delete this note and its recordings?");
-    expect(asked(3)).toBe("Delete this note and its photos?");
-    expect(asked(4)).toBe("Delete this note?");
-    expect(h.deleteNote).not.toHaveBeenCalled();
+  it("reloads once with fresh links when a photo's link has expired", async () => {
+    listReplies.push({ notes: [note("ph", { photos: [signed("p1", "fresh")] })], canWrite: true });
+    show({ initial: [note("ph", { photos: [signed("p1", "old")] })] });
+    fireEvent.click(row(/^Note by/));
+    fireEvent.error(thumbOf(1)!);
+    // The thumbnail fell back to the photo, whose link has expired too.
+    fireEvent.error(thumbOf(1)!);
+    await waitFor(() => expect(thumbOf(1)).toHaveAttribute("src", "https://s/p1.thumb.jpg?token=fresh"));
+    expect(listCalls()).toHaveLength(1);
   });
 
-  it("deleting, from its card, the note a new note's draft was planned for drops that draft", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    localStorage.setItem(NEW_KEY, JSON.stringify({ doc: doc(), template: null, noteId: PLANNED }));
-    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith(PLANNED));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
-    expect(localStorage.getItem(NEW_KEY)).toBeNull();
-  });
-
-  it("NoteCard shows the note's recordings", () => {
-    show({ initial: [note("rec", { content: doc(), text: "", recordings: [serverPart(), serverPart({ id: "r2", part: 2, recordedAt: "2027-07-09T13:05:00Z", url: null, status: "pending" })] })] });
-    const [card] = cards();
-    expect(within(card).getByText("Recording · 10 min · 10:00")).toBeInTheDocument();
-    expect(within(card).getByLabelText("Part 1 of 2")).toHaveAttribute("src", "https://s/r1.m4a?token=a");
-    expect(within(card).getByText(UPLOADING)).toBeInTheDocument();
-    // Read-only on a card.
-    expect(within(card).queryByRole("button", { name: /Remove recording/ })).toBeNull();
+  it("asks for fresh links only once while that reload is on its way", async () => {
+    let answer!: (v: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    show({ initial: [note("ph", { photos: [{ ...signed("p1", "old"), thumbUrl: null }, { ...signed("p2", "old"), thumbUrl: null }] })] });
+    fireEvent.click(row(/^Note by/));
+    fireEvent.error(thumbOf(1)!);
+    fireEvent.error(thumbOf(2)!);
+    expect(listCalls()).toHaveLength(1);
+    await act(async () => answer({ ok: true, status: 200, json: async () => ({ notes: [note("ph", { photos: [signed("p1", "new"), signed("p2", "new")] })], canWrite: true }) }));
+    await waitFor(() => expect(thumbOf(2)).toHaveAttribute("src", "https://s/p2.thumb.jpg?token=new"));
   });
 
   it("keeps a recording's link across reloads, so a part being played isn't cut off", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     listReplies.push({ notes: [note("rec", { recordings: [serverPart({ url: "https://s/r1.m4a?token=b" })] })], canWrite: true });
-    show({ initial: [MINE, note("rec", { recordings: [serverPart()] })] });
-    fireEvent.click(within(cards()[0]).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(within(cards()[0]).getByLabelText("Recording")).toHaveAttribute("src", "https://s/r1.m4a?token=a");
+    q.state.parts.push(waitingPart("w1"));
+    show({ initial: [note("rec", { recordings: [serverPart()] })] });
+    await within(section()).findByText("1 recording waiting to upload from this computer");
+    fireEvent.click(row(/^Note by/));
+    await act(async () => {
+      await q.dropPart("w1");
+    });
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    expect(within(noteScreen()).getByLabelText("Recording")).toHaveAttribute("src", "https://s/r1.m4a?token=a");
+  });
+});
+
+describe("VisitNotes: deleting from the reader", () => {
+  const open = (n: VisitNote) => {
+    show({ initial: [n, NEWER] });
+    fireEvent.click(row(new RegExp(`^Note by ${n.authorName}`)));
+  };
+  const remove = () => fireEvent.click(within(noteScreen()).getByRole("button", { name: "Delete" }));
+
+  it("deletes a note after confirming, drops this device's waiting parts first, and reloads the list", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    q.state.parts.push(waitingPart("w1", { noteId: "theirs" }));
+    listDefault = { notes: [NEWER], canWrite: true };
+    open(STAFF_SEES);
+    await within(section()).findByText("1 recording waiting to upload from this computer");
+    remove();
+    // Not confirmed: nothing goes. The question names the recordings waiting here too.
+    expect(confirm).toHaveBeenLastCalledWith("Delete this note and its recordings?");
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    remove();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(h.deleteNote).toHaveBeenCalledWith("theirs");
+    // The phone's parts first, then an upload under way ends, then the delete: nothing goes up after it.
+    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, "theirs");
+    expect(q.dropNoteParts.mock.invocationCallOrder[0]).toBeLessThan(q.flushSettled.mock.invocationCallOrder[0]);
+    expect(q.flushSettled.mock.invocationCallOrder.at(-1)!).toBeLessThan(h.deleteNote.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(within(rows()[0]).getByText("Text of newer")).toBeInTheDocument();
   });
 
-  it("reloads every 15 seconds while a recording is being typed up", async () => {
-    vi.useFakeTimers();
-    try {
-      listDefault = { notes: [note("rec", { recordings: [serverPart()] })], canWrite: true };
-      show({ initial: [note("rec", { recordings: [serverPart({ status: "pending", transcript: null })] })] });
-      expect(screen.getByText("Typing up…")).toBeInTheDocument();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(15_000);
-      });
-      expect(listCalls()).toHaveLength(1);
-      expect(screen.queryByText("Typing up…")).toBeNull();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-      expect(listCalls()).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("asks about the photos and recordings it takes with it", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const photo = { id: "p1", url: "https://s/p1.jpg", thumbUrl: null, width: 1, height: 1, transcript: "typed", status: "done" as const };
+    open({ ...STAFF_SEES, photos: [photo], recordings: [serverPart()] });
+    remove();
+    expect(confirm).toHaveBeenLastCalledWith("Delete this note, its photos and recordings?");
+  });
+
+  it("shows why a note couldn't be deleted, and keeps it", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockResolvedValue({ ok: false, error: "You can't delete this note." });
+    open(STAFF_SEES);
+    remove();
+    expect(await within(noteScreen()).findByRole("alert")).toHaveTextContent("You can't delete this note.");
+    expect(noteScreen()).toBeInTheDocument();
+  });
+
+  it("says there's no signal when deleting can't reach the server, and keeps the note", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
+    open(STAFF_SEES);
+    remove();
+    expect(await within(noteScreen()).findByRole("alert")).toHaveTextContent("No signal? That didn't go through. Try again.");
+    expect(within(noteScreen()).getByText("Text of theirs")).toBeInTheDocument();
+  });
+
+  it("deleting the note an older draft was planned for drops that draft", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    localStorage.setItem(`trips:note-draft:${OWNER}:new:i1`, JSON.stringify({ doc: doc(p("Typed")), template: null, noteId: PLANNED }));
+    open({ ...STAFF_SEES, id: PLANNED });
+    remove();
+    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith(PLANNED));
+    await waitFor(() => expect(localStorage.getItem(`trips:note-draft:${OWNER}:new:i1`)).toBeNull());
+  });
+});
+
+describe("VisitNotes: crop estimates (staff)", () => {
+  const STAFF_VISIT = { visitDay: "2026-12-14", companyName: "Cooxupé Santos" };
+  // The visit is today: a visit more than a day ahead offers no box.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("offers the crop estimate box on a note opened to read, to staff only", () => {
+    const view = show({ initial: [NEWER], crop: STAFF_VISIT });
+    fireEvent.click(row(/^Note by Bob/));
+    expect(within(noteScreen()).getByRole("button", { name: "Add crop estimate" })).toBeInTheDocument();
+    view.unmount();
+    show({ initial: [NEWER] });
+    fireEvent.click(row(/^Note by Bob/));
+    expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /Crop estimate/ })).toBeNull();
+  });
+
+  it("opens the box under a note being written from the Crop and harvest report template, once the server has it", async () => {
+    const saved = note("n-new", { template: "crop-report", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z" });
+    show({ initial: [saved], crop: STAFF_VISIT });
+    fireEvent.click(row(/^Note by Someone/));
+    await screen.findByRole("textbox", { name: "Note" });
+    const dialog = noteScreen();
+    expect(within(dialog).getByRole("region", { name: "Crop estimate from Cooxupé Santos" })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Arabica")).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
+  });
+
+  it("reloads the list once an estimate is added", async () => {
+    const report = note("rep", { template: "crop-report" });
+    listReplies.push({ notes: [{ ...report, cropEstimate: { crop: "26/27", arabica: 4.2, conilon: null, addedAt: "2026-12-14T17:00:00Z" } }], canWrite: true });
+    show({ initial: [report], crop: STAFF_VISIT });
+    fireEvent.click(row(/^Note by/));
+    fireEvent.click(screen.getByRole("button", { name: "26/27" }));
+    fireEvent.change(screen.getByLabelText("Arabica"), { target: { value: "4.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to crop estimates" }));
+    expect(await screen.findByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
+    expect(h.addCrop).toHaveBeenCalledWith("rep", { crop: "26/27", arabica: 4.2, conilon: null });
+    await waitFor(() => expect(listCalls()).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText("26/27 · Arabica 4.2 · Conilon — · Total 4.2 million bags")).toBeInTheDocument());
   });
 });

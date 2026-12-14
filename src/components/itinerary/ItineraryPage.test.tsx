@@ -351,12 +351,16 @@ describe("ItineraryPage", () => {
         const notes = { [trip.items[2].id]: [visitNote("n1", "Bought 300 bags")] };
         const staffView = render(<ItineraryPage trip={trip} isStaff={true} notes={notes} noteWriter />);
         const [coox] = sections();
-        fireEvent.click(within(coox).getByRole("button", { name: "Add crop estimate" }));
-        expect(within(coox).getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
+        // The note is opened from its row, and the box is under its text.
+        fireEvent.click(within(coox).getByRole("button", { name: /^Note by Thomas/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Add crop estimate" }));
+        expect(screen.getByRole("region", { name: "Crop estimate from Cooxupé" })).toBeInTheDocument();
         // The visit (6 Jul 2027) decides the crops offered.
-        expect(within(coox).getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
+        expect(screen.getByRole("group", { name: "Crop" })).toHaveTextContent("27/2828/29");
         staffView.unmount();
         render(<ItineraryPage trip={trip} isStaff={false} notes={notes} noteWriter />);
+        fireEvent.click(within(sections()[0]).getByRole("button", { name: /^Note by Thomas/ }));
+        expect(screen.getByRole("dialog", { name: /Note on/ })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Add crop estimate" })).toBeNull();
       } finally {
         vi.useRealTimers();

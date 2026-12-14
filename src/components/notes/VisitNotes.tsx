@@ -2,18 +2,24 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
-import { dropNoteParts, flushSettled } from "@/lib/notes/recording-queue";
+import { deletePrompt, formatNoteTime } from "@/lib/notes/format";
+import { storedNotes, subscribeNoteStore, type StoredNote } from "@/lib/notes/note-store";
+import { syncAllNotes } from "@/lib/notes/note-sync";
 import type { VisitNote } from "@/lib/notes/types";
-import { useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
+import { RETRY_MS, useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
 import CropEstimateBox from "./CropEstimateBox";
-import NoteCard from "./NoteCard";
-import NoteComposer from "./NoteComposer";
-import { WaitingNotice } from "./NoteRecordings";
+import { deleteNoteEverywhere } from "./delete-note";
+import LazyNoteEditor from "./LazyNoteEditor";
+import NotePhotos, { COPY } from "./NotePhotos";
+import NoteRecordings, { WaitingNotice } from "./NoteRecordings";
+import NoteRow from "./NoteRow";
+import NoteScreen from "./NoteScreen";
+import NoteWriter from "./NoteWriter";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
 const HOME_ZONE = "America/Sao_Paulo";
 
-/** While a photo is being read or a recording typed up, look again this often (it may finish on another phone, or after the composer closed). */
+/** While a photo is being read or a recording typed up, look again this often (it may finish on another phone, or after the writer closed). */
 const PENDING_RELOAD_MS = 15_000;
 
 /**
@@ -34,17 +40,39 @@ function keepLinks(prev: VisitNote[], next: VisitNote[]): VisitNote[] {
   }));
 }
 
-/** The new note typed here and not saved, if any: its planned id, "" for a draft from before planned ids. */
-function newDraftId(key: string | null): string | null {
-  const draft = readDraft(key);
-  return draft ? (draft.noteId ?? "") : null;
+const NONE: StoredNote[] = [];
+
+/** This person's notes for the visit that the device still has to send, read again whenever the device's notes change. */
+function useUnsentNotes(owner: string | null, itemId: string): StoredNote[] {
+  const [read, setRead] = useState<{ key: string; notes: StoredNote[] }>({ key: "", notes: NONE });
+  const key = owner ? `${owner}:${itemId}` : "";
+  useEffect(() => {
+    if (!owner) return;
+    let live = true;
+    let ticket = 0;
+    const load = () => {
+      const mine = ++ticket;
+      void storedNotes(owner, { itemId, dirty: true }).then((notes) => {
+        if (!live || mine !== ticket) return;
+        const same = (a: StoredNote[]) => a.length === notes.length && a.every((n, i) => n.noteId === notes[i].noteId && n.isNew === notes[i].isNew);
+        setRead((prev) => (prev.key === key && same(prev.notes) ? prev : { key, notes }));
+      });
+    };
+    load();
+    const off = subscribeNoteStore(load);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [owner, itemId, key]);
+  return key !== "" && read.key === key ? read.notes : NONE;
 }
 
 // The Notes section of one company visit, on the staff calendar's visit popover and on the trip page.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
-// work the same way. A reload that fails keeps the list it has. Notes are read here, as cards; a note being
-// written or edited opens on the full-screen note screen. Recordings waiting on this phone for this visit are
-// uploaded from here and counted under the notes.
+// work the same way. A reload that fails keeps the list it has. Notes are listed as rows; a note opens on the
+// full-screen note screen: written (a note you can edit, or a new one) or, for now, read. Notes and recordings kept
+// on this device for this visit are sent from here and counted under the list.
 export default function VisitNotes({
   itemId,
   initial,
@@ -67,7 +95,7 @@ export default function VisitNotes({
   crop?: { visitDay: string; companyName: string };
   /** One under the visit's own heading: 3 in the calendar's popover (under its h2), 5 on the trip page (under h4). */
   headingLevel?: 3 | 5;
-  /** Whose drafts (the server's draftOwnerOf, opaque); without it nothing typed is kept on the phone. */
+  /** Whose notes and recordings are kept on this device (the server's draftOwnerOf, opaque); without it nothing is kept. */
   draftOwner?: string | null;
   /** The visit, for the note screen's top bar: the company as the visit shows it, and its day and time. */
   visit: { title: string; when: string };
@@ -77,14 +105,10 @@ export default function VisitNotes({
   const headingId = useId();
   const [notes, setNotes] = useState(initial);
   const [writable, setWritable] = useState(canWrite);
-  // The note screen: a new note (Add a note, Continue your note), or an edit of a saved one.
-  const [open, setOpen] = useState<{ mode: "new" } | { mode: "edit"; id: string } | null>(null);
-  const [composerKey, setComposerKey] = useState(0);
-  // The new note's id once the server has it: its first photo created it, or its recordings did before it opened.
-  const [draftId, setDraftId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  // A new note typed here and not saved (the page reloaded, the popover closed): offered to continue.
-  const newDraft = useSyncExternalStore(subscribeDrafts, () => newDraftId(newNoteDraftKey(draftOwner, itemId)), () => null);
+  // The note screen: a note being written (id null for a new one) or read.
+  const [open, setOpen] = useState<{ mode: "read"; id: string } | { mode: "write"; id: string | null } | null>(null);
+  // The note the writer holds, as it reports it: a new note's planned id, which the list has once the server does.
+  const [writerId, setWriterId] = useState<string | null>(null);
   const latest = useRef(0);
   // A link expired: the next reload that lands takes the server's links as they are.
   const freshLinks = useRef(false);
@@ -113,16 +137,45 @@ export default function VisitNotes({
 
   const changed = useCallback(() => void reload(), [reload]);
 
-  // This phone's recordings for this visit, still to upload. One that has gone (uploaded, or removed) is news.
+  // This device's recordings for this visit, still to upload, and its notes still to send. One that has gone
+  // (uploaded, sent, or removed) is news.
   const waiting = useWaitingParts(draftOwner, { itemId });
+  const unsent = useUnsentNotes(draftOwner, itemId);
   const { flush } = useQueueFlusher(draftOwner);
+  const sendNotes = useCallback(() => {
+    if (draftOwner) void syncAllNotes(draftOwner).catch(() => undefined);
+  }, [draftOwner]);
+  const tryAgain = useCallback(() => {
+    flush();
+    sendNotes();
+  }, [flush, sendNotes]);
   const waitingIds = useRef<string[]>([]);
   useEffect(() => {
-    const ids = waiting.map((p) => p.id);
+    const ids = [...waiting.map((p) => p.id), ...unsent.map((n) => n.noteId)];
     const gone = waitingIds.current.some((id) => !ids.includes(id));
     waitingIds.current = ids;
     if (gone) void reload();
-  }, [waiting, reload]);
+  }, [waiting, unsent, reload]);
+
+  // Notes kept here go up when the section appears, when the browser comes back online, and every RETRY_MS while one waits.
+  useEffect(() => {
+    sendNotes();
+    window.addEventListener("online", sendNotes);
+    return () => window.removeEventListener("online", sendNotes);
+  }, [sendNotes]);
+  const anyUnsent = unsent.length > 0;
+  useEffect(() => {
+    if (!anyUnsent) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") sendNotes();
+    }, RETRY_MS);
+    return () => clearInterval(timer);
+  }, [anyUnsent, sendNotes]);
+
+  // A new note typed here and not sent (the page reloaded, the popover closed): offered to continue. An older
+  // version kept it as a draft in this browser's storage; the writer takes that over when it opens.
+  const oldDraft = useSyncExternalStore(subscribeDrafts, () => readDraft(newNoteDraftKey(draftOwner, itemId)) !== null, () => false);
+  const continuing = unsent.some((n) => n.isNew) || oldDraft;
 
   // Signed links last an hour: a page left open finds them expired. One reload at a time, however many photos ask.
   const linksExpired = useCallback(() => {
@@ -145,35 +198,39 @@ export default function VisitNotes({
     return () => clearTimeout(timer);
   }, [pending, polls, reload]);
 
-  async function afterSave() {
-    setNotice(null);
-    setNotice((await reload()) ? null : "Saved. Reload the page to see it.");
-  }
-
-  function closeComposer() {
+  function leave() {
     setOpen(null);
-    setDraftId(null);
-    setComposerKey((k) => k + 1);
+    setWriterId(null);
   }
 
-  // Continuing a note the server already has under its planned id (its photos or recordings got there first)
-  // edits that note, with what was typed on top. Its recordings may have made it since this list was loaded:
-  // look again, and the screen takes it when it comes.
+  // "Add a note" starts a new note, or goes on with the one kept on this device for the visit. The server may have
+  // it already (its recordings went up first): look again, and the writer is handed it when it comes.
   function openNew() {
-    setNotice(null);
-    if (newDraft && !notes.some((n) => n.id === newDraft)) void reload();
-    setOpen({ mode: "new" });
+    setWriterId(null);
+    if (continuing) void reload();
+    setOpen({ mode: "write", id: null });
   }
 
-  // The new note being written, once the list has it: its first photo created it, or the note its draft was
-  // planned for is there (its recordings went up first, before it opened or while it is open).
-  const newId = draftId ?? (open?.mode === "new" && newDraft && notes.some((n) => n.id === newDraft) ? newDraft : null);
-  // Newest first; the new note being written isn't listed twice.
-  const listed = [...notes]
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    .filter((n) => n.id !== newId);
-  const draft = newId ? (notes.find((n) => n.id === newId) ?? null) : null;
-  const edited = open?.mode === "edit" ? (notes.find((n) => n.id === open.id) ?? null) : null;
+  function openRow(n: VisitNote) {
+    setWriterId(null);
+    setOpen(n.canEdit && writable ? { mode: "write", id: n.id } : { mode: "read", id: n.id });
+  }
+
+  function deleted(id: string) {
+    setNotes((all) => all.filter((x) => x.id !== id));
+    // A draft an older version kept for a new note planned for it goes with it.
+    const key = newNoteDraftKey(draftOwner, itemId);
+    if (readDraft(key)?.noteId === id) removeDraft(key);
+    leave();
+    void reload();
+  }
+
+  // Newest first.
+  const listed = [...notes].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  // The writer is given the server's note once the list has it. It is never remounted for that (no key from the id).
+  const writing = open?.mode === "write" ? (notes.find((n) => n.id === (writerId ?? open.id)) ?? null) : null;
+  const showWriter = writable && open?.mode === "write" && (open.id === null || writerId !== null || writing !== null);
+  const reading = open?.mode === "read" ? (notes.find((n) => n.id === open.id) ?? null) : null;
 
   return (
     <section aria-labelledby={headingId} className="space-y-2">
@@ -185,44 +242,18 @@ export default function VisitNotes({
         <ul className="space-y-2">
           {listed.map((n) => (
             <li key={n.id}>
-              <NoteCard
+              <NoteRow
                 note={n}
                 surface={surface}
                 timeZone={timeZone}
-                // The note a new note's draft was planned for: Edit goes on with what was typed.
-                onEdit={() => (newDraft && n.id === newDraft ? openNew() : setOpen({ mode: "edit", id: n.id }))}
-                // Its recordings still on this phone go first, and an upload under way ends: none of it goes up after.
-                beforeDelete={async () => {
-                  if (draftOwner) await dropNoteParts(draftOwner, n.id);
-                  await flushSettled();
-                }}
-                recordingsHere={waiting.some((p) => p.noteId === n.id)}
-                onDeleted={(id) => {
-                  setNotes((all) => all.filter((x) => x.id !== id));
-                  // A new note's draft planned for it goes with it.
-                  if (newDraft === id) removeDraft(newNoteDraftKey(draftOwner, itemId));
-                  void reload();
-                }}
-                onChanged={changed}
-                onLinksExpired={linksExpired}
-              >
-                {crop && (
-                  <CropEstimateBox
-                    note={n}
-                    visitDay={crop.visitDay}
-                    companyName={crop.companyName}
-                    surface={surface}
-                    timeZone={timeZone}
-                    onAdded={changed}
-                  />
-                )}
-              </NoteCard>
+                waitingHere={unsent.some((u) => u.noteId === n.id) || waiting.some((p) => p.noteId === n.id)}
+                onOpen={() => openRow(n)}
+              />
             </li>
           ))}
         </ul>
       )}
-      <WaitingNotice parts={waiting} surface={surface} onRetry={flush} />
-      {notice && <p className={`text-xs ${tone.dim}`}>{notice}</p>}
+      <WaitingNotice parts={waiting} notes={unsent.length} surface={surface} onRetry={tryAgain} />
       {writable && (
         // Stays while the note screen is up, so focus comes back to it.
         <button
@@ -231,56 +262,148 @@ export default function VisitNotes({
           className={`flex w-full items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-left text-xs font-medium ${tone.line} ${tone.dim} ${TAP}`}
         >
           <span aria-hidden="true" className="text-sm leading-none">+</span>
-          {newDraft !== null ? "Continue your note" : "Add a note"}
+          {continuing ? "Continue your note" : "Add a note"}
         </button>
       )}
-      {writable && open?.mode === "new" && (
-        <NoteComposer
-          key={composerKey}
+      {showWriter && (
+        <NoteWriter
           itemId={itemId}
-          note={draft}
-          isNew
+          note={writing}
           visit={visit}
           surface={surface}
-          onCreated={(id) => {
-            setDraftId(id);
+          draftOwner={draftOwner}
+          timeZone={timeZone}
+          crop={crop}
+          onNoteId={setWriterId}
+          onClose={() => {
+            leave();
             void reload();
           }}
-          onSaved={() => {
-            closeComposer();
-            void afterSave();
-          }}
-          onCancel={() => {
-            const hadDraft = newId !== null;
-            closeComposer();
-            if (hadDraft) void reload();
-          }}
           onChanged={changed}
           onLinksExpired={linksExpired}
-          draftOwner={draftOwner}
-          timeZone={timeZone}
+          onDeleted={deleted}
         />
       )}
-      {writable && edited && (
-        <NoteComposer
-          key={`${composerKey}:${edited.id}`}
-          itemId={itemId}
-          note={edited}
-          isNew={false}
+      {reading && (
+        <ReadOnlyNote
+          note={reading}
           visit={visit}
           surface={surface}
-          onCreated={() => {}}
-          onSaved={() => {
-            closeComposer();
-            void afterSave();
-          }}
-          onCancel={closeComposer}
+          timeZone={timeZone}
+          crop={crop}
+          draftOwner={draftOwner}
+          recordingsHere={waiting.some((p) => p.noteId === reading.id)}
+          onClose={leave}
           onChanged={changed}
           onLinksExpired={linksExpired}
-          draftOwner={draftOwner}
-          timeZone={timeZone}
+          onDeleted={deleted}
         />
       )}
     </section>
+  );
+}
+
+// A note that can't be edited, read on the note screen: who wrote it and when, its text, photos and recordings, and
+// Delete for whoever may. A stop-gap: the reader replaces it.
+function ReadOnlyNote({
+  note,
+  visit,
+  surface,
+  timeZone,
+  crop,
+  draftOwner,
+  recordingsHere,
+  onClose,
+  onChanged,
+  onLinksExpired,
+  onDeleted,
+}: {
+  note: VisitNote;
+  visit: { title: string; when: string };
+  surface: NotesSurface;
+  timeZone: string;
+  crop?: { visitDay: string; companyName: string };
+  draftOwner: string | null;
+  /** This device has recordings of the note still waiting to upload: Delete takes them too. */
+  recordingsHere: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+  onLinksExpired: () => void;
+  onDeleted: (noteId: string) => void;
+}) {
+  const tone = TONES[surface];
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    if (!window.confirm(deletePrompt(note.photos.length > 0, note.recordings.length > 0 || recordingsHere))) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await deleteNoteEverywhere({ owner: draftOwner, noteId: note.id, serverHasIt: true });
+      if (!res.ok) return setError(res.error);
+      onDeleted(note.id);
+    } catch {
+      setError(COPY.offline);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <NoteScreen
+      label={`Note on ${visit.title}`}
+      title={visit.title}
+      when={visit.when}
+      surface={surface}
+      onClose={onClose}
+      closeDisabled={deleting}
+      actions={null}
+      footer={
+        <>
+          {error && (
+            <p role="alert" className={`mb-1.5 text-xs ${tone.error}`}>
+              {error}
+            </p>
+          )}
+          {note.canDelete && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void remove()}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${tone.secondary} ${TAP}`}
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <span className={`font-semibold ${tone.ink}`}>{note.authorName}</span>
+        <time dateTime={note.createdAt} className={tone.dim}>
+          {formatNoteTime(note.createdAt, timeZone)}
+        </time>
+        {note.shareWithHost && <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tone.chip}`}>Shared with host</span>}
+      </div>
+      {note.text.trim() !== "" && <LazyNoteEditor value={note.content} editable={false} surface={surface} />}
+      {note.photos.length > 0 && (
+        <NotePhotos noteId={note.id} photos={note.photos} canEdit={false} canRetry={note.canDelete} surface={surface} onChanged={onChanged} onLinksExpired={onLinksExpired} />
+      )}
+      {note.recordings.length > 0 && (
+        <NoteRecordings
+          recordings={note.recordings}
+          waiting={[]}
+          canEdit={false}
+          canRetry={note.canDelete}
+          noteId={note.id}
+          surface={surface}
+          timeZone={timeZone}
+          onChanged={onChanged}
+          onLinksExpired={onLinksExpired}
+        />
+      )}
+      {crop && <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} onAdded={onChanged} />}
+    </NoteScreen>
   );
 }

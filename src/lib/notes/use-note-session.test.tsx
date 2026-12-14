@@ -302,6 +302,25 @@ describe("sending", () => {
     expect(h.syncNote).toHaveBeenCalledTimes(1); // the wait was spent
   });
 
+  it("a flush right after typing waits for the device to have written that typing, which the save reads", async () => {
+    const { result } = await open();
+    const writes: Array<() => void> = [];
+    h.keepNote.mockImplementation((n: StoredNote) => new Promise<boolean>((resolve) => writes.push(() => { put(n); resolve(true); })));
+    h.syncNote.mockImplementation(async () => ({ kind: "saved", updatedAt: "T1", noteId: NOTE_ID, text: JSON.stringify((h.kept.get(`${OWNER}:${NOTE_ID}`) as StoredNote).doc) }));
+    act(() => result.current.setDoc(doc("first")));
+    act(() => result.current.setTemplate("swot"));
+    let outcome: unknown;
+    const sent = act(async () => { outcome = await result.current.flush(); });
+    await settle();
+    // The device hasn't written yet, so nothing is sent.
+    expect(h.syncNote).not.toHaveBeenCalled();
+    while (writes.length) { writes.shift()!(); await settle(); }
+    await sent;
+    expect(h.syncNote).toHaveBeenCalledTimes(1);
+    expect((outcome as { text: string }).text).toContain("first");
+    expect((h.kept.get(`${OWNER}:${NOTE_ID}`) as StoredNote).template).toBe("swot");
+  });
+
   it("retries when the browser comes back online and every 30 s while waiting, only while the page is visible", async () => {
     h.syncNote.mockResolvedValue({ kind: "waiting", noteId: NOTE_ID });
     const { result } = await open();

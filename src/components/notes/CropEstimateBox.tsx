@@ -3,8 +3,8 @@
 import { useId, useState } from "react";
 import { addCropEstimateAction } from "@/app/trips/[key]/note-actions";
 import { cropOnIso, isAfterTomorrow, nextCrop } from "@/lib/crop-estimates/crop";
+import { formatNoteTime } from "@/lib/notes/format";
 import type { VisitNote } from "@/lib/notes/types";
-import { formatNoteTime } from "./NoteCard";
 import { COPY } from "./NotePhotos";
 import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 

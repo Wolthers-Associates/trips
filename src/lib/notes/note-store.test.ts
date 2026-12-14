@@ -14,7 +14,7 @@ const note = (o: Partial<StoredNote> = {}): StoredNote => ({
   owner: OWNER, itemId: "i1", noteId: NOTE_A, doc: doc("hello"), template: null, shareWithHost: false,
   isNew: true, baseUpdatedAt: null, dirty: true, changedAt: 1_000, ...o,
 });
-// An old draft is seeded as the old code wrote it, without going through writeDraft.
+// An old draft is seeded as the old code wrote it: nothing writes drafts any more.
 const seed = (key: string | null, value: unknown) => localStorage.setItem(key!, JSON.stringify(value));
 
 beforeEach(() => {

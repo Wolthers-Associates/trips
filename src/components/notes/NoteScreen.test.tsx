@@ -47,6 +47,49 @@ describe("NoteScreen", () => {
     expect(within(dialog).getByRole("button", { name: "Photo" })).toBeInTheDocument();
   });
 
+  it("NoteScreen renders strip under the top bar and side beside the page at 900 px", () => {
+    render(
+      <Screen
+        wide
+        strip={
+          <>
+            <p>First thing</p>
+            <p>Second thing</p>
+          </>
+        }
+        side={<nav aria-label="Sections">Sections</nav>}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });
+    const bar = within(dialog).getByRole("button", { name: "Close" }).closest("div.border-b") as HTMLElement;
+    const strip = dialog.querySelector("[data-note-strip]") as HTMLElement;
+    // The band follows the top bar, whatever its height: a block, not a row of fixed height.
+    expect(bar.nextElementSibling).toBe(strip);
+    expect(within(strip).getByText("First thing")).toBeInTheDocument();
+    expect(within(strip).getByText("Second thing")).toBeInTheDocument();
+    expect(strip.className).not.toMatch(/(^|\s)(h-\S+|flex)(\s|$)/);
+    // The side column sits left of the page, 208 px, and only from 900 px.
+    const side = dialog.querySelector("[data-note-side]") as HTMLElement;
+    const page = within(dialog).getByText("The note").parentElement as HTMLElement;
+    expect(side.nextElementSibling).toBe(page);
+    expect(side.className).toContain("w-52");
+    expect(side.className).toContain("hidden");
+    expect(side.className).toContain("min-[900px]:block");
+    expect(within(side).getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
+    // `wide` is an 860 px page, not max-w-3xl.
+    expect(page.className).toContain("max-w-[860px]");
+    expect(dialog.innerHTML).not.toContain("max-w-3xl");
+  });
+
+  it("has no strip or side unless it is given one, and keeps max-w-3xl unless wide", () => {
+    render(<Screen />);
+    const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });
+    expect(dialog.querySelector("[data-note-strip]")).toBeNull();
+    expect(dialog.querySelector("[data-note-side]")).toBeNull();
+    expect(dialog.innerHTML).toContain("max-w-3xl");
+    expect(dialog.innerHTML).not.toContain("860px");
+  });
+
   it("uses the trip page's colours on the trip surface", () => {
     render(<Screen surface="trip" />);
     const dialog = screen.getByRole("dialog", { name: "Note on Cooxupé" });

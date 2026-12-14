@@ -190,6 +190,9 @@ export function useNoteSession({ owner, itemId, note, hasMedia }: Args) {
       if (!quiet) show("saving");
       let outcome: SyncOutcome;
       if (who && l.kept) {
+        // Changes made a moment ago are still being written to the device; the save reads the device's copy, so it
+        // waits for them (Done pressed right after typing must send that typing).
+        await keeping.current;
         outcome = await syncNote(who, l.noteId, { hasMedia: media, ...opts });
         // The save moved the note's base (and, for a re-keyed note, its id): what is kept next must carry them. They
         // come from the outcome, not from reading the store back: a keep made as the save landed may already have
