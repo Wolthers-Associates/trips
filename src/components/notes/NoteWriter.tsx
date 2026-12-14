@@ -347,6 +347,7 @@ export default function NoteWriter({
       when={visit.when}
       surface={surface}
       wide
+      fill
       onClose={() => void leave("close")}
       closeDisabled={busy}
       // From 900 px the bar reads: the note type, Share with host, the save line, then Done and More; below that the first two are in More.
@@ -441,7 +442,7 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
-          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} />
+          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} fill />
           <NotePhotos
             noteId={session.onServer ? noteId : null}
             photos={note?.photos ?? []}

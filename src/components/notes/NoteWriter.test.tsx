@@ -158,6 +158,18 @@ describe("NoteWriter: the screen", () => {
     expect(within(screenEl()).getByText("Tue 6 Jul · 14:00–16:30")).toBeInTheDocument();
   });
 
+  it("the writing box reaches the bottom of the screen", async () => {
+    write({ note: serverNote() });
+    const text = await box();
+    const editor = screen.getByRole("toolbar", { name: "Formatting" }).parentElement as HTMLElement;
+    expect(editor.className).toContain("flex-1");
+    expect(text.className).toMatch(/(^|\s)flex-1(\s|$)/);
+    // The page column it sits in is as tall as the body, and a column, so flex-1 means down to the bottom bar.
+    const page = editor.parentElement as HTMLElement;
+    expect(page.className).toContain("flex flex-col");
+    expect((page.parentElement as HTMLElement).className).toContain("min-h-full");
+  });
+
   it("opens with the note's text on a saved note, and only then the editor", async () => {
     write({ note: serverNote() });
     expect(await box()).toHaveTextContent("Saved text");

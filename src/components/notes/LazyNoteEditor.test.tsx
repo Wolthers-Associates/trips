@@ -65,6 +65,15 @@ describe("LazyNoteEditor", () => {
     expect(screen.getByText("Write your note…")).toBeInTheDocument();
   });
 
+  it("with fill, the box shown while the editor loads grows to the bottom like the editor will", async () => {
+    const LazyNoteEditor = await load();
+    render(<LazyNoteEditor value={doc(p("Draft"))} onChange={vi.fn()} editable surface="calendar" fill />);
+    const text = screen.getByText("Draft");
+    expect(text.className).toMatch(/(^|\s)flex-1(\s|$)/);
+    expect(text.className).not.toContain("min-h-[50dvh]");
+    expect(text.parentElement?.className).toContain("flex min-h-[50dvh] flex-1 flex-col");
+  });
+
   it("keeps showing a note's text when the editor can't load, with no error", async () => {
     const LazyNoteEditor = await load(true);
     const err = vi.spyOn(console, "error");

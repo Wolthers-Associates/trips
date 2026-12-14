@@ -11,7 +11,7 @@ import Highlight from "@tiptap/extension-highlight";
 import Placeholder from "@tiptap/extension-placeholder";
 import type { NoteDoc } from "@/lib/notes/types";
 import { SectionFold, setFoldNoteId, unfoldBlock } from "./section-fold";
-import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
+import { FILL, NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 // The one editor for notes: writing them, and showing them read-only (so nothing is rendered from raw HTML).
 // The schema is the whole paste filter: StarterKit's extras are switched off, so pasted quotes, code, links,
@@ -139,6 +139,7 @@ export default function NoteEditor({
   handleRef,
   onCursor,
   noteId = null,
+  fill = false,
 }: {
   value: NoteDoc;
   onChange?: (doc: NoteDoc) => void;
@@ -153,6 +154,8 @@ export default function NoteEditor({
   onCursor?: (block: number | null) => void;
   /** The note's id: sections can be folded, and what is folded is remembered on this device under it. It may change while the editor lives (a new note's id is settled by the server); the editor is not made again. */
   noteId?: string | null;
+  /** On the note screen: the box grows to the bottom of the page column (at least half the screen), and a tap anywhere in it lands in the text. */
+  fill?: boolean;
 }) {
   const tone = TONES[surface];
   // What the editor last showed or reported; a value that differs came from outside (a template) and is loaded.
@@ -172,11 +175,11 @@ export default function NoteEditor({
     (): { attributes: Record<string, string> } => ({
       attributes: editable
         ? // Writing happens on the note screen: half of it to write in, and a tap anywhere there lands in the text.
-          { "aria-label": label, "aria-multiline": "true", class: `${BODY} ${tone.ink} ${tone.highlight} ${tone.placeholder} ${NO_ZOOM} min-h-[50dvh] px-3 py-2` }
+          { "aria-label": label, "aria-multiline": "true", class: `${BODY} ${tone.ink} ${tone.highlight} ${tone.placeholder} ${NO_ZOOM} ${fill ? "flex-1" : "min-h-[50dvh]"} px-3 py-2` }
         : // Read-only: a note, not a text field.
           { role: "none", class: `${BODY} ${tone.ink2} ${tone.highlight}` },
     }),
-    [editable, label, tone],
+    [editable, label, tone, fill],
   );
 
   const editor = useEditor(
@@ -274,7 +277,7 @@ export default function NoteEditor({
   if (!editable) return <EditorContent editor={editor} />;
 
   return (
-    <div className={`rounded-lg border ${tone.field} ${tone.focus}`}>
+    <div className={`rounded-lg border ${tone.field} ${tone.focus} ${fill ? FILL : ""}`}>
       <div role="toolbar" aria-label="Formatting" className={`sticky z-10 flex flex-nowrap gap-0.5 overflow-x-auto rounded-t-lg border-b px-1 py-1 [scrollbar-width:none] ${tone.line} ${tone.stick}`}>
         {BUTTONS.map((b) => (
           <button
@@ -294,7 +297,7 @@ export default function NoteEditor({
           </button>
         ))}
       </div>
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} className={fill ? "flex flex-1 flex-col" : undefined} />
     </div>
   );
 }
