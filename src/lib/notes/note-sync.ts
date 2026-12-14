@@ -1,0 +1,136 @@
+// Browser only. Sends a meeting note kept on the device to the server and says what came of it: saved, waiting for
+// signal, changed on another device, or refused for good. The kept copy is the source of truth: it stays dirty until
+// a save has gone through, so a closed tab, a reload or a dead signal never loses typing.
+import { saveVisitNoteAction } from "@/app/trips/[key]/note-actions";
+import { docText } from "./doc";
+import { newNoteId } from "./ids";
+import { dropStoredNote, keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
+
+export type SyncResult =
+  | { kind: "saved"; updatedAt: string }
+  | { kind: "empty" } // no text and no media: nothing is sent
+  | { kind: "waiting" } // no signal, or a failure that may pass
+  | { kind: "conflict" } // changed on another device
+  | { kind: "refused"; message: string }; // the server will never take it as it is
+
+export interface SyncOptions {
+  keepMine?: boolean;
+  /** The note has photos or recordings, so it is worth keeping with no text. */
+  hasMedia?: boolean;
+  /** Photos are on their way: the note is created now so they have something to attach to. */
+  expectPhotos?: boolean;
+}
+
+export const SYNC_DELAY_MS = 3_000;
+
+// The server's messages (MESSAGES in action-helpers) that mean "never as it is": retrying can't help. That module is
+// server-only, so the text is repeated here; the test checks each is still in it. Any other failure just waits.
+export const PERMANENT_REFUSALS: readonly string[] = [
+  "Keep a note under 20,000 characters.", // NOTE_TOO_LONG
+  "Only the author can change this note.", // NOT_NOTE_AUTHOR
+  "Sign in to write notes.", // SIGN_IN_FOR_NOTES
+  "Notes are only for company visits.", // NOT_A_COMPANY_VISIT
+  "That item is no longer in the plan. Reload the page.", // ITEM_NOT_FOUND
+];
+export const CHANGED_ELSEWHERE = "This note was changed on another device."; // NOTE_CHANGED_ELSEWHERE
+/** NOTE_NOT_FOUND: for a note the device thought the server had, it was deleted elsewhere. */
+export const NOTE_GONE = "That note is no longer there. Reload the page.";
+export const EMPTY_NOTE = "Write something, or add a photo or a recording."; // EMPTY_NOTE
+
+async function attemptSend(note: StoredNote, opts: SyncOptions): Promise<{ result: SyncResult; gone: boolean }> {
+  try {
+    const res = await saveVisitNoteAction(note.itemId, {
+      ...(note.isNew ? { newId: note.noteId } : { noteId: note.noteId, baseUpdatedAt: note.baseUpdatedAt }),
+      content: note.doc,
+      shareWithHost: note.shareWithHost,
+      template: note.template,
+      ...(opts.expectPhotos ? { expectPhotos: true } : {}),
+      ...(opts.keepMine ? { keepMine: true } : {}),
+    });
+    if (res.ok && res.value) return { result: { kind: "saved", updatedAt: res.value.updatedAt }, gone: false };
+    if (res.ok) return { result: { kind: "waiting" }, gone: false };
+    if (res.error === NOTE_GONE) {
+      return note.isNew ? { result: { kind: "refused", message: res.error }, gone: false } : { result: { kind: "waiting" }, gone: true };
+    }
+    if (res.error === CHANGED_ELSEWHERE) return { result: { kind: "conflict" }, gone: false };
+    if (res.error === EMPTY_NOTE) return { result: { kind: "empty" }, gone: false };
+    if (PERMANENT_REFUSALS.includes(res.error)) return { result: { kind: "refused", message: res.error }, gone: false };
+    return { result: { kind: "waiting" }, gone: false };
+  } catch {
+    return { result: { kind: "waiting" }, gone: false };
+  }
+}
+
+/**
+ * Sends this note as it is. Returns the result and the note as it should now be kept (clean with its new base when
+ * saved; re-keyed as a new note when the server no longer has it). Never reads or writes the store.
+ */
+export async function sendNote(note: StoredNote, opts: SyncOptions = {}): Promise<{ result: SyncResult; next: StoredNote }> {
+  if (!opts.hasMedia && !opts.expectPhotos && docText(note.doc).trim() === "") return { result: { kind: "empty" }, next: note };
+  const first = await attemptSend(note, opts);
+  if (first.gone) {
+    // Deleted on another device: the typing is kept and goes up again as a new note, once.
+    const again: StoredNote = { ...note, noteId: newNoteId(), isNew: true, baseUpdatedAt: null };
+    const second = await attemptSend(again, opts);
+    return { result: second.result, next: settled(again, second.result) };
+  }
+  return { result: first.result, next: settled(note, first.result) };
+}
+
+function settled(note: StoredNote, result: SyncResult): StoredNote {
+  return result.kind === "saved" ? { ...note, dirty: false, isNew: false, baseUpdatedAt: result.updatedAt } : note;
+}
+
+// One chain per note: a second call waits for the one running.
+const chains = new Map<string, Promise<unknown>>();
+
+/** One at a time per note: a second call while one runs waits for it, then runs once more if the note changed. */
+export function syncNote(owner: string, noteId: string, opts: SyncOptions = {}): Promise<SyncResult> {
+  const key = `${owner}:${noteId}`;
+  const run = (chains.get(key) ?? Promise.resolve()).then(() => syncOnce(owner, noteId, opts));
+  const tail = run.catch(() => undefined);
+  chains.set(key, tail);
+  void tail.then(() => {
+    if (chains.get(key) === tail) chains.delete(key);
+  });
+  return run;
+}
+
+async function syncOnce(owner: string, noteId: string, opts: SyncOptions): Promise<SyncResult> {
+  const before = await storedNote(owner, noteId);
+  if (!before) return { kind: "empty" };
+  // Saved by the call ahead of this one and not changed since: nothing more to send.
+  if (!before.dirty && !opts.keepMine && !opts.expectPhotos && before.baseUpdatedAt) return { kind: "saved", updatedAt: before.baseUpdatedAt };
+
+  const { result, next } = await sendNote(before, opts);
+  const rekeyed = next.noteId !== before.noteId;
+  if (result.kind !== "saved" && !rekeyed) return result;
+
+  // Typing that arrived while the request was out is newer than what was sent: it stays, and stays dirty.
+  const now = await storedNote(owner, noteId);
+  if (!now && result.kind === "saved") return result; // dropped meanwhile: don't bring it back
+  const typedSince = now !== null && now.changedAt !== before.changedAt;
+  const final: StoredNote = typedSince
+    ? { ...now, noteId: next.noteId, isNew: next.isNew, baseUpdatedAt: next.baseUpdatedAt, dirty: true }
+    : next;
+  await keepNote(final);
+  if (rekeyed) await dropStoredNote(owner, noteId);
+  return result;
+}
+
+/** Every dirty note of this owner, oldest change first. One failing doesn't hold back the rest. */
+export async function syncAllNotes(owner: string): Promise<void> {
+  const dirty = (await storedNotes(owner, { dirty: true })).sort((a, b) => a.changedAt - b.changedAt);
+  for (const n of dirty) {
+    try {
+      await syncNote(owner, n.noteId);
+    } catch {
+      // This one waits; the next goes on.
+    }
+  }
+}
+
+/** After a conflict, take the server's version: drops the device's copy. */
+export async function loadTheirs(owner: string, noteId: string): Promise<void> {
+  await dropStoredNote(owner, noteId);
+}
