@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The session with the real device store and the real sender (only the server's action is faked), and the waits
-// shortened (SYNC_DELAY_MS 60, OPEN_WAIT_MS 120) so a stalled send can be seen in real time.
+// shortened (SYNC_DELAY_MS 100, OPEN_WAIT_MS 300) so a stalled send can be seen in real time. Every step waits on
+// what the session says (ready, a request made, a status), never on a fixed sleep: under load a sleep is too short.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,12 +9,13 @@ import { act, renderHook } from "@testing-library/react";
 import type { NoteDoc, VisitNote } from "./types";
 
 const h = vi.hoisted(() => ({ action: vi.fn() }));
+const { SYNC, OPEN } = vi.hoisted(() => ({ SYNC: 100, OPEN: 300 }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 vi.mock("./recording-queue", () => ({ waitingParts: vi.fn(async () => []), subscribeQueue: vi.fn(() => () => {}), flushQueue: vi.fn() }));
-vi.mock("./note-sync", async (original) => ({ ...(await original<typeof import("./note-sync")>()), SYNC_DELAY_MS: 60, OPEN_WAIT_MS: 120 }));
+vi.mock("./note-sync", async (original) => ({ ...(await original<typeof import("./note-sync")>()), SYNC_DELAY_MS: SYNC, OPEN_WAIT_MS: OPEN }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { forgetMoves, NOTE_GONE, syncAllNotes, syncNote } from "./note-sync";
+import { forgetMoves, NOTE_GONE, settledSends, syncAllNotes, syncNote } from "./note-sync";
 import { useNoteSession } from "./use-note-session";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -69,13 +71,36 @@ const hold = () => {
   gate.hold = true;
   gate.waiting = new Promise<void>((resolve) => (gate.release = resolve));
 };
-const mount = (args: Partial<Parameters<typeof useNoteSession>[0]> = {}) =>
-  renderHook((p: Parameters<typeof useNoteSession>[0]) => useNoteSession(p), { initialProps: { owner: OWNER, itemId: "i1", note: server(), hasMedia: false, ...args } });
+/** Every status the session has shown, render by render. */
+let seen: string[];
+const mount = (args: Partial<Parameters<typeof useNoteSession>[0]> = {}) => {
+  seen = [];
+  return renderHook(
+    (p: Parameters<typeof useNoteSession>[0]) => {
+      const session = useNoteSession(p);
+      seen.push(session.status);
+      return session;
+    },
+    { initialProps: { owner: OWNER, itemId: "i1", note: server(), hasMedia: false, ...args } },
+  );
+};
+type View = ReturnType<typeof mount>;
+const ready = (view: View) => waitFor1(() => view.result.current.ready);
+
+/** Waits in real time until the condition holds. */
+async function waitFor1(cond: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await sleep(10);
+  expect(cond()).toBe(true);
+}
+
+/** Lets what is already due run: promise callbacks, and the device's writes that are under way. */
+const drain = () => sleep(0);
 
 describe("a hold never outlives its screen", () => {
   it("a send that settles after the screen has gone takes no hold, so the section can send the note", async () => {
     const view = mount();
-    await sleep(20);
+    await ready(view);
     hold();
     act(() => view.result.current.setDoc(doc("typed")));
     await waitFor1(() => h.action.mock.calls.length === 1);
@@ -83,7 +108,8 @@ describe("a hold never outlives its screen", () => {
     // The send ends with no signal, after the unmount.
     gate.fail = true;
     gate.release();
-    await sleep(40);
+    await settledSends(OWNER, A);
+    await drain();
     h.action.mockClear();
     await syncAllNotes(OWNER);
     expect(h.action).toHaveBeenCalledTimes(1);
@@ -93,7 +119,8 @@ describe("a hold never outlives its screen", () => {
     await keepNote(dirty());
     const view = mount();
     view.unmount();
-    await sleep(60);
+    // Time for the cancelled open to reach the point where it would have held the note.
+    await sleep(OPEN);
     await syncAllNotes(OWNER);
     expect(h.action).toHaveBeenCalledTimes(1);
     expect(h.action.mock.calls[0][1]).toMatchObject({ noteId: A });
@@ -104,7 +131,7 @@ describe("a hold never outlives its screen", () => {
     await keepNote(dirty(B, { changedAt: 2 }));
     const view = mount({ note: server(A) });
     view.rerender({ owner: OWNER, itemId: "i1", note: server(B), hasMedia: false });
-    await sleep(60);
+    await ready(view);
     await syncAllNotes(OWNER);
     // A is nobody's now and goes; B is the writer's.
     expect(h.action.mock.calls.map((c) => c[1].noteId)).toEqual([A]);
@@ -115,75 +142,70 @@ describe("a hold never outlives its screen", () => {
   });
 });
 
-/** Waits in real time until the condition holds. */
-async function waitFor1(cond: () => boolean, ms = 1000) {
-  const end = Date.now() + ms;
-  while (!cond() && Date.now() < end) await sleep(10);
-  expect(cond()).toBe(true);
-}
-
 describe("opening never waits on a stalled send", () => {
-  it("opens with what the device holds once the cap passes, not before it", async () => {
+  /** The section's send of the kept copy goes out and stalls. */
+  async function stalledSend() {
     await keepNote(dirty());
     hold();
     const background = syncNote(OWNER, A);
     await waitFor1(() => h.action.mock.calls.length === 1);
+    // Wrapped: an async function returning the promise itself would wait for it.
+    return { background };
+  }
+
+  it("opens with what the device holds once the cap passes, not before it", async () => {
+    const { background } = await stalledSend();
     const view = mount();
-    await sleep(60);
+    // The open can't be ready before the cap: its timer hasn't run yet.
+    await sleep(OPEN / 3);
     expect(view.result.current.ready).toBe(false);
-    await sleep(120);
-    expect(view.result.current.ready).toBe(true);
+    await ready(view);
     expect(JSON.stringify(view.result.current.doc)).toContain("device");
     gate.release();
     await background;
   });
 
   it("then the send that lands is the session's: the new base is kept and its own save has no conflict", async () => {
-    await keepNote(dirty());
-    hold();
-    const background = syncNote(OWNER, A);
-    await waitFor1(() => h.action.mock.calls.length === 1);
+    const { background } = await stalledSend();
     const view = mount();
-    await sleep(200);
+    await ready(view);
     act(() => view.result.current.setDoc(doc("typed while it was out")));
     gate.release();
     await background;
-    await sleep(30);
+    await drain();
     // Typing after it landed is kept on the base it gave, not the one the session opened on.
     act(() => view.result.current.setDoc(doc("typed after it landed")));
-    await waitFor1(() => h.action.mock.calls.length === 2);
+    await waitFor1(() => h.action.mock.calls.length >= 2 && view.result.current.status === "saved");
     expect(h.action.mock.calls[1][1]).toMatchObject({ noteId: A, baseUpdatedAt: stamp(1) });
-    await sleep(40);
-    expect(view.result.current.status).toBe("saved");
-    expect(current[A]).toBe(2);
+    for (const [, input] of h.action.mock.calls.slice(1)) expect(input.baseUpdatedAt).not.toBe(stamp(0));
+    expect(seen).not.toContain("conflict");
+    expect(JSON.stringify(h.action.mock.calls.at(-1)![1].content)).toContain("typed after it landed");
   });
 
   it("when that send re-keys the note, the session follows: one copy under the new id with the newest text, the hold on the new id", async () => {
     gone.add(A);
-    await keepNote(dirty());
-    hold();
-    const background = syncNote(OWNER, A);
-    await waitFor1(() => h.action.mock.calls.length === 1);
+    const { background } = await stalledSend();
     const view = mount();
-    await sleep(200);
+    await ready(view);
     act(() => view.result.current.setDoc(doc("typed while it was out")));
     gate.release();
     const out = await background;
     expect(out.noteId).not.toBe(A);
-    await sleep(30);
+    await waitFor1(() => view.result.current.noteId === out.noteId);
     act(() => view.result.current.setDoc(doc("newest text")));
-    await sleep(10);
-    expect(view.result.current.noteId).toBe(out.noteId);
+    await waitFor1(() => h.action.mock.calls.length >= 3);
+    await waitFor1(() => view.result.current.status === "saved");
     const copies = await storedNotes(OWNER);
     expect(copies.map((c) => c.noteId)).toEqual([out.noteId]);
     expect(JSON.stringify(copies[0].doc)).toContain("newest text");
     expect(await storedNote(OWNER, A)).toBeNull();
-    // Held: the section's sender leaves it, and the session's own save goes up under the new id.
+    // Held: the section's sender leaves it, and the session's own saves went up under the new id.
+    for (const [, input] of h.action.mock.calls.slice(2)) expect(input).toMatchObject({ noteId: out.noteId });
+    expect(h.action.mock.calls[2][1]).toMatchObject({ baseUpdatedAt: stamp(1) });
     h.action.mockClear();
+    act(() => view.result.current.setDoc(doc("newest text, and more")));
     await syncAllNotes(OWNER);
     expect(h.action).not.toHaveBeenCalled();
-    await waitFor1(() => h.action.mock.calls.length === 1);
-    expect(h.action.mock.calls[0][1]).toMatchObject({ noteId: out.noteId, baseUpdatedAt: stamp(1) });
     view.unmount();
   });
 });
@@ -196,10 +218,10 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const background = syncNote(OWNER, A);
     await waitFor1(() => h.action.mock.calls.length === 1);
     const view = mount();
-    await sleep(200);
+    await ready(view);
     act(() => view.result.current.setDoc(doc("typed while it was out")));
-    // The own send (60 ms) is now waiting behind the stalled one.
-    await sleep(120);
+    // The own send is now waiting behind the stalled one.
+    await sleep(SYNC * 2);
     return { view, background };
   }
 
@@ -207,22 +229,15 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const { view, background } = await stalledOpen();
     gate.release();
     await background;
-    await waitFor1(() => h.action.mock.calls.length === 2);
-    await sleep(60);
+    await waitFor1(() => h.action.mock.calls.length === 2 && view.result.current.status === "saved");
     expect(current[A]).toBe(2);
-    expect(view.result.current.status).toBe("saved");
     const copy = await storedNote(OWNER, A);
     expect(copy?.dirty ?? false).toBe(false);
     if (copy) expect(copy.baseUpdatedAt).toBe(stamp(2));
-    const seen: string[] = [];
     act(() => view.result.current.setDoc(doc("typed again")));
-    await waitFor1(() => h.action.mock.calls.length === 3);
-    seen.push(view.result.current.status);
-    await sleep(60);
-    seen.push(view.result.current.status);
+    await waitFor1(() => h.action.mock.calls.length === 3 && view.result.current.status === "saved");
     expect(h.action.mock.calls[2][1]).toMatchObject({ noteId: A, baseUpdatedAt: stamp(2) });
     expect(seen).not.toContain("conflict");
-    expect(view.result.current.status).toBe("saved");
     view.unmount();
   });
 
@@ -234,18 +249,15 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const out = await background;
     expect(out.kind).toBe("waiting");
     expect(out.noteId).not.toBe(A);
-    await waitFor1(() => h.action.mock.calls.length === 3);
-    await sleep(60);
+    await waitFor1(() => h.action.mock.calls.length === 3 && view.result.current.status === "saved");
     const id = out.noteId;
     expect(view.result.current.noteId).toBe(id);
     expect(view.result.current.onServer).toBe(true);
-    expect(view.result.current.status).toBe("saved");
     h.action.mockClear();
     act(() => view.result.current.setDoc(doc("typed again")));
-    await waitFor1(() => h.action.mock.calls.length === 1);
+    await waitFor1(() => h.action.mock.calls.length === 1 && view.result.current.status === "saved");
     expect(h.action.mock.calls[0][1]).toMatchObject({ noteId: id, baseUpdatedAt: stamp(1) });
     expect(h.action.mock.calls[0][1].newId).toBeUndefined();
-    await sleep(40);
     expect((await storedNotes(OWNER)).filter((c) => c.noteId !== id)).toEqual([]);
     view.unmount();
   });
@@ -256,12 +268,11 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const background = syncNote(OWNER, A);
     await waitFor1(() => h.action.mock.calls.length === 1);
     const view = mount();
-    await sleep(200);
+    await ready(view);
     expect(view.result.current.status).toBe("on-device");
     gate.release();
     await background;
-    await sleep(30);
-    expect(view.result.current.status).toBe("saved");
+    await waitFor1(() => view.result.current.status === "saved");
     view.unmount();
   });
 
@@ -272,11 +283,10 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const background = syncNote(OWNER, A);
     await waitFor1(() => h.action.mock.calls.length === 1);
     const view = mount();
-    await sleep(200);
+    await ready(view);
     gate.release();
     expect((await background).kind).toBe("conflict");
-    await sleep(30);
-    expect(view.result.current.status).toBe("conflict");
+    await waitFor1(() => view.result.current.status === "conflict");
     view.unmount();
   });
 
@@ -286,7 +296,7 @@ describe("a late send's result is applied in order, never over a newer one", () 
     const background = syncNote(OWNER, A);
     await waitFor1(() => h.action.mock.calls.length === 1);
     const view = mount();
-    await sleep(200);
+    await ready(view);
     let halted = false;
     const stopping = view.result.current.halt().then(() => void (halted = true));
     await sleep(40);
@@ -297,7 +307,7 @@ describe("a late send's result is applied in order, never over a newer one", () 
     expect(halted).toBe(true);
     const before = await storedNote(OWNER, A);
     h.action.mockClear();
-    await sleep(150);
+    await sleep(SYNC + 50);
     expect(h.action).not.toHaveBeenCalled();
     expect(await storedNote(OWNER, A)).toEqual(before);
     expect(view.result.current.status).toBe("on-device");
