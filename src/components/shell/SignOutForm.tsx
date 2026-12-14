@@ -49,6 +49,8 @@ export default function SignOutForm({ children }: { children: ReactNode }) {
         }
         if (!go) return;
         clearAllDrafts();
+        // Fire and forget, loaded only now: clean copies of notes go, dirty ones stay. It never delays sign-out.
+        void import("@/lib/notes/note-store").then((m) => m.clearSavedNotes()).catch(() => undefined);
         form.submit();
       } finally {
         // Also before leaving: a page brought back with the Back button must sign out again.
