@@ -77,3 +77,40 @@ export function applyType(doc: NoteDoc, template: NoteTemplate): NoteDoc {
   if (!missing.length) return doc;
   return { ...doc, content: [...blocksOf(doc), ...missing] };
 }
+
+const isEmptyParagraph = (b: NoteDoc): boolean => b.type === "paragraph" && docText({ type: "doc", content: [b] }) === "";
+const itemEmpty = (item: NoteDoc): boolean => docText({ type: "doc", content: item.content ?? [] }) === "";
+const itemOf = (listType: string, text: string): NoteDoc => ({
+  type: listType === "taskList" ? "taskItem" : "listItem",
+  ...(listType === "taskList" ? { attrs: { checked: false } } : {}),
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
+/**
+ * Adds lines of text at the end of the section titled `title` (trimmed, case-insensitive): into its list when the
+ * section ends in a bullet or tick-box list (taking the place of empty items at the list's end), otherwise as a new
+ * bullet list after its last written block, before any empty lines. A note without that section gets it at the end.
+ * Nothing written is removed or changed.
+ */
+export function appendToSection(doc: NoteDoc, title: string, texts: string[]): NoteDoc {
+  const lines = texts.map((t) => t.trim()).filter(Boolean);
+  if (!lines.length || !title.trim()) return doc;
+  const blocks = blocksOf(doc);
+  const section = sectionsOf(doc).find((s) => normal(s.title) === normal(title));
+  if (!section) {
+    const heading: NoteDoc = { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: title.trim() }] };
+    return { ...doc, content: [...blocks, heading, { type: "bulletList", content: lines.map((t) => itemOf("bulletList", t)) }] };
+  }
+  // The last written block of the section, past the heading; empty lines after it stay after what is added.
+  let last = section.to - 1;
+  while (last > section.from && isEmptyParagraph(blocks[last])) last--;
+  const tail = blocks[last];
+  if (last > section.from && (tail.type === "bulletList" || tail.type === "taskList")) {
+    const items = [...(tail.content ?? [])];
+    while (items.length && itemEmpty(items[items.length - 1])) items.pop();
+    const list = { ...tail, content: [...items, ...lines.map((t) => itemOf(tail.type, t))] };
+    return { ...doc, content: [...blocks.slice(0, last), list, ...blocks.slice(last + 1)] };
+  }
+  const list: NoteDoc = { type: "bulletList", content: lines.map((t) => itemOf("bulletList", t)) };
+  return { ...doc, content: [...blocks.slice(0, last + 1), list, ...blocks.slice(last + 1)] };
+}

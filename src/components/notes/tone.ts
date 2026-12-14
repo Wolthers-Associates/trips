@@ -79,3 +79,6 @@ export const TAP = "[@media(hover:none)]:min-h-11";
 
 /** 16px text in fields on touch screens, so iOS doesn't zoom the page when one is tapped. */
 export const NO_ZOOM = "[@media(hover:none)]:text-base";
+
+/** The writing box on the note screen: it takes the height the page column has left, and never less than half the screen. */
+export const FILL = "flex min-h-[50dvh] flex-1 flex-col";

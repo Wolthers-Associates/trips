@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { SaveStatus } from "@/lib/notes/use-note-session";
 import NoteScreen from "./NoteScreen";
+import { FULLSCREEN_KEY } from "./useFullscreen";
 import SaveState from "./SaveState";
 
 type Props = Parameters<typeof NoteScreen>[0];
@@ -225,5 +227,292 @@ describe("NoteScreen", () => {
     });
     expect(dialog.style.paddingTop).toBe("120px");
     expect(footer.style.marginBottom).toBe("180px");
+  });
+
+  it("fill: the page column is as tall as the body and lays its children in a column; not without it", () => {
+    const { unmount } = render(<Screen wide />);
+    let page = screen.getByText("The note").parentElement as HTMLElement;
+    expect(page.className).not.toContain("flex-col");
+    expect((page.parentElement as HTMLElement).className).not.toContain("min-h-full");
+    unmount();
+    render(<Screen wide fill />);
+    page = screen.getByText("The note").parentElement as HTMLElement;
+    expect(page.className).toContain("flex flex-col");
+    expect(page.className).toContain("space-y-3");
+    expect((page.parentElement as HTMLElement).className).toContain("min-h-full");
+  });
+});
+
+type Stub = {
+  request: ReturnType<typeof vi.fn>;
+  exit: ReturnType<typeof vi.fn>;
+  /** From now on the browser says no (no tap just before), or yes. */
+  refuse: (no: boolean) => void;
+  /** The next request waits until `answer` is called. */
+  hold: () => { answer: () => void };
+  restore: () => void;
+};
+
+/** The Fullscreen API, as Chrome has it, or with Safari's old webkit names; `refuse` makes the request fail. */
+function stubFullscreen({ webkit = false, refuse = false } = {}): Stub {
+  let element: Element | null = null;
+  let no = refuse;
+  const root = document.documentElement;
+  const name = (plain: string, prefixed: string) => (webkit ? prefixed : plain);
+  const change = () => document.dispatchEvent(new Event(name("fullscreenchange", "webkitfullscreenchange")));
+  const go = () => {
+    element = root;
+    change();
+  };
+  const request = vi.fn(() => {
+    if (no) return Promise.reject(new TypeError("Permissions check failed"));
+    go();
+    return Promise.resolve();
+  });
+  const exit = vi.fn(() => {
+    element = null;
+    change();
+    return Promise.resolve();
+  });
+  const set: [object, string][] = [
+    [document, name("fullscreenEnabled", "webkitFullscreenEnabled")],
+    [document, name("fullscreenElement", "webkitFullscreenElement")],
+    [document, name("exitFullscreen", "webkitExitFullscreen")],
+    [root, name("requestFullscreen", "webkitRequestFullscreen")],
+  ];
+  Object.defineProperty(document, set[0][1], { value: true, configurable: true });
+  Object.defineProperty(document, set[1][1], { get: () => element, configurable: true });
+  Object.defineProperty(document, set[2][1], { value: exit, configurable: true });
+  Object.defineProperty(root, set[3][1], { value: request, configurable: true });
+  return {
+    request,
+    exit,
+    refuse: (value) => {
+      no = value;
+    },
+    hold: () => {
+      let answer = () => {};
+      request.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            answer = () => {
+              go();
+              resolve();
+            };
+          }),
+      );
+      return { answer: () => answer() };
+    },
+    restore: () => {
+      for (const [target, key] of set) delete (target as Record<string, unknown>)[key];
+    },
+  };
+}
+
+describe("NoteScreen full screen", () => {
+  let stub: Stub | null = null;
+  afterEach(() => {
+    stub?.restore();
+    stub = null;
+    localStorage.clear();
+  });
+
+  it("shows no Full screen button where the browser can't (iPhone Safari)", () => {
+    render(<Screen />);
+    expect(screen.queryByRole("button", { name: "Full screen" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
+  it("puts the whole page in full screen and back, from a button in the top bar before the actions", async () => {
+    stub = stubFullscreen();
+    render(<Screen />);
+    const go = screen.getByRole("button", { name: "Full screen" });
+    expect(go).toHaveAttribute("aria-pressed", "false");
+    expect(go.className).toContain("[@media(hover:none)]:min-h-11");
+    // In the top bar, just before Save: the writer's and the reader's screens both get it.
+    expect(go.nextElementSibling).toBe(screen.getByRole("button", { name: "Save" }));
+    await act(async () => fireEvent.click(go));
+    // The page, not the dialog: menus and the photo viewer are portaled onto the body and must still show.
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    expect(stub.request.mock.contexts[0]).toBe(document.documentElement);
+    const leave = screen.getByRole("button", { name: "Leave full screen" });
+    expect(leave).toHaveAttribute("aria-pressed", "true");
+    await act(async () => fireEvent.click(leave));
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("follows the browser: Escape out of full screen sets the button back", async () => {
+    stub = stubFullscreen();
+    render(<Screen />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+    // The browser leaves full screen itself (its own Escape); the note stays open.
+    await act(async () => void (document.exitFullscreen as () => Promise<void>)());
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Note on Cooxupé" })).toBeInTheDocument();
+  });
+
+  it("leaves full screen when the note closes, if the note put the page there", async () => {
+    stub = stubFullscreen();
+    const { unmount } = render(<Screen />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    stub.exit.mockClear();
+    unmount();
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves alone a full screen the note didn't start", async () => {
+    stub = stubFullscreen();
+    await act(async () => void (document.documentElement.requestFullscreen as () => Promise<void>)());
+    const { unmount } = render(<Screen />);
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+    unmount();
+    expect(stub.exit).not.toHaveBeenCalled();
+  });
+
+  it("stays as it was, with no error, when the browser refuses", async () => {
+    stub = stubFullscreen({ refuse: true });
+    const { unmount } = render(<Screen />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+    unmount();
+    expect(stub.exit).not.toHaveBeenCalled();
+  });
+
+  it("works with Safari's webkit names", async () => {
+    stub = stubFullscreen({ webkit: true });
+    render(<Screen />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Leave full screen" })));
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("tapping Full screen is remembered on the device: every note after opens full screen by itself", async () => {
+    stub = stubFullscreen();
+    const first = render(<Screen />);
+    // Nothing chosen yet: the note opens as the page is.
+    expect(stub.request).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    expect(localStorage.getItem(FULLSCREEN_KEY)).toBe("1");
+    first.unmount();
+    // Closing the note leaves full screen, and doesn't forget the choice.
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(FULLSCREEN_KEY)).toBe("1");
+    stub.request.mockClear();
+    const second = render(<Screen />);
+    await act(async () => {});
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toHaveAttribute("aria-pressed", "true");
+    // It put the page there, so it takes it out again on closing.
+    stub.exit.mockClear();
+    second.unmount();
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Leave full screen forgets it: the next note opens as the page is", async () => {
+    stub = stubFullscreen();
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    const first = render(<Screen />);
+    await act(async () => {});
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Leave full screen" })));
+    expect(localStorage.getItem(FULLSCREEN_KEY)).toBeNull();
+    first.unmount();
+    stub.request.mockClear();
+    render(<Screen />);
+    await act(async () => {});
+    expect(stub.request).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("leaving by the browser's own way (Escape) is for now only: the next note still opens full screen", async () => {
+    stub = stubFullscreen();
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    const first = render(<Screen />);
+    await act(async () => {});
+    await act(async () => void (document.exitFullscreen as () => Promise<void>)());
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+    expect(localStorage.getItem(FULLSCREEN_KEY)).toBe("1");
+    first.unmount();
+    stub.request.mockClear();
+    render(<Screen />);
+    await act(async () => {});
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+  });
+
+  it("where the browser says no on opening (no tap just before), the first tap on the note goes full screen", async () => {
+    stub = stubFullscreen({ refuse: true });
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    render(<Screen />);
+    await act(async () => {});
+    expect(stub.request).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+    // A tap is what the browser wants: the first one anywhere on the note does it.
+    stub.refuse(false);
+    await act(async () => fireEvent.click(screen.getByText("The note")));
+    expect(stub.request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+    // Once there, taps are taps.
+    await act(async () => fireEvent.click(screen.getByText("The note")));
+    expect(stub.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("the first-tap catch-up leaves a tap on the button to the button", async () => {
+    stub = stubFullscreen({ refuse: true });
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    render(<Screen />);
+    await act(async () => {});
+    stub.refuse(false);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Full screen" })));
+    // One request, from the button, not two.
+    expect(stub.request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+    // After that, a tap on the note doesn't ask again, even once full screen is left.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Leave full screen" })));
+    await act(async () => fireEvent.click(screen.getByText("The note")));
+    expect(stub.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("a note closed while the browser is still answering leaves full screen once it comes", async () => {
+    stub = stubFullscreen();
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    const held = stub.hold();
+    const { unmount } = render(<Screen />);
+    await act(async () => {});
+    unmount();
+    expect(stub.exit).not.toHaveBeenCalled();
+    await act(async () => held.answer());
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("survives React's development double mount: the pretend close doesn't undo the full screen", async () => {
+    stub = stubFullscreen();
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    // As Chrome: the first request uses up the tap and answers late; the second, from the remount, is refused.
+    const held = stub.hold();
+    stub.refuse(true);
+    const { unmount } = render(
+      <StrictMode>
+        <Screen />
+      </StrictMode>,
+    );
+    await act(async () => {});
+    expect(stub.request).toHaveBeenCalledTimes(2);
+    await act(async () => held.answer());
+    expect(stub.exit).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Leave full screen" })).toBeInTheDocument();
+    unmount();
+    expect(stub.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing with a remembered choice where the browser can't go full screen", async () => {
+    localStorage.setItem(FULLSCREEN_KEY, "1");
+    render(<Screen />);
+    await act(async () => {});
+    fireEvent.click(screen.getByText("The note"));
+    expect(screen.queryByRole("button", { name: /full screen/i })).toBeNull();
   });
 });

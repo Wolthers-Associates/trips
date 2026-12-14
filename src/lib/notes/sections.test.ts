@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyType, insertAfterSection, missingSections, moveSection, sectionAt, sectionsOf } from "./sections";
+import { appendToSection, applyType, insertAfterSection, missingSections, moveSection, sectionAt, sectionsOf } from "./sections";
 import { templateById } from "./templates";
 import type { NoteDoc } from "./types";
 
@@ -138,5 +138,52 @@ describe("the input is never mutated", () => {
     insertAfterSection(d, blocks, 0);
     applyType(d, deepFreeze(templateById("minutes")!));
     expect(d).toEqual(copy);
+  });
+});
+
+describe("appendToSection", () => {
+  const t = (s: string): NoteDoc => ({ type: "text", text: s });
+  const p = (s?: string): NoteDoc => (s ? { type: "paragraph", content: [t(s)] } : { type: "paragraph" });
+  const h2 = (s: string): NoteDoc => ({ type: "heading", attrs: { level: 2 }, content: [t(s)] });
+  const li = (s?: string): NoteDoc => ({ type: "listItem", content: [p(s)] });
+  const task = (s?: string): NoteDoc => ({ type: "taskItem", attrs: { checked: false }, content: [p(s)] });
+  const d = (...content: NoteDoc[]): NoteDoc => ({ type: "doc", content });
+
+  it("puts a bullet list after the section's last written block, before its empty lines", () => {
+    const doc = d(h2("Crop"), p("Late harvest."), p(), h2("Quality"), p());
+    expect(appendToSection(doc, "crop", ["Little rain in October."])).toEqual(
+      d(h2("Crop"), p("Late harvest."), { type: "bulletList", content: [li("Little rain in October.")] }, p(), h2("Quality"), p()),
+    );
+  });
+
+  it("puts it right under the heading of an empty section (a template's)", () => {
+    const doc = d(h2("Crop"), p(), h2("Quality"), p());
+    expect(appendToSection(doc, "Quality", ["Clean cups."])).toEqual(d(h2("Crop"), p(), h2("Quality"), { type: "bulletList", content: [li("Clean cups.")] }, p()));
+  });
+
+  it("joins a bullet list the section ends in", () => {
+    const doc = d(h2("Crop"), { type: "bulletList", content: [li("One")] }, p());
+    expect(appendToSection(doc, "Crop", ["Two", "Three"])).toEqual(d(h2("Crop"), { type: "bulletList", content: [li("One"), li("Two"), li("Three")] }, p()));
+  });
+
+  it("joins a tick-box list as tick boxes, filling the template's empty one", () => {
+    const doc = d(h2("Next steps"), { type: "taskList", content: [task()] });
+    expect(appendToSection(doc, "Next steps", ["Send samples."])).toEqual(d(h2("Next steps"), { type: "taskList", content: [task("Send samples.")] }));
+  });
+
+  it("makes the section at the end when the note hasn't it", () => {
+    const doc = d(p("Lead"), h2("Crop"), p("x"));
+    expect(appendToSection(doc, " Logistics ", ["Ships from Santos."])).toEqual(
+      d(p("Lead"), h2("Crop"), p("x"), h2("Logistics"), { type: "bulletList", content: [li("Ships from Santos.")] }),
+    );
+  });
+
+  it("changes nothing for no text or no title, and never changes its input", () => {
+    const doc = d(h2("Crop"), p("x"));
+    const before = JSON.stringify(doc);
+    expect(appendToSection(doc, "Crop", ["  "])).toBe(doc);
+    expect(appendToSection(doc, "", ["a"])).toBe(doc);
+    appendToSection(doc, "Crop", ["a"]);
+    expect(JSON.stringify(doc)).toBe(before);
   });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { TAP, TONES, type NotesSurface } from "./tone";
+import { useFullscreen } from "./useFullscreen";
 
 /**
  * Where the on-screen keyboard leaves the page: how far iOS has scrolled the page up under it (top), and how much
@@ -30,10 +31,29 @@ function useKeyboard(): { top: number; inset: number } {
   return box;
 }
 
-// A note being written or read, over the whole screen on every device: a top bar (Close, the visit, the writer's
-// actions), an optional band under it, a body that scrolls with one centred column (and, from 900 px, a side column
-// left of it), and a bottom bar that sits on the keyboard when it is up. On the page body, above every sheet and
-// panel. The page behind doesn't scroll; focus comes in and goes back to the opener.
+/** Four corners pointing out (go full screen), or in (leave it). */
+function FullscreenIcon({ on }: { on: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-4 w-4"
+    >
+      {on ? <path d="M7 3v4H3M13 3v4h4M7 17v-4H3M13 17v-4h4" /> : <path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4" />}
+    </svg>
+  );
+}
+
+// A note being written or read, over the whole screen on every device: a top bar (Close, the visit, full screen where
+// the browser allows it and remembered on the device, the writer's actions), an optional band under it, a body that
+// scrolls with one centred column (and, from 900 px, a side column left of it), and a bottom bar that sits on the
+// keyboard when it is up. On the page body, above every sheet and panel. The page behind doesn't scroll; focus comes in
+// and goes back to the opener.
 export default function NoteScreen({
   label,
   title,
@@ -47,7 +67,10 @@ export default function NoteScreen({
   status,
   strip,
   side,
+  aside,
+  overlay,
   wide = false,
+  fill = false,
   children,
 }: {
   label: string;
@@ -75,13 +98,20 @@ export default function NoteScreen({
   strip?: ReactNode;
   /** A 208 px column left of the page, shown at 900 px and wider. */
   side?: ReactNode;
+  /** A 320 px column at the right edge, between the bars, with its own scroll; shown at 900 px and wider. */
+  aside?: ReactNode;
+  /** Over the body (a sheet); rendered last, inside the dialog. */
+  overlay?: ReactNode;
   /** The page column is up to 860 px (not max-w-3xl), and the body is laid out for `side`. */
   wide?: boolean;
+  /** The page column is at least as tall as the body and lays its children in a column, so one with flex-1 (the writing box) reaches the bottom. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const tone = TONES[surface];
   const dialog = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboard();
+  const full = useFullscreen(dialog);
   // The bars and the body share one width, so the page lines up under the top bar.
   const span = wide ? "max-w-[1092px]" : "max-w-3xl";
   const close = useRef({ onClose, closeDisabled });
@@ -146,7 +176,22 @@ export default function NoteScreen({
               {status}
             </div>
           )}
-          <div className="flex flex-none items-center gap-2">{actions}</div>
+          <div className="flex flex-none items-center gap-2">
+            {full.supported && (
+              <button
+                type="button"
+                aria-label={full.on ? "Leave full screen" : "Full screen"}
+                aria-pressed={full.on}
+                data-fullscreen-toggle=""
+                title={full.on ? "Leave full screen" : "Full screen"}
+                onClick={full.toggle}
+                className={`inline-flex items-center justify-center rounded-md px-2 py-1.5 ${tone.ink2} ${TAP} [@media(hover:none)]:min-w-11`}
+              >
+                <FullscreenIcon on={full.on} />
+              </button>
+            )}
+            {actions}
+          </div>
         </div>
       </div>
       {strip && (
@@ -154,15 +199,22 @@ export default function NoteScreen({
           <div className={`mx-auto block w-full ${span} px-2 sm:px-4`}>{strip}</div>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className={`mx-auto flex w-full ${span} justify-center gap-6 px-4 py-3`}>
-          {side && (
-            <aside data-note-side="" className="hidden w-52 flex-none min-[900px]:block">
-              {side}
-            </aside>
-          )}
-          <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"}`}>{children}</div>
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className={`mx-auto flex w-full ${span} justify-center gap-6 px-4 py-3 ${fill ? "min-h-full" : ""}`}>
+            {side && (
+              <aside data-note-side="" className="hidden w-52 flex-none min-[900px]:block">
+                {side}
+              </aside>
+            )}
+            <div className={`min-w-0 space-y-3 ${wide ? "w-full max-w-[860px]" : "w-full"} ${fill ? "flex flex-col" : ""}`}>{children}</div>
+          </div>
         </div>
+        {aside && (
+          <div data-note-aside="" className="hidden min-h-0 w-80 flex-none min-[900px]:block">
+            {aside}
+          </div>
+        )}
       </div>
       {footer && (
         <div
@@ -173,6 +225,7 @@ export default function NoteScreen({
           <div className={`mx-auto w-full ${span} px-4 py-2`}>{footer}</div>
         </div>
       )}
+      {overlay}
     </div>,
     document.body,
   );

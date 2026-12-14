@@ -59,6 +59,20 @@ describe("NoteEditor", () => {
     expect(box().className).toContain("[@media(hover:none)]:text-base");
   });
 
+  it("is half the screen tall by default, and with fill grows to the bottom of the page column (never under half)", () => {
+    const { unmount } = render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
+    expect(box().className).toContain("min-h-[50dvh]");
+    expect(box().className).not.toMatch(/(^|\s)flex-1(\s|$)/);
+    unmount();
+    render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} fill />);
+    const root = screen.getByRole("toolbar", { name: "Formatting" }).parentElement as HTMLElement;
+    expect(root.className).toContain("flex min-h-[50dvh] flex-1 flex-col");
+    // The text area takes all of the box under the toolbar, so a tap anywhere in it lands in the note.
+    expect(box().className).toMatch(/(^|\s)flex-1(\s|$)/);
+    expect(box().className).not.toContain("min-h-[50dvh]");
+    expect(box().parentElement?.className).toContain("flex flex-1 flex-col");
+  });
+
   it("presses Bold and Italic, and keeps the editor focused while doing it", () => {
     render(<NoteEditor editable value={EMPTY_DOC} onChange={vi.fn()} />);
     const bold = screen.getByRole("button", { name: "Bold" });
