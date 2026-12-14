@@ -35,7 +35,7 @@ export default function EmailOverviewDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal aria-label="Email overview">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-cal-card text-cal-ink shadow-2xl">
+      <div className="flex h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-cal-card text-cal-ink shadow-2xl">
         <div className="flex items-center border-b border-cal-border px-5 py-3">
           <h2 className="font-semibold">Email overview to the client</h2>
           <button onClick={onClose} className="ml-auto text-sm text-cal-muted" aria-label="Close">Close</button>
@@ -50,7 +50,7 @@ export default function EmailOverviewDialog({
             <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border border-cal-field-line px-3 py-2" />
           </label>
         </div>
-        <iframe title="Email preview" srcDoc={html} className="min-h-[360px] flex-1 border-y border-cal-border bg-[#f4f4f4]" />
+        <iframe title="Email preview" srcDoc={html} className="min-h-0 flex-1 border-y border-cal-border bg-[#f4f4f4]" />
         <div className="flex items-center gap-3 px-5 py-3">
           {/* The email carries the itinerary as a PDF too, for those who'd rather not open the site. */}
           <a
