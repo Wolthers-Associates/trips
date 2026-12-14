@@ -181,7 +181,7 @@ export default function NoteEditor({
 
   const editor = useEditor(
     {
-      // Only ever rendered in the browser (LazyNoteEditor loads it with ssr: false), so the editor is made at once:
+      // Only ever rendered in the browser (LazyNoteEditor never renders it on the server), so the editor is made at once:
       // no empty frame between the plain text shown meanwhile and the note.
       immediatelyRender: true,
       editable,

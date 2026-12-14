@@ -31,6 +31,13 @@ vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: h.deleteTake }));
 vi.mock("@/lib/notes/recording-queue", async () => (await import("./recording-queue.fake")).queueModule);
+// The real loader, watched: the section starts fetching the editor's code when it appears.
+const preload = vi.hoisted(() => ({ spy: vi.fn() }));
+vi.mock("./LazyNoteEditor", async (original) => {
+  const real = await original<typeof import("./LazyNoteEditor")>();
+  preload.spy.mockImplementation(real.preloadNoteEditor);
+  return { ...real, preloadNoteEditor: preload.spy };
+});
 
 import { q } from "./recording-queue.fake";
 import VisitNotes from "./VisitNotes";
@@ -757,5 +764,20 @@ describe("VisitNotes: crop estimates (staff)", () => {
     expect(h.addCrop).toHaveBeenCalledWith("rep", { crop: "26/27", arabica: 4.2, conilon: null });
     await waitFor(() => expect(listCalls()).toHaveLength(1));
     await waitFor(() => expect(screen.getByText("26/27 · Arabica 4.2 · Conilon — · Total 4.2 million bags")).toBeInTheDocument());
+  });
+});
+
+describe("VisitNotes: the editor's code", () => {
+  it("starts loading when a section that can write appears, before any note is opened", async () => {
+    preload.spy.mockClear();
+    show();
+    expect(preload.spy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("isn't fetched for a section that can only be read", async () => {
+    preload.spy.mockClear();
+    show({ canWrite: false });
+    expect(preload.spy).not.toHaveBeenCalled();
   });
 });

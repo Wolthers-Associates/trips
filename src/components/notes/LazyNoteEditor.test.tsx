@@ -31,6 +31,9 @@ async function load(fail = false) {
   return (await import("./LazyNoteEditor")).default;
 }
 
+/** The module as loaded by load(), for preloadNoteEditor. */
+const lazyModule = () => import("./LazyNoteEditor");
+
 beforeEach(() => {
   vi.restoreAllMocks();
 });
@@ -83,5 +86,40 @@ describe("LazyNoteEditor", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The editor didn't load. No signal? Reload the page to write.");
     expect(screen.getByText("Draft")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("preloadNoteEditor fetches the editor without showing one, and an editor opened after it is the editor at once", async () => {
+    const LazyNoteEditor = await load();
+    const { preloadNoteEditor } = await lazyModule();
+    const preloaded = preloadNoteEditor();
+    await act(async () => chunk.arrive());
+    await preloaded;
+    render(<LazyNoteEditor value={doc(p("Draft"))} onChange={vi.fn()} editable surface="calendar" />);
+    expect(screen.getByTestId("editor")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("a load that failed is tried again the next time an editor is opened", async () => {
+    const LazyNoteEditor = await load(true);
+    const first = render(<LazyNoteEditor value={doc(p("Draft"))} onChange={vi.fn()} editable surface="trip" />);
+    await act(async () => chunk.arrive());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    first.unmount();
+    // The signal is back.
+    chunk.fail = false;
+    render(<LazyNoteEditor value={doc(p("Draft"))} onChange={vi.fn()} editable surface="trip" />);
+    expect(await screen.findByTestId("editor")).toHaveAttribute("data-editable", "true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed preload is not an unhandled error, and is tried again by the editor", async () => {
+    const LazyNoteEditor = await load(true);
+    const { preloadNoteEditor } = await lazyModule();
+    const preloaded = preloadNoteEditor().catch(() => "failed");
+    await act(async () => chunk.arrive());
+    expect(await preloaded).toBe("failed");
+    chunk.fail = false;
+    render(<LazyNoteEditor value={doc(p("Draft"))} onChange={vi.fn()} editable surface="trip" />);
+    expect(await screen.findByTestId("editor")).toBeInTheDocument();
   });
 });
