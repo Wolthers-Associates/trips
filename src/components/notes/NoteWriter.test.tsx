@@ -510,6 +510,35 @@ describe("NoteWriter: Done and Close", () => {
     expect(order).toEqual(["save", "closed"]);
   });
 
+  it("Load that version: read-only until their version is on screen; a failed reload leaves it editable, the choices still there", async () => {
+    h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
+    let answer: (ok: boolean) => void = () => {};
+    const onReload = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const view = await typed(" and more", { note: serverNote(), onReload });
+    done();
+    await screen.findByText(CHANGED_ELSEWHERE);
+    await waitFor(() => expect(top("Done")).toBeEnabled());
+    fireEvent.click(within(screenEl()).getByRole("button", { name: "Load that version" }));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    // Read-only: the note is no longer a text field.
+    await waitFor(() => expect(within(screenEl()).queryByRole("textbox", { name: "Note" })).toBeNull());
+    expect(screenEl().querySelector('[contenteditable="true"]')).toBeNull();
+    // The reload fails: editable again, and the conflict is still there to answer.
+    await act(async () => answer(false));
+    await waitFor(async () => expect(await box()).toHaveAttribute("contenteditable", "true"));
+    expect(within(screenEl()).getByRole("button", { name: "Keep mine" })).toBeInTheDocument();
+    expect((await storedNote(OWNER, SERVER_ID))?.dirty).toBe(true);
+    // Tried again, and their version comes: it shows, and the device's copy goes.
+    fireEvent.click(within(screenEl()).getByRole("button", { name: "Load that version" }));
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(2));
+    view.again({ note: serverNote({ content: doc(p("Their text")), updatedAt: "2027-07-09T11:00:00.000Z" }), onReload });
+    await act(async () => answer(true));
+    await waitFor(() => expect(screen.queryByText(CHANGED_ELSEWHERE)).toBeNull());
+    expect(await box()).toHaveTextContent("Their text");
+    await waitFor(async () => expect(await box()).toHaveAttribute("contenteditable", "true"));
+    expect(await storedNote(OWNER, SERVER_ID)).toBeNull();
+  });
+
   it("after Load that version, Done closes without asking and sends nothing", async () => {
     h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
     const confirm = vi.spyOn(window, "confirm");

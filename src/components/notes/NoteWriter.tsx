@@ -48,6 +48,7 @@ export default function NoteWriter({
   crop,
   onClose,
   onChanged,
+  onReload,
   onLinksExpired,
   onDeleted,
   onNoteId,
@@ -67,6 +68,8 @@ export default function NoteWriter({
   /** After Done or Close; the caller reloads. */
   onClose(): void;
   onChanged(): void;
+  /** Fetches the notes again, resolving whether it worked ("Load that version" waits for it); else onChanged is used. */
+  onReload?(): Promise<boolean>;
   /** A photo's link no longer loads: reload the notes with fresh links. */
   onLinksExpired?(): void;
   onDeleted(noteId: string): void;
@@ -100,6 +103,8 @@ export default function NoteWriter({
   const hasMedia = madeMedia || (note?.photos.length ?? 0) > 0 || (note?.recordings.length ?? 0) > 0 || visitWaiting.some((p) => p.noteId === heldId);
   const session = useNoteSession({ owner, itemId, note, hasMedia });
   const { noteId, doc, ready } = session;
+  // Nothing on the page changes while the screen closes, or while their version loads after "Load that version".
+  const frozen = leaving || session.loadingTheirs;
   useEffect(() => {
     if (!ready) return;
     setHeldId(noteId);
@@ -127,7 +132,7 @@ export default function NoteWriter({
   // this render hasn't seen. Only without an editor yet does the session get it directly: never both. Nothing
   // happens before the note has opened (the session ignores it too) or while the screen is closing.
   function replace(make: (current: NoteDoc) => NoteDoc) {
-    if (!ready || leaving) return;
+    if (!ready || frozen) return;
     if (editorHandle.current) editorHandle.current.replaceDoc(make);
     else session.setDoc(make(doc));
   }
@@ -135,13 +140,13 @@ export default function NoteWriter({
   // An empty note takes the type's whole text; a written one only the sections it lacks, and nothing written changes.
   function pick(id: string) {
     const t = templateById(id);
-    if (!t || !ready || leaving) return;
+    if (!t || !ready || frozen) return;
     replace((current) => applyType(current, t));
     session.setTemplate(t.id);
   }
 
   function addSection(kind: SectionKind) {
-    if (!ready || leaving) return;
+    if (!ready || frozen) return;
     if (kind.blocks === null) return setCropOpen(true);
     let first = 0;
     replace((current) => {
@@ -164,7 +169,7 @@ export default function NoteWriter({
     sections,
     current,
     surface,
-    editable: !leaving,
+    editable: !frozen,
     onGo: (i: number) => editorHandle.current?.goToBlock(sections[i].from),
     onMove: (from: number, to: number) => moveBy(from, to, sections[from]?.title),
   };
@@ -280,14 +285,14 @@ export default function NoteWriter({
   if (!wide && ready) {
     // Below 900 px the top bar has no room for these. Not before the note has opened: they would change a note whose
     // saved copy on this device has not been read yet.
-    if (!leaving) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
+    if (!frozen) TEMPLATES.forEach((t, i) => moreItems.push({ label: t.name, checked: t.id === session.template, radio: true, heading: i === 0 ? "Note type" : undefined, onSelect: () => pick(t.id) }));
     moreItems.push({ label: "Share with host", checked: session.shareWithHost, onSelect: () => session.setShareWithHost(!session.shareWithHost) });
   }
   if (canDelete) moreItems.push({ label: "Delete this note", danger: true, onSelect: () => void remove() });
-  const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={leaving} />;
+  const add = <AddSectionMenu surface={surface} staff={cropAllowed} onAdd={addSection} compact={!wide} disabled={frozen} />;
   const share = (
     <label className={`flex w-fit items-center gap-2 text-xs ${tone.ink2} ${TAP}`}>
-      <input type="checkbox" checked={session.shareWithHost} disabled={!ready} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
+      <input type="checkbox" checked={session.shareWithHost} disabled={!ready || session.loadingTheirs} onChange={(e) => session.setShareWithHost(e.target.checked)} className="h-4 w-4" />
       Share with host
     </label>
   );
@@ -298,7 +303,7 @@ export default function NoteWriter({
       message={session.message}
       surface={surface}
       onKeepMine={() => void session.keepMine()}
-      onLoadTheirs={() => void session.loadTheirs().then(onChanged)}
+      onLoadTheirs={() => void session.loadTheirs(onReload ?? (async () => (onChanged(), true)))}
     />
   );
   const cropLine = crop && note?.cropEstimate && (
@@ -320,7 +325,7 @@ export default function NoteWriter({
           <div className="flex min-w-0 items-center gap-3">
             {ready && (
               <div className="flex-none">
-                <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={leaving} />
+                <NoteTypeMenu value={session.template} surface={surface} onPick={pick} disabled={frozen} />
               </div>
             )}
             {ready && <div className="flex-none whitespace-nowrap">{share}</div>}
@@ -398,7 +403,7 @@ export default function NoteWriter({
           {note && crop && (cropOpen || note.template === "crop-report") && (
             <CropEstimateBox note={note} visitDay={crop.visitDay} companyName={crop.companyName} surface={surface} timeZone={timeZone} startOpen onAdded={onChanged} />
           )}
-          <LazyNoteEditor value={doc} onChange={edit} editable={!leaving} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} />
+          <LazyNoteEditor value={doc} onChange={edit} editable={!frozen} surface={surface} placeholder="Write your note…" handleRef={editorHandle} onCursor={setCursor} noteId={noteId} />
           <NotePhotos
             noteId={session.onServer ? noteId : null}
             photos={note?.photos ?? []}

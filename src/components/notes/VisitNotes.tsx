@@ -300,6 +300,7 @@ export default function VisitNotes({
             void reload();
           }}
           onChanged={changed}
+          onReload={reload}
           onLinksExpired={linksExpired}
           onDeleted={deleted}
         />

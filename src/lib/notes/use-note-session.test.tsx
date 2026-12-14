@@ -29,6 +29,7 @@ vi.mock("./note-sync", () => ({
   SYNC_DELAY_MS: 3_000,
   OPEN_WAIT_MS: 1_500,
   CLOSE_WAIT_MS: 2_000,
+  SEND_LIMIT_MS: 20_000,
   syncNote: h.syncNote,
   sendNote: h.sendNote,
   loadTheirs: h.loadTheirs,
@@ -433,7 +434,8 @@ describe("sending", () => {
     const { result } = await open();
     act(() => result.current.setDoc(doc("typed")));
     await settle(0);
-    await act(async () => { await result.current.loadTheirs(); });
+    await act(async () => { await result.current.loadTheirs(async () => true); });
+    await settle();
     expect(h.loadTheirs).toHaveBeenCalledWith(OWNER, NOTE_ID);
     expect(result.current).toMatchObject({ doc: doc("server"), template: "visit", shareWithHost: true, status: "idle" });
     await settle(SYNC_DELAY_MS * 2);
@@ -442,8 +444,12 @@ describe("sending", () => {
 
   it("after loadTheirs, the reloaded note becomes the base for the next save", async () => {
     const { result, rerender } = await open();
-    await act(async () => { await result.current.loadTheirs(); });
-    rerender({ owner: OWNER, itemId: "i1", note: server({ content: doc("newer"), updatedAt: "T7" }), hasMedia: false });
+    await act(async () => {
+      await result.current.loadTheirs(async () => {
+        rerender({ owner: OWNER, itemId: "i1", note: server({ content: doc("newer"), updatedAt: "T7" }), hasMedia: false });
+        return true;
+      });
+    });
     await settle();
     expect(result.current.doc).toEqual(doc("newer"));
     act(() => result.current.setDoc(doc("mine")));
@@ -540,7 +546,8 @@ describe("the note arriving from the server", () => {
 
   it("a reload with the same stamp after loadTheirs does not make a later own save look like theirs", async () => {
     const { result, rerender } = await open();
-    await act(async () => { await result.current.loadTheirs(); });
+    await act(async () => { await result.current.loadTheirs(async () => true); });
+    await settle();
     rerender({ owner: OWNER, itemId: "i1", note: server(), hasMedia: false });
     act(() => result.current.setDoc(doc("typed since")));
     await settle(SYNC_DELAY_MS);
@@ -589,6 +596,65 @@ describe("under React StrictMode", () => {
   });
 });
 
+describe("Load that version: nothing can be typed until their version is on screen", () => {
+  async function inConflict() {
+    h.syncNote.mockResolvedValue({ kind: "conflict", noteId: NOTE_ID });
+    const view = await open();
+    act(() => view.result.current.setDoc(doc("mine")));
+    await settle(SYNC_DELAY_MS);
+    expect(view.result.current.status).toBe("conflict");
+    let answer: (ok: boolean) => void = () => {};
+    const reload = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    act(() => void view.result.current.loadTheirs(reload));
+    await settle();
+    return { ...view, reload, answer: (ok: boolean) => answer(ok) };
+  }
+
+  it("from the tap until the reloaded note arrives, typing, the type and Share with host change nothing", async () => {
+    const { result, rerender, reload, answer } = await inConflict();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(result.current.loadingTheirs).toBe(true);
+    h.keepNote.mockClear();
+    act(() => {
+      result.current.setDoc(doc("typed while it loads"));
+      result.current.setTemplate("swot");
+      result.current.setShareWithHost(false);
+    });
+    await settle(SYNC_DELAY_MS * 2);
+    expect(h.keepNote).not.toHaveBeenCalled();
+    expect(result.current.doc).toEqual(doc("mine"));
+    // Their version arrives: it is what shows, the device keeps no copy, and the note can be typed in again.
+    rerender({ owner: OWNER, itemId: "i1", note: server({ content: doc("theirs"), updatedAt: "T7" }), hasMedia: false });
+    await act(async () => answer(true));
+    await settle();
+    expect(result.current).toMatchObject({ loadingTheirs: false, doc: doc("theirs"), status: "idle" });
+    expect(h.kept.size).toBe(0);
+    act(() => result.current.setDoc(doc("on theirs")));
+    expect(h.keepNote.mock.calls.at(-1)![0]).toMatchObject({ doc: doc("on theirs"), baseUpdatedAt: "T7" });
+  });
+
+  it("a reload with no answer in SEND_LIMIT_MS counts as failed", async () => {
+    const { result } = await inConflict();
+    await settle(20_000 - 1);
+    expect(result.current.loadingTheirs).toBe(true);
+    await settle(1);
+    expect(result.current).toMatchObject({ loadingTheirs: false, status: "conflict" });
+  });
+
+  it("a reload that fails makes it editable again, with the conflict line and the device's copy still there", async () => {
+    const { result, answer } = await inConflict();
+    await act(async () => answer(false));
+    await settle();
+    expect(result.current).toMatchObject({ loadingTheirs: false, status: "conflict", doc: doc("mine") });
+    expect(h.kept.get(`${OWNER}:${NOTE_ID}`)).toMatchObject({ doc: doc("mine"), dirty: true });
+    expect(h.loadTheirs).not.toHaveBeenCalled();
+    // Keep mine still sends what is on screen.
+    h.syncNote.mockResolvedValue({ kind: "saved", updatedAt: "T5", noteId: NOTE_ID });
+    await act(async () => { await result.current.keepMine(); });
+    expect(h.syncNote).toHaveBeenLastCalledWith(OWNER, NOTE_ID, { hasMedia: false, keepMine: true });
+  });
+});
+
 describe("Load that version while a send is in flight", () => {
   it("leaves the device with no copy of the note, and nothing more to send", async () => {
     const { result } = await open();
@@ -605,7 +671,7 @@ describe("Load that version while a send is in flight", () => {
     act(() => result.current.setDoc(doc("one")));
     await settle(SYNC_DELAY_MS);
     let loaded: Promise<void> = Promise.resolve();
-    act(() => { loaded = result.current.loadTheirs(); });
+    act(() => { loaded = result.current.loadTheirs(async () => true); });
     await act(async () => {
       release();
       await loaded;
@@ -686,7 +752,8 @@ describe("what is left unsent", () => {
     act(() => result.current.setDoc(doc("typed again")));
     await act(async () => { out = await result.current.flush(); });
     expect(out!.left).toBe("on-device");
-    await act(async () => { await result.current.loadTheirs(); });
+    await act(async () => { await result.current.loadTheirs(async () => true); });
+    await settle();
     h.syncNote.mockResolvedValue({ kind: "empty", noteId: NOTE_ID });
     await act(async () => { out = await result.current.flush(); });
     expect(out!.left).toBe("nothing");
