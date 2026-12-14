@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { docText } from "@/lib/notes/doc";
 import { deletePrompt } from "@/lib/notes/format";
-import { dropStoredNote, storedNote } from "@/lib/notes/note-store";
+import { dropStoredNote } from "@/lib/notes/note-store";
+import { waitingParts } from "@/lib/notes/recording-queue";
 import { TEMPLATES, templateById } from "@/lib/notes/templates";
 import type { NoteDoc, VisitNote } from "@/lib/notes/types";
 import { useNoteSession } from "@/lib/notes/use-note-session";
@@ -76,8 +77,6 @@ export default function NoteWriter({
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef<Promise<string | null> | null>(null);
-  // Anything changed since the note was opened: an untouched saved note has nothing to send.
-  const touched = useRef(false);
 
   // The note this screen holds, as it is known one render late: the session needs to know about media to send a
   // note with no text, and the media is looked up by the note's id, which the session owns.
@@ -98,13 +97,12 @@ export default function NoteWriter({
   const empty = docText(doc) === "";
   const { flush: flushQueue } = useQueueFlusher(owner);
   // What the closing routine reads: the screen as it is now, not as it was when the button was pressed.
-  const latest = useRef({ doc, hasMedia });
+  const latest = useRef({ doc, onServer: session.onServer });
   useEffect(() => {
-    latest.current = { doc, hasMedia };
+    latest.current = { doc, onServer: session.onServer };
   });
 
   function edit(next: NoteDoc) {
-    touched.current = true;
     session.setDoc(next);
     if (docText(next) === "") session.setTemplate(null);
   }
@@ -112,19 +110,17 @@ export default function NoteWriter({
   function pick(id: string) {
     const t = templateById(id);
     if (!t) return;
-    touched.current = true;
     session.setDoc(structuredClone(t.doc));
     session.setTemplate(t.id);
   }
 
   // Adding a photo to a note the server doesn't have yet: send it first, once, even if photos are added twice
-  // quickly. A note never typed in isn't kept on the device yet, so it is kept first (the same text, again).
+  // quickly. The session keeps a note nobody typed in first, so the photos have something to attach to.
   function ensureNoteId(): Promise<string | null> {
     if (session.onServer) return Promise.resolve(noteId);
     creating.current ??= (async () => {
       setError(null);
       try {
-        session.setDoc(session.doc);
         const out = await session.flush({ expectPhotos: true });
         if (out.kind === "saved") {
           setMadeMedia(true);
@@ -145,38 +141,29 @@ export default function NoteWriter({
     return creating.current;
   }
 
-  /** The device still has the note, as a copy waiting to go. */
-  async function keptHere(id: string): Promise<boolean> {
-    return owner !== null && (await storedNote(owner, id)) !== null;
-  }
-
   /**
-   * Sends the note and says whether the screen may go. A result of `empty` is "nothing to save" only for what is
-   * blank on screen (its copy on the device goes, and the server keeps its last saved text) or untouched; text on
-   * screen is never dropped on that word: it is sent once more, and if still not taken the writer is asked.
+   * Sends the note and says whether the screen may go. The session says what is left unsent after the send, and that
+   * decides: saved, or nothing left, or the device holds it: go. Only a note the device can't hold (memory-only) asks.
+   * A blank note with nothing in it leaves nothing on the device; a new blank note whose recordings wait on this
+   * device keeps its blank copy, so "Continue your note" reopens it under the same id and later recordings and text
+   * stay one note.
    */
   async function settle(): Promise<boolean> {
-    let out = await session.flush();
-    if (out.kind === "empty") {
-      if (docText(latest.current.doc) === "") {
+    const out = await session.flush();
+    if (out.kind === "saved") return true;
+    if (out.kind === "conflict" || out.kind === "refused") return false; // the top bar says why, with the choices
+    if (docText(latest.current.doc) === "") {
+      const recordingsHere = owner !== null && (await waitingParts(owner, { noteId: out.noteId })).length > 0;
+      if (!latest.current.onServer && recordingsHere) {
+        await session.keepAsIs();
+        return true;
+      }
+      if (out.kind === "empty") {
         if (owner) await dropStoredNote(owner, out.noteId);
         return true;
       }
-      if (!touched.current && session.onServer) return true;
-      out = await session.flush();
     }
-    switch (out.kind) {
-      case "saved":
-        return true;
-      case "waiting":
-        if (await keptHere(out.noteId)) return true;
-        break;
-      case "conflict":
-      case "refused":
-        // The top bar says why, and has the two choices.
-        return false;
-    }
-    return window.confirm(NOT_KEPT);
+    return out.left !== "memory-only" || window.confirm(NOT_KEPT);
   }
 
   // Done and Close: a take in progress stops first (Close asks), and its last part is kept, so nothing recorded is
@@ -204,11 +191,16 @@ export default function NoteWriter({
     setLeaving(true);
     setError(null);
     try {
+      // Nothing of the session sends the note from here (the pending send, the retries), and a send in flight ends
+      // first: a send landing after the delete would make the note again. The note stays held until it is gone.
+      await session.halt();
       // A take in progress stops first: a part kept after the drop would make the note again.
       if (recording) await recorder.current?.stop();
       const res = await deleteNoteEverywhere({ owner, noteId, serverHasIt: session.onServer });
       if (!res.ok) return setError(res.error);
       onDeleted(noteId);
+    } catch {
+      setError(COPY.generic);
     } finally {
       setLeaving(false);
     }
@@ -279,10 +271,7 @@ export default function NoteWriter({
               <input
                 type="checkbox"
                 checked={session.shareWithHost}
-                onChange={(e) => {
-                  touched.current = true;
-                  session.setShareWithHost(e.target.checked);
-                }}
+                onChange={(e) => session.setShareWithHost(e.target.checked)}
                 className="h-4 w-4"
               />
               Share with host

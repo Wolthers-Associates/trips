@@ -86,15 +86,51 @@ const chains = new Map<string, Promise<unknown>>();
 // Where a re-keyed note went (old id -> new id, per owner), so a caller still holding the old id can follow it.
 const moved = new Map<string, string>();
 
-/** For tests: a fresh page load knows no moves. */
+// Notes a writer has open: one sender per open note, so a background send never moves a note's base under the
+// session typing into it. A count per note, so two holders (two Notes sections, a StrictMode remount) don't undo each other.
+const holds = new Map<string, number>();
+
+/** For tests: a fresh page load knows no moves and no holds. */
 export function forgetMoves(): void {
   moved.clear();
+  holds.clear();
 }
 
 function follow(owner: string, noteId: string): string {
   let id = noteId;
   for (let i = 0; i < 20 && moved.has(`${owner}:${id}`); i++) id = moved.get(`${owner}:${id}`)!;
   return id;
+}
+
+/**
+ * Marks a note as open in a session: syncAllNotes leaves it alone until the returned function is called (once; further
+ * calls do nothing). A re-keyed note stays held under its new id.
+ */
+export function holdNote(owner: string, noteId: string): () => void {
+  const key = `${owner}:${noteId}`;
+  holds.set(key, (holds.get(key) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (holds.get(key) ?? 1) - 1;
+    if (left <= 0) holds.delete(key);
+    else holds.set(key, left);
+  };
+}
+
+function isHeld(owner: string, noteId: string): boolean {
+  const target = follow(owner, noteId);
+  for (const key of holds.keys()) {
+    if (key.startsWith(`${owner}:`) && follow(owner, key.slice(owner.length + 1)) === target) return true;
+  }
+  return false;
+}
+
+/** Resolves once any send already under way for this note (and the ones queued behind it) has settled. Never rejects. */
+export function settledSends(owner: string, noteId: string): Promise<void> {
+  const tail = chains.get(`${owner}:${follow(owner, noteId)}`);
+  return tail ? tail.then(() => undefined) : Promise.resolve();
 }
 
 export type SyncOutcome = SyncResult & { noteId: string };
@@ -136,10 +172,11 @@ async function syncOnce(owner: string, startId: string, opts: SyncOptions): Prom
   return { ...result, noteId };
 }
 
-/** Every dirty note of this owner, oldest change first. One failing doesn't hold back the rest. */
+/** Every dirty note of this owner, oldest change first, except the ones held open. One failing doesn't hold back the rest. */
 export async function syncAllNotes(owner: string): Promise<void> {
   const dirty = (await storedNotes(owner, { dirty: true })).sort((a, b) => a.changedAt - b.changedAt);
   for (const n of dirty) {
+    if (isHeld(owner, n.noteId)) continue;
     try {
       await syncNote(owner, n.noteId);
     } catch {

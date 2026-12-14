@@ -46,6 +46,7 @@ const TAKE = "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d";
 const STAMP = "2027-07-09T10:00:00.000Z";
 const CHANGED_ELSEWHERE = "This note was changed on another device.";
 const EMPTY_NOTE = "Write something, or add a photo or a recording.";
+const COPY_GENERIC = "Something went wrong. Try again, or reload the page.";
 const NOT_KEPT = "This note isn't saved yet and this device can't keep it. Close anyway?";
 const anId = expect.stringMatching(UUID_RE);
 
@@ -120,8 +121,10 @@ beforeEach(() => {
   order = [];
   spies = { onClose: vi.fn(() => void order.push("closed")), onChanged: vi.fn(), onDeleted: vi.fn(), onLinksExpired: vi.fn() };
   for (const fn of Object.values(h)) fn.mockReset();
-  h.save.mockImplementation(async (_item: string, input: { noteId?: string; newId?: string }) => {
+  h.save.mockImplementation(async (_item: string, input: { noteId?: string; newId?: string; content: NoteDoc; expectPhotos?: boolean }) => {
     order.push("save");
+    // As the server: a note with nothing in it is refused, unless its photos are on their way.
+    if (!input.expectPhotos && JSON.stringify(input.content).indexOf('"text"') < 0) return { ok: false, error: EMPTY_NOTE };
     return { ok: true, value: { noteId: input.noteId ?? input.newId, updatedAt: STAMP } };
   });
   h.deleteNote.mockResolvedValue({ ok: true });
@@ -187,6 +190,23 @@ describe("NoteWriter: the screen", () => {
     await box();
     expect(screenEl().className).toContain("bg-it-card");
     expect(screenEl().outerHTML).not.toContain("cal-");
+  });
+
+  it("keeps the editor's toolbar at the top of the screen's body while a long note scrolls", async () => {
+    for (const surface of ["calendar", "trip"] as const) {
+      const view = write({ surface });
+      await box();
+      const toolbar = within(screenEl()).getByRole("toolbar", { name: "Formatting" });
+      expect(toolbar.className).toContain("sticky");
+      expect(toolbar.className.split(" ")).toContain("top-0");
+      view.unmount();
+    }
+  });
+
+  it("uploads waiting recordings when the note screen appears", async () => {
+    write();
+    await box();
+    expect(q.flushQueue).toHaveBeenCalledWith(OWNER);
   });
 
   it("leaves Escape to a photo opened from the screen, and stays open", async () => {
@@ -333,23 +353,71 @@ describe("NoteWriter: Done and Close", () => {
     expect(spies.onClose).not.toHaveBeenCalled();
   });
 
-  it("an empty answer with text on screen drops nothing, tries once more, then asks", async () => {
+  it("an empty answer with text on screen drops nothing: the device holds it, so the screen goes", async () => {
     h.save.mockResolvedValue({ ok: false, error: EMPTY_NOTE });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.spyOn(window, "confirm");
     await typed("Something");
-    done();
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith(NOT_KEPT));
-    expect(h.save).toHaveBeenCalledTimes(2);
-    expect(spies.onClose).not.toHaveBeenCalled();
-    // Nothing was dropped from the device.
-    expect((await storedNotes(OWNER, { dirty: true }))[0]?.doc).toEqual(doc(p("Something")));
-    // The second try gets through: it closes without asking again.
-    h.save.mockClear();
-    confirm.mockClear();
-    h.save.mockResolvedValue({ ok: true, value: { noteId: PLANNED, updatedAt: STAMP } });
     done();
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
+    expect((await storedNotes(OWNER, { dirty: true }))[0]?.doc).toEqual(doc(p("Something")));
+  });
+
+  it("an empty answer with text on screen and nobody to keep for asks before the screen goes", async () => {
+    h.save.mockResolvedValue({ ok: false, error: EMPTY_NOTE });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await typed("Something", { draftOwner: null });
+    done();
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(NOT_KEPT));
+    expect(spies.onClose).not.toHaveBeenCalled();
+  });
+
+  it("when the device stops keeping, text typed after that is memory-only: Close asks though an older copy is there", async () => {
+    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    write();
+    const editor = await box();
+    paste(editor, "First");
+    await waitFor(async () => expect(await storedNotes(OWNER, { dirty: true })).toHaveLength(1));
+    // The device is full from here on: what it holds can still be read, but nothing more is written.
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    paste(editor, " and second");
+    fireEvent.click(top("Close"));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(NOT_KEPT));
+    expect(spies.onClose).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(top("Close"));
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("writes and saves notes as before when the device won't keep them", async () => {
+    globalThis.indexedDB = undefined as never;
+    const confirm = vi.spyOn(window, "confirm");
+    await typed("Good meeting");
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.save).toHaveBeenCalledWith("i1", { newId: anId, content: doc(p("Good meeting")), shareWithHost: false, template: null });
+    expect(order).toEqual(["save", "closed"]);
+  });
+
+  it("after Load that version, Done closes without asking and sends nothing", async () => {
+    h.save.mockResolvedValue({ ok: false, error: CHANGED_ELSEWHERE });
+    const confirm = vi.spyOn(window, "confirm");
+    await typed(" and more", { note: serverNote() });
+    done();
+    expect(await screen.findByText(CHANGED_ELSEWHERE)).toBeInTheDocument();
+    fireEvent.click(within(screenEl()).getByRole("button", { name: "Load that version" }));
+    await waitFor(() => expect(screen.queryByText(CHANGED_ELSEWHERE)).toBeNull());
+    expect(await box()).toHaveTextContent("Saved text");
+    expect(await storedNote(OWNER, SERVER_ID)).toBeNull();
+    h.save.mockClear();
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
   });
 
   it("an empty new note closes and leaves nothing kept", async () => {
@@ -540,19 +608,93 @@ describe("NoteWriter: recording", () => {
     expect(order).toEqual(["stop", "kept", "save", "closed"]);
   });
 
-  it("a recording-only note closes without asking, and its parts belong to the id planned for it", async () => {
+  /** A new note, a take recorded on this device, then Close; the note is opened again as "Continue your note" does. */
+  async function recordOfflineAndClose({ stopFirst }: { stopFirst: boolean }) {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    write();
+    const first = write();
     await box();
     await record();
+    if (stopFirst) {
+      await act(async () => {
+        fireEvent.click(within(footer()).getByRole("button", { name: "Stop" }));
+      });
+      await waitFor(() => expect(q.keepPart).toHaveBeenCalledTimes(1));
+    }
     fireEvent.click(top("Close"));
     await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
-    // The only question was about the take.
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(q.keepPart.mock.calls[0][0].noteId).toMatch(UUID_RE);
-    // Nothing is waiting as a note on the device: the recording is.
-    expect(await storedNotes(OWNER, { dirty: true })).toEqual([]);
+    // Asked about the take, and nothing else.
+    expect(confirm).toHaveBeenCalledTimes(stopFirst ? 0 : 1);
+    first.unmount();
+    return q.keepPart.mock.calls[0][0].noteId as string;
+  }
+
+  it.each([
+    ["a recording-only new note keeps its planned id after Close", true],
+    ["Close while recording on a note with no text keeps its planned id too", false],
+  ])("%s", async (_name, stopFirst) => {
+    const planned = await recordOfflineAndClose({ stopFirst });
+    expect(planned).toMatch(UUID_RE);
+    // Nothing to send (its recording is only here): the device keeps the note blank, under that id.
+    const keptNotes = await storedNotes(OWNER, { dirty: true });
+    expect(keptNotes.map((n) => [n.noteId, n.isNew])).toEqual([[planned, true]]);
     expect(h.deleteNote).not.toHaveBeenCalled();
+    // Reopened with no signal: the same note, so what comes next belongs to it.
+    const onNoteId = vi.fn();
+    write({ onNoteId });
+    await box();
+    await waitFor(() => expect(onNoteId).toHaveBeenCalledWith(planned));
+    expect(onNoteId).not.toHaveBeenCalledWith(expect.not.stringContaining(planned));
+    await record();
+    await act(async () => {
+      fireEvent.click(within(footer()).getByRole("button", { name: "Stop" }));
+    });
+    await waitFor(() => expect(q.keepPart).toHaveBeenCalledTimes(2));
+    expect(q.keepPart.mock.calls[1][0].noteId).toBe(planned);
+  });
+
+  it("the server refusing a blank note whose recordings are only here is the same: the blank copy stays, nothing is asked", async () => {
+    q.state.parts.push(waitingPart("w1"));
+    await keepNote(kept({ doc: doc({ type: "paragraph" }) }));
+    const confirm = vi.spyOn(window, "confirm");
+    write();
+    await box();
+    await screen.findByText("1 recording waiting to upload from this computer");
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    // It was sent blank (the note has media here) and refused as an empty note.
+    expect(h.save.mock.calls[0][1]).toMatchObject({ newId: PLANNED, content: doc({ type: "paragraph" }) });
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await storedNotes(OWNER, { dirty: true })).map((n) => [n.noteId, n.isNew])).toEqual([[PLANNED, true]]);
+  });
+
+  it("a blank new note with recordings here keeps its copy with no signal at all too, and asks nothing", async () => {
+    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    q.state.parts.push(waitingPart("w1"));
+    await keepNote(kept({ doc: doc({ type: "paragraph" }) }));
+    const confirm = vi.spyOn(window, "confirm");
+    write();
+    await box();
+    await screen.findByText("1 recording waiting to upload from this computer");
+    done();
+    await waitFor(() => expect(spies.onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await storedNotes(OWNER, { dirty: true })).map((n) => [n.noteId, n.isNew])).toEqual([[PLANNED, true]]);
+  });
+
+  it("Delete while a take is running stops it first, then deletes the note with the part just kept", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    write({ note: serverNote() });
+    await box();
+    await record();
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete this note" }));
+    await waitFor(() => expect(spies.onDeleted).toHaveBeenCalledWith(SERVER_ID));
+    expect(take.stop).toHaveBeenCalled();
+    expect(order.slice(0, 2)).toEqual(["stop", "kept"]);
+    // The part just kept went with the note, and nothing was saved.
+    expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, SERVER_ID);
+    expect(q.state.parts).toEqual([]);
+    expect(h.save).not.toHaveBeenCalled();
   });
 
   it("stays on the screen, with the reason by Record, when the last part can't be kept", async () => {
@@ -624,6 +766,52 @@ describe("NoteWriter: More", () => {
     expect(await storedNote(OWNER, SERVER_ID)).toBeNull();
     // Deleting is not a save.
     expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it("deleting a note that is only on this device, with no signal, drops it here and counts it done", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockRejectedValue(new TypeError("Failed to fetch"));
+    q.state.parts.push(waitingPart("w1"));
+    await keepNote(kept());
+    write();
+    await box();
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete this note" }));
+    await waitFor(() => expect(spies.onDeleted).toHaveBeenCalledWith(PLANNED));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(q.state.parts).toEqual([]);
+    expect(await storedNote(OWNER, PLANNED)).toBeNull();
+  });
+
+  it("deleting a new note an upload under way created waits for that upload, then deletes the note it made", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let uploadEnds!: () => void;
+    q.state.running = new Promise<void>((resolve) => (uploadEnds = resolve));
+    q.state.parts.push(waitingPart("w1"));
+    await keepNote(kept());
+    write();
+    await box();
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete this note" }));
+    await waitFor(() => expect(q.dropNoteParts).toHaveBeenCalledWith(OWNER, PLANNED));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    uploadEnds();
+    await waitFor(() => expect(h.deleteNote).toHaveBeenCalledWith(PLANNED));
+    await waitFor(() => expect(spies.onDeleted).toHaveBeenCalledWith(PLANNED));
+  });
+
+  it("shows a message, not an unhandled rejection, when something fails while deleting", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    q.dropNoteParts.mockRejectedValue(new Error("boom"));
+    write({ note: serverNote() });
+    await box();
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete this note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(COPY_GENERIC);
+    expect(spies.onDeleted).not.toHaveBeenCalled();
+    expect(h.deleteNote).not.toHaveBeenCalled();
+    expect(await box()).toHaveAttribute("contenteditable", "true");
   });
 
   it("asks only about what the note has", async () => {

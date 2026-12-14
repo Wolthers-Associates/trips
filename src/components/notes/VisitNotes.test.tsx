@@ -388,6 +388,15 @@ describe("VisitNotes: opening a note", () => {
     expect(rows()).toHaveLength(1);
   });
 
+  it("opening the row of a note the server has under its planned id continues the text typed on this device", async () => {
+    offline = true;
+    await keepNote(kept());
+    show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
+    fireEvent.click(row(/^Note by Someone/));
+    expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
+    expect(await within(noteScreen()).findByLabelText("Recording")).toBeInTheDocument();
+  });
+
   it("keeps the writer, and its editor, when the first photo makes the note and the list brings it in", async () => {
     show({ initial: [NEWER] });
     fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
@@ -432,6 +441,29 @@ describe("VisitNotes: notes and recordings kept on this device", () => {
     expect(await within(section()).findByText("2 notes and 2 recordings waiting to upload from this computer")).toBeInTheDocument();
     // Every note of this person's the device holds was tried, whichever visit it is on.
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(3));
+  });
+
+  it("a blank copy kept for a note whose recordings are here is continued, not counted, and dropped once the list has the note", async () => {
+    offline = true;
+    q.state.parts.push(waitingPart("w1"));
+    await keepNote(kept({ doc: doc({ type: "paragraph" } as unknown as NoteDoc) }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue your note" }));
+    await screen.findByRole("textbox", { name: "Note" });
+    fireEvent.click(within(noteScreen()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Only the recording waits as far as the notice goes: a blank copy holds an id, not a note.
+    expect(await within(section()).findByText("1 recording waiting to upload from this computer")).toBeInTheDocument();
+    expect(within(section()).queryByText(/\bnotes? and\b/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue your note" })).toBeInTheDocument();
+    // The recording went up and made the note: the list has it, and the blank copy is gone.
+    listDefault = { notes: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })], canWrite: true };
+    await act(async () => {
+      await q.dropPart("w1");
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a note" })).toBeInTheDocument());
+    expect(await storedNote(OWNER, PLANNED)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue your note" })).toBeNull();
   });
 
   it("sends the notes kept here when the section appears and when the browser comes back online, and says when they're gone", async () => {

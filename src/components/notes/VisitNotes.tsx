@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { newNoteDraftKey, readDraft, removeDraft, subscribeDrafts } from "@/lib/notes/drafts";
 import { deletePrompt, formatNoteTime } from "@/lib/notes/format";
-import { storedNotes, subscribeNoteStore, type StoredNote } from "@/lib/notes/note-store";
+import { docText } from "@/lib/notes/doc";
+import { dropStoredNote, storedNotes, subscribeNoteStore, type StoredNote } from "@/lib/notes/note-store";
 import { syncAllNotes } from "@/lib/notes/note-sync";
 import type { VisitNote } from "@/lib/notes/types";
 import { RETRY_MS, useQueueFlusher, useWaitingParts } from "@/lib/notes/use-recording-queue";
@@ -41,6 +42,9 @@ function keepLinks(prev: VisitNote[], next: VisitNote[]): VisitNote[] {
 }
 
 const NONE: StoredNote[] = [];
+
+/** A kept copy with nothing typed in it: a new note whose recordings wait on this device, kept so it can be continued. */
+const isBlank = (n: StoredNote) => docText(n.doc) === "";
 
 /** This person's notes for the visit that the device still has to send, read again whenever the device's notes change. */
 function useUnsentNotes(owner: string | null, itemId: string): StoredNote[] {
@@ -149,6 +153,8 @@ export default function VisitNotes({
     flush();
     sendNotes();
   }, [flush, sendNotes]);
+  // What the notice counts and the rows mark: notes with something in them. A blank copy only holds a note's id.
+  const unsentText = unsent.filter((n) => !isBlank(n));
   const waitingIds = useRef<string[]>([]);
   useEffect(() => {
     const ids = [...waiting.map((p) => p.id), ...unsent.map((n) => n.noteId)];
@@ -156,6 +162,12 @@ export default function VisitNotes({
     waitingIds.current = ids;
     if (gone) void reload();
   }, [waiting, unsent, reload]);
+
+  // A blank copy has done its work once the list has the note its recordings made.
+  useEffect(() => {
+    if (!draftOwner || open !== null) return;
+    for (const n of unsent) if (isBlank(n) && n.isNew && notes.some((x) => x.id === n.noteId)) void dropStoredNote(draftOwner, n.noteId);
+  }, [unsent, notes, open, draftOwner]);
 
   // Notes kept here go up when the section appears, when the browser comes back online, and every RETRY_MS while one waits.
   useEffect(() => {
@@ -246,14 +258,14 @@ export default function VisitNotes({
                 note={n}
                 surface={surface}
                 timeZone={timeZone}
-                waitingHere={unsent.some((u) => u.noteId === n.id) || waiting.some((p) => p.noteId === n.id)}
+                waitingHere={unsentText.some((u) => u.noteId === n.id) || waiting.some((p) => p.noteId === n.id)}
                 onOpen={() => openRow(n)}
               />
             </li>
           ))}
         </ul>
       )}
-      <WaitingNotice parts={waiting} notes={unsent.length} surface={surface} onRetry={tryAgain} />
+      <WaitingNotice parts={waiting} notes={unsentText.length} surface={surface} onRetry={tryAgain} />
       {writable && (
         // Stays while the note screen is up, so focus comes back to it.
         <button

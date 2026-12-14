@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ action: vi.fn() }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({ saveVisitNoteAction: h.action }));
 
 import { keepNote, storedNote, storedNotes, type StoredNote } from "./note-store";
-import { CHANGED_ELSEWHERE, EMPTY_NOTE, forgetMoves, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, sendNote, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
+import { CHANGED_ELSEWHERE, EMPTY_NOTE, forgetMoves, holdNote, loadTheirs, NOTE_GONE, PERMANENT_REFUSALS, sendNote, settledSends, SYNC_DELAY_MS, syncAllNotes, syncNote } from "./note-sync";
 import type { NoteDoc } from "./types";
 
 const OWNER = "aaaaaaaaaaaaaaaa";
@@ -376,5 +376,64 @@ describe("messages treated as permanent", () => {
     for (const m of [...PERMANENT_REFUSALS, CHANGED_ELSEWHERE, EMPTY_NOTE, NOTE_GONE]) expect(src).toContain(JSON.stringify(m));
     expect(PERMANENT_REFUSALS).not.toContain(CHANGED_ELSEWHERE);
     expect(PERMANENT_REFUSALS).not.toContain(NOTE_GONE);
+  });
+});
+
+describe("holdNote: one sender per open note", () => {
+  it("syncAllNotes skips a held note, sends the others, and sends it again once released", async () => {
+    await keepNote(note());
+    await keepNote(note({ noteId: NOTE_B, changedAt: 2_000 }));
+    h.action.mockResolvedValue(ok());
+    const release = holdNote(OWNER, NOTE_A);
+    await syncAllNotes(OWNER);
+    expect(h.action.mock.calls.map((c) => c[1].newId)).toEqual([NOTE_B]);
+    expect((await storedNote(OWNER, NOTE_A))?.dirty).toBe(true);
+    release();
+    release(); // once only
+    await syncAllNotes(OWNER);
+    expect(h.action.mock.calls.map((c) => c[1].newId)).toEqual([NOTE_B, NOTE_A]);
+  });
+
+  it("two holders must both let go, and another person's hold is no hold", async () => {
+    await keepNote(note());
+    h.action.mockResolvedValue(ok());
+    const a = holdNote(OWNER, NOTE_A);
+    const b = holdNote(OWNER, NOTE_A);
+    holdNote("bbbbbbbbbbbbbbbb", NOTE_A);
+    a();
+    await syncAllNotes(OWNER);
+    expect(h.action).not.toHaveBeenCalled();
+    b();
+    await syncAllNotes(OWNER);
+    expect(h.action).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hold on a note that was re-keyed covers its new id", async () => {
+    await keepNote(note({ isNew: false, baseUpdatedAt: "T0" }));
+    h.action.mockResolvedValueOnce(fail(NOTE_GONE)).mockResolvedValue({ ok: true, value: { noteId: "x", updatedAt: "T5" } });
+    const out = await syncNote(OWNER, NOTE_A);
+    expect(out.noteId).not.toBe(NOTE_A);
+    await keepNote(note({ noteId: out.noteId, dirty: true }));
+    h.action.mockClear();
+    holdNote(OWNER, NOTE_A);
+    await syncAllNotes(OWNER);
+    expect(h.action).not.toHaveBeenCalled();
+  });
+
+  it("settledSends waits for a send under way for the note, and is at once when there is none", async () => {
+    await keepNote(note());
+    await settledSends(OWNER, NOTE_A);
+    let answer!: (v: unknown) => void;
+    h.action.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const sending = syncNote(OWNER, NOTE_A);
+    await vi.waitFor(() => expect(h.action).toHaveBeenCalled());
+    let settled = false;
+    void settledSends(OWNER, NOTE_A).then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+    answer(ok("T1"));
+    await sending;
+    await settledSends(OWNER, NOTE_A);
+    expect(settled).toBe(true);
   });
 });
