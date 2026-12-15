@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { TripCard } from "@/lib/trips/dashboard-model";
-import { formatKm } from "@/lib/trips/format";
+import { formatKm, formatStayDays } from "@/lib/trips/format";
 import type { Audience } from "@/components/shell/menu";
 import { Avatars, plural, StageChip, tripHref, VisitPips } from "./bits";
 
@@ -74,7 +74,10 @@ function Route({ card, audience }: { card: TripCard; audience: Audience }) {
       {card.route.map((stop) => (
         <li key={stop.town} className="grid grid-cols-[14px_1fr_auto] items-center gap-2 text-[13px] text-ink-2">
           <span className="h-2 w-2 justify-self-center rounded-full border-2 border-dot bg-card" />
-          <span className="min-w-0 text-ink">{stop.town}</span>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="min-w-0 text-ink">{stop.town}</span>
+            <span className="whitespace-nowrap font-figures text-[11px] text-ink-3">{formatStayDays(stop.days)}</span>
+          </span>
           <span className="text-xs text-ink-3">{plural(stop.nights, "night")}</span>
         </li>
       ))}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, skippedDaysNote, formatShortWhen, formatWhen, tripDays } from "./format";
+import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, skippedDaysNote, formatShortWhen, formatStayDays, formatWeekdayDay, formatWhen, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -72,6 +72,18 @@ describe("formatShortWhen", () => {
 describe("formatDayDate", () => {
   it("reads like Mon, 14 Dec", () => {
     expect(formatDayDate("2026-12-14")).toBe("Mon, 14 Dec");
+  });
+});
+
+describe("formatStayDays", () => {
+  it("gives the weekday and day a stop starts, as a trip card's route shows it", () => {
+    expect(formatWeekdayDay("2026-12-13")).toBe("Sun 13");
+    expect(formatStayDays(["2026-12-13"])).toBe("Sun 13");
+    expect(formatStayDays(["2026-12-15", "2026-12-14"])).toBe("Mon 14");
+  });
+  it("starts again for a town slept in twice, and across a month's end", () => {
+    expect(formatStayDays(["2026-12-13", "2026-12-18"])).toBe("Sun 13 · Fri 18");
+    expect(formatStayDays(["2026-11-30", "2026-12-01"])).toBe("Mon 30");
   });
 });
 

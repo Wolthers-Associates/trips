@@ -73,6 +73,14 @@ describe("Dashboard (cards)", () => {
     expect(cardOf("FWS-AUG26")).toHaveTextContent("Completed");
   });
 
+  it("gives each stop on the route its weekday and day", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    const card = cardOf("JOH-DEC26");
+    expect(within(card).getByText("Guaxupé").nextSibling).toHaveTextContent("Sun 13");
+    expect(within(card).getByText("Varginha").nextSibling).toHaveTextContent("Tue 15");
+    expect(within(card).getByText("Carmo de Minas").nextSibling).toHaveTextContent("Wed 16");
+  });
+
   it("keeps the strip wording readable where the fill ends", () => {
     render(<Dashboard current={current} past={past} initialView="cards" />);
     // Dark text on the bare strip, and a white copy clipped to the fill, which screen readers skip.

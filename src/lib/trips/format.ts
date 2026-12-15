@@ -27,6 +27,21 @@ export function formatShortDate(day: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** "Mon 14": the weekday and the day of the month, as a trip card's route shows a stop. */
+export function formatWeekdayDay(day: string): string {
+  const d = utcDate(day);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()}`;
+}
+
+/** The day a stop starts, "Mon 14", once for each stretch of nights in a row: "Sun 13 · Fri 18" for a town slept in twice. */
+export function formatStayDays(days: string[]): string {
+  const sorted = [...days].sort();
+  return sorted
+    .filter((day, i) => i === 0 || utcDate(day).getTime() - utcDate(sorted[i - 1]).getTime() !== 86_400_000)
+    .map(formatWeekdayDay)
+    .join(" · ");
+}
+
 /** What Plan route says about the days it left alone, e.g. "Wed 16 Sep has a flight or event, so Plan route left it as it is". */
 export function skippedDaysNote(days: string[]): string {
   const names = days.map(formatShortDate);
