@@ -28,7 +28,7 @@ describe("transcribeLive", () => {
     h.ctor.mockReset();
   });
 
-  it("asks the fast model for JSON, with minimal thinking, not kept by Google, 25 seconds at most and no retry", async () => {
+  it("asks the fast model for JSON, with low thinking, not kept by Google, 25 seconds at most and no retry", async () => {
     h.create.mockResolvedValue({ output_text: JSON.stringify(REPLY) });
     await transcribeLive(AUDIO, "audio/mp4", CONTEXT);
     expect(h.ctor).toHaveBeenCalledWith({ apiKey: "k" });
@@ -36,7 +36,8 @@ describe("transcribeLive", () => {
     expect(arg.model).toBe(LIVE_MODEL);
     expect(LIVE_MODEL).toBe("gemini-flash-latest");
     expect(arg.store).toBe(false);
-    expect(arg.generation_config).toEqual({ thinking_level: "minimal" });
+    // Not "minimal": the newest fast models refuse it, and with it every slice.
+    expect(arg.generation_config).toEqual({ thinking_level: "low" });
     expect(arg.response_format.mime_type).toBe("application/json");
     expect(arg.response_format.schema.required).toEqual(["lines", "points"]);
     expect(opts).toEqual({ timeout_ms: 25_000, retries: { strategy: "none" } });
@@ -51,6 +52,11 @@ describe("transcribeLive", () => {
     expect(input[1].text).toContain("Heard just before this slice:\nA colheita atrasou.");
     expect(input[1].text).toContain("Points already suggested:\n- Harvest late in the south.");
     expect(input[2]).toEqual({ type: "audio", data: Buffer.from(AUDIO).toString("base64"), mime_type: "audio/webm" });
+  });
+
+  it("takes any language, and several in one conversation", () => {
+    expect(LIVE_INSTRUCTIONS).toContain("Any language may be spoken, and several in the same conversation");
+    expect(LIVE_INSTRUCTIONS).toContain("in the language it was said in");
   });
 
   it("says so when the note has no sections and nothing came before", async () => {

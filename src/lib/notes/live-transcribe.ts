@@ -11,7 +11,7 @@ const TIMEOUT_MS = 25_000;
 
 export const LIVE_INSTRUCTIONS = [
   "This is a 15-second slice of a meeting between coffee buyers and a coffee supplier, recorded live. Reply in JSON.",
-  '"lines": what is said, word for word, one item per sentence or short turn, in the language spoken (often Portuguese, English or Spanish). Give each line its language as a two-letter code in "lang". For every line not in English, put an English translation in "english"; for English lines, leave "english" empty. Do not summarise or correct. Leave out [inaudible] parts and filler. No speaker names.',
+  '"lines": what is said, word for word, one item per sentence or short turn. Any language may be spoken, and several in the same conversation (often Portuguese, English, Spanish or Chinese): write each line in the language it was said in, and start a new line when the language changes. Give each line its language as a two-letter code in "lang". For every line not in English, put an English translation in "english"; for English lines, leave "english" empty. Do not summarise or correct. Leave out [inaudible] parts and filler. No speaker names.',
   '"points": anything a coffee buyer would want in their meeting notes from this slice (a figure, a price, a volume, a date, a quality remark, a problem, a promise or a next step), each as one short English sentence, under the section of the note it belongs to. Use a section title from the list given, exactly as written; only when none fits, a new title of one to three words. Do not repeat a point already suggested. Most slices have no points: then the list is empty.',
   "The slice may start or end in the middle of a sentence: the lines heard just before it are given so you can follow; do not write them again.",
   "If nobody speaks, both lists are empty.",
@@ -88,7 +88,8 @@ export async function transcribeLive(audio: Uint8Array, mimeType: string, contex
         model: LIVE_MODEL,
         // Google doesn't keep the meeting for later retrieval.
         store: false,
-        generation_config: { thinking_level: "minimal" },
+        // The least thinking this alias takes: the newest fast models refuse "minimal" with a 400.
+        generation_config: { thinking_level: "low" },
         response_format: { type: "text", mime_type: "application/json", schema: SCHEMA },
         input: [
           { type: "text", text: LIVE_INSTRUCTIONS },
