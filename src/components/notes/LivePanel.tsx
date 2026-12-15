@@ -223,7 +223,12 @@ export default function LivePanel({
         {tab === "transcript" && (
           <label className={`flex items-center gap-1.5 text-xs ${tone.dim}`}>
             {PANEL_COPY.into}
-            <select value={into} onChange={(e) => onInto(e.target.value)} className={`rounded-md border px-1.5 py-1 text-xs font-medium ${tone.field} ${NO_ZOOM} ${TAP}`}>
+            {/* Safari takes a height for a picker, not a least height. */}
+            <select
+              value={into}
+              onChange={(e) => onInto(e.target.value)}
+              className={`rounded-md border px-1.5 py-1 text-xs font-medium [@media(hover:none)]:h-11 ${tone.field} ${NO_ZOOM}`}
+            >
               {LIVE_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
                   {l.name}
