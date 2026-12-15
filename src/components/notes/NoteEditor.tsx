@@ -10,7 +10,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Highlight from "@tiptap/extension-highlight";
 import Placeholder from "@tiptap/extension-placeholder";
 import type { NoteDoc } from "@/lib/notes/types";
-import { SectionFold, setFoldNoteId, unfoldBlock } from "./section-fold";
+import { dropNewSections, inNewSection, SectionFold, setFoldNoteId, unfoldBlock, writtenDoc } from "./section-fold";
 import { FILL, NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 // The one editor for notes: writing them, and showing them read-only (so nothing is rendered from raw HTML).
@@ -54,6 +54,9 @@ const BODY = [
   "[&_input[type=checkbox]]:h-4 [&_input[type=checkbox]]:w-4",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left",
   "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
+  // A section started below a folded one, until its title is typed: the words stand after the fold arrow, under the cursor.
+  "[&_h2[data-new-section]]:relative [&_h2[data-new-section]]:before:pointer-events-none [&_h2[data-new-section]]:before:absolute [&_h2[data-new-section]]:before:left-5",
+  "[&_h2[data-new-section]]:before:opacity-40 [&_h2[data-new-section]]:before:content-[attr(data-new-section)]",
 ].join(" ");
 
 type Mark = "bold" | "italic" | "underline" | "highlight" | "heading" | "bullet" | "numbered" | "tick";
@@ -125,7 +128,14 @@ export interface NoteEditorHandle {
   cursorBlock(): number | null;
 }
 
-const cursorBlockOf = (e: Editor): number | null => (e.isDestroyed ? null : e.state.selection.$from.index(0));
+// A new section with nothing in it yet is no block of the note.
+const cursorBlockOf = (e: Editor): number | null => (e.isDestroyed || inNewSection(e) ? null : e.state.selection.$from.index(0));
+
+/** The note as the editor holds it: it keeps an empty line after a last list or title. Given it from the start, adding the line is no change. */
+function withLastLine(doc: NoteDoc): NoteDoc {
+  const last = doc.content?.at(-1);
+  return !last || last.type === "paragraph" ? doc : { ...doc, content: [...doc.content!, { type: "paragraph" }] };
+}
 
 const NOTHING_ACTIVE: Record<Mark, boolean> = { bold: false, italic: false, underline: false, highlight: false, heading: false, bullet: false, numbered: false, tick: false };
 
@@ -170,7 +180,9 @@ export default function NoteEditor({
   const noteIdRef = useRef(noteId);
   noteIdRef.current = noteId;
   const [extensions] = useState(() => noteExtensions(placeholder, () => noteIdRef.current));
-  const [initial] = useState(value);
+  const [initial] = useState(() => (editable ? withLastLine(value) : value));
+  // The note as it was last shown from outside or reported: an update that leaves it the same is no change.
+  const told = useRef<ReturnType<typeof writtenDoc> | null>(null);
   const editorProps = useMemo(
     (): { attributes: Record<string, string> } => ({
       attributes: editable
@@ -192,9 +204,13 @@ export default function NoteEditor({
       content: initial,
       editorProps,
       onUpdate: ({ editor: e }) => {
-        const doc = e.getJSON() as NoteDoc;
-        shown.current = doc;
-        onChangeRef.current?.(doc);
+        const written = writtenDoc(e);
+        if (!told.current?.eq(written)) {
+          told.current = written;
+          const doc = written.toJSON() as NoteDoc;
+          shown.current = doc;
+          onChangeRef.current?.(doc);
+        }
         onCursorRef.current?.(cursorBlockOf(e));
       },
       onSelectionUpdate: ({ editor: e }) => onCursorRef.current?.(cursorBlockOf(e)),
@@ -202,10 +218,13 @@ export default function NoteEditor({
     [],
   );
 
+  if (editor && !told.current) told.current = writtenDoc(editor);
+
   useEffect(() => {
     if (!editor || value === shown.current) return;
     shown.current = value;
     editor.commands.setContent(value, { emitUpdate: false });
+    told.current = writtenDoc(editor);
   }, [editor, value]);
 
   useEffect(() => {
@@ -223,6 +242,7 @@ export default function NoteEditor({
         // Through the editor's own update, so the caller hears of it as of any typing and keeps it the same way. A
         // read-only editor (the screen is closing) changes nothing; the same document is no step on the Undo list.
         if (!editor || editor.isDestroyed || !editor.isEditable) return;
+        dropNewSections(editor);
         const current = editor.getJSON() as NoteDoc;
         const next = typeof change === "function" ? change(current) : change;
         if (JSON.stringify(current) === JSON.stringify(next)) return;
@@ -237,6 +257,7 @@ export default function NoteEditor({
       },
       goToBlock(index) {
         if (!editor || editor.isDestroyed) return;
+        dropNewSections(editor);
         const { doc } = editor.state;
         if (index < 0 || index >= doc.childCount) return;
         // A jump into a folded section opens it first, so there is something to land on.

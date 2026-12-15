@@ -1,5 +1,6 @@
 import { Extension, type Editor } from "@tiptap/react";
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Fragment } from "@tiptap/pm/model";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { sectionsOf, type Section } from "@/lib/notes/sections";
 import type { NoteDoc } from "@/lib/notes/types";
@@ -55,11 +56,16 @@ interface FoldState {
   noteId: string | null;
   folded: Set<string>;
   placed: Placed[];
+  /** Where the headings of the sections started here (startSection) are, for as long as they are in the document. */
+  started: number[];
+  /** The started sections with nothing in them: shown as an empty line to write in, and no part of the note yet. */
+  blank: Placed[];
   decorations: DecorationSet;
 }
 
 type Msg =
   | { toggle: string; fold: boolean }
+  | { start: number }
   | { unfold: string[] }
   | { unfoldBlock: number }
   | { noteId: string | null };
@@ -108,12 +114,62 @@ function place(doc: EditorState["doc"]): Placed[] {
   });
 }
 
+type Doc = EditorState["doc"];
+
+/** The sections among `started` that hold nothing: no title, and only empty lines under it. */
+function blankOf(doc: Doc, placed: Placed[], started: number[]): Placed[] {
+  if (!started.length) return [];
+  const empty = (b: number) => doc.child(b).content.size === 0;
+  return placed.filter((p) => started.includes(p.heading) && empty(p.block) && p.blocks.every((b) => doc.child(b).type.name === "paragraph" && empty(b)));
+}
+
+/**
+ * What goes with a blank section, as block indexes [from, to): all of it. At the end of the note an empty line stays
+ * when what comes before isn't a line of text, as the editor keeps one after the last block.
+ */
+function blankBlocks(doc: Doc, p: Placed): [number, number] {
+  const to = p.block + 1 + p.blocks.length;
+  const keepsLast = to === doc.childCount && p.blocks.length > 0 && p.block > 0 && doc.child(p.block - 1).type.name !== "paragraph";
+  return [p.block, keepsLast ? to - 1 : to];
+}
+
+/** Takes the blank sections out, as no step on the Undo list. */
+function withoutBlank(state: EditorState, blank: Placed[]): Transaction {
+  const tr = state.tr;
+  for (const p of [...blank].reverse()) {
+    const [first, last] = blankBlocks(state.doc, p);
+    let size = 0;
+    for (let b = first; b < last; b++) size += state.doc.child(b).nodeSize;
+    tr.delete(p.heading, p.heading + size);
+  }
+  return tr.setMeta("addToHistory", false);
+}
+
+const isInside = (selection: Selection, p: Placed) => selection.from > p.heading && selection.to < p.to;
+
+/**
+ * A new section right after section `p`, which stays as it is: an empty level-2 heading with the cursor in it, so the
+ * next thing typed is its title. Until then it is no part of the note (writtenDoc) and it goes when the cursor leaves.
+ */
+function startSection(state: EditorState, p: Placed): Transaction {
+  const tr = state.tr.insert(p.to, state.schema.nodes.heading.create({ level: 2 }));
+  return tr
+    .setSelection(TextSelection.create(tr.doc, p.to + 1))
+    .setMeta(KEY, { start: p.to } satisfies Msg)
+    .setMeta("addToHistory", false)
+    .scrollIntoView();
+}
+
+/** The cursor, back in a blank section's empty title. */
+const backInto = (state: EditorState, p: Placed) => state.tr.setSelection(TextSelection.create(state.doc, p.heading + 1)).setMeta("addToHistory", false);
+
 const CHEVRON =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
 function toggleSection(view: EditorView, id: string, fold: boolean) {
   const st = KEY.getState(view.state);
-  if (!st) return;
+  // A section with nothing in it yet has nothing to fold.
+  if (!st || st.blank.some((p) => p.id === id)) return;
   const tr = view.state.tr.setMeta(KEY, { toggle: id, fold } satisfies Msg).setMeta("addToHistory", false);
   const target = st.placed.find((p) => p.id === id);
   const { from, to } = view.state.selection;
@@ -148,8 +204,11 @@ function foldButton(view: EditorView, id: string, folded: boolean): HTMLElement 
   return b;
 }
 
-function build(doc: EditorState["doc"], placed: Placed[], folded: Set<string>): DecorationSet {
-  const list: Decoration[] = [];
+/** What an empty new section's line says (NoteEditor's style draws it). */
+const NEW_SECTION = "New section";
+
+function build(doc: Doc, placed: Placed[], folded: Set<string>, blank: Placed[]): DecorationSet {
+  const list: Decoration[] = blank.map((p) => Decoration.node(p.heading, p.headingEnd + 1, { "data-new-section": NEW_SECTION }));
   for (const p of placed) {
     const isFolded = folded.has(p.id);
     list.push(
@@ -175,7 +234,24 @@ function build(doc: EditorState["doc"], placed: Placed[], folded: Set<string>): 
 function initial(doc: EditorState["doc"], noteId: string | null): FoldState {
   const placed = place(doc);
   const folded = noteId ? readFolded(noteId) : new Set<string>();
-  return { noteId, folded, placed, decorations: noteId ? build(doc, placed, folded) : DecorationSet.empty };
+  return { noteId, folded, placed, started: [], blank: [], decorations: noteId ? build(doc, placed, folded, []) : DecorationSet.empty };
+}
+
+/** How long after a tap below a folded section the system may still move the cursor for it. */
+const TAP_SETTLES_MS = 400;
+
+/** Takes the blank sections out; a cursor in one goes to the end of what is shown before it. */
+function dropBlank(view: EditorView): void {
+  const st = KEY.getState(view.state);
+  if (!st?.blank.length) return;
+  const tr = withoutBlank(view.state, st.blank);
+  const from = st.blank.find((p) => isInside(view.state.selection, p));
+  if (from) {
+    const before = st.placed.filter((p) => p.heading < from.heading).at(-1);
+    const at = before && st.folded.has(before.id) ? TextSelection.create(tr.doc, before.headingEnd) : Selection.near(tr.doc.resolve(tr.mapping.map(from.heading, -1)), -1);
+    tr.setSelection(at);
+  }
+  view.dispatch(tr);
 }
 
 /** TipTap extension: a fold button on each level-2 heading, and the blocks of a folded section hidden. Inert without a noteId. */
@@ -183,6 +259,9 @@ export function SectionFold(opts: { noteId: string | null; /** The id as it is n
   return Extension.create({
     name: "sectionFold",
     addProseMirrorPlugins() {
+      // When a tap last started a section. An iPad may move the cursor for that same tap too, a moment after the page has
+      // handled it, to the nearest text it finds: for TAP_SETTLES_MS such a move is undone.
+      let tapped = 0;
       return [
         new Plugin<FoldState>({
           key: KEY,
@@ -192,8 +271,17 @@ export function SectionFold(opts: { noteId: string | null; /** The id as it is n
               const msg = tr.getMeta(KEY) as Msg | undefined;
               let { noteId, folded } = prev;
               let placed = prev.placed;
+              let { started, blank } = prev;
               const docChanged = tr.docChanged;
-              if (docChanged) placed = place(next.doc);
+              if (docChanged) {
+                placed = place(next.doc);
+                if (started.length) {
+                  const kept = started.map((pos) => tr.mapping.mapResult(pos, 1)).filter((r) => !r.deletedAfter);
+                  started = kept.map((r) => r.pos).filter((pos) => placed.some((p) => p.heading === pos));
+                }
+                if (msg && "start" in msg) started = [...started, msg.start];
+                blank = blankOf(next.doc, placed, started);
+              }
               if (msg && "noteId" in msg && msg.noteId !== noteId) {
                 // The same note re-keyed by the server keeps what is folded here and moves it. An editor with nothing folded has
                 // nothing to move: it shows what is stored under the new id.
@@ -223,20 +311,63 @@ export function SectionFold(opts: { noteId: string | null; /** The id as it is n
                 const gone = [...folded].filter((id) => was.has(id) && !now.has(id));
                 if (gone.length) folded = new Set([...folded].filter((id) => !gone.includes(id)));
               }
-              if (!noteId) return { noteId, folded, placed, decorations: DecorationSet.empty };
+              if (!noteId) return { noteId, folded, placed, started, blank, decorations: DecorationSet.empty };
               if (!docChanged && folded === prev.folded && noteId === prev.noteId) return prev;
-              return { noteId, folded, placed, decorations: build(next.doc, placed, folded) };
+              return { noteId, folded, placed, started, blank, decorations: build(next.doc, placed, folded, blank) };
             },
           },
           props: {
             decorations: (state) => KEY.getState(state)?.decorations ?? null,
+            handleDOMEvents: {
+              // A click below a folded last section writes below it. Left to the browser, the cursor would go to the end of
+              // the folded title, where typing changes the title and opens the section.
+              mousedown(view, event) {
+                tapped = 0;
+                const st = KEY.getState(view.state);
+                const last = st?.placed.at(-1);
+                if (!st?.noteId || !last || !view.editable || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+                const blank = st.blank.find((p) => p.id === last.id);
+                if (!blank && !st.folded.has(last.id)) return false;
+                const line = view.nodeDOM(last.heading);
+                if (!(line instanceof HTMLElement) || event.clientY <= line.getBoundingClientRect().bottom) return false;
+                event.preventDefault();
+                tapped = Date.now();
+                view.dispatch(blank ? backInto(view.state, blank) : startSection(view.state, last));
+                view.focus();
+                return true;
+              },
+            },
+            handleKeyDown(view, event) {
+              tapped = 0;
+              const st = KEY.getState(view.state);
+              const { selection } = view.state;
+              if (!st?.noteId || !view.editable || !selection.empty || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+              const blank = st.blank.find((p) => p.headingEnd === selection.from);
+              if (blank) {
+                // The empty line waits for its title; Backspace takes it away again.
+                if (event.key === "Backspace") dropBlank(view);
+                return event.key === "Enter" || event.key === "Backspace";
+              }
+              // Enter at the end of a folded title writes below the section, not among the text it hides.
+              const folded = event.key === "Enter" && st.placed.find((p) => p.headingEnd === selection.from && st.folded.has(p.id));
+              if (!folded) return false;
+              view.dispatch(startSection(view.state, folded));
+              return true;
+            },
           },
           // A cursor among hidden blocks never stays. One that was put there (an arrow key, a new block, a jump) opens
           // their section, and so does a block added to a folded section (Enter at the end of its heading makes one). One that only ended up there (a whole-document replace keeps its place at the end) goes to the
           // end of the section's heading, so a section that was moved stays folded.
           appendTransaction(trs, old, next) {
             const st = KEY.getState(next);
-            if (!st || st.folded.size === 0) return null;
+            if (!st) return null;
+            // A section started here and left with nothing in it goes.
+            const left = st.blank.filter((p) => !isInside(next.selection, p));
+            if (left.length) {
+              if (Date.now() - tapped < TAP_SETTLES_MS && !trs.some((t) => t.docChanged)) return backInto(next, left[left.length - 1]);
+              return withoutBlank(next, left);
+            }
+            if (st.folded.size === 0) return null;
             // An edit that reaches into a folded section (a join from the heading below, a delete across it) opens it, so
             // nothing is changed out of sight. A fold toggle, a rename and a whole-document replace are not such edits.
             const touched = reached(trs, old, st);
@@ -247,6 +378,8 @@ export function SectionFold(opts: { noteId: string | null; /** The id as it is n
             if (!hit) return null;
             const before = KEY.getState(old)?.placed.find((p) => p.id === hit.id);
             const grew = !!before && before.blocks.length < hit.blocks.length;
+            // A tap can't be meant for text that isn't shown: it was below the section, and writes there.
+            if (!grew && trs.some((t) => t.getMeta("pointer")) && !trs.some((t) => t.docChanged)) return startSection(next, hit);
             if (grew || trs.some((t) => t.selectionSet)) return next.tr.setMeta(KEY, { unfold: [hit.id] } satisfies Msg).setMeta("addToHistory", false);
             return next.tr.setSelection(TextSelection.create(next.doc, hit.headingEnd)).setMeta("addToHistory", false);
           },
@@ -284,4 +417,22 @@ export function setFoldNoteId(editor: Editor, noteId: string | null): void {
 export function unfoldBlock(editor: Editor, index: number): void {
   if (editor.isDestroyed || !KEY.getState(editor.state)?.folded.size) return;
   editor.view.dispatch(editor.state.tr.setMeta(KEY, { unfoldBlock: index } satisfies Msg).setMeta("addToHistory", false));
+}
+
+/** The note as written: the document without a section that was started and has nothing in it yet. */
+export function writtenDoc(editor: Editor): Doc {
+  const { doc } = editor.state;
+  const blank = KEY.getState(editor.state)?.blank ?? [];
+  if (!blank.length) return doc;
+  const out = blank.map((p) => blankBlocks(doc, p));
+  const blocks = Array.from({ length: doc.childCount }, (_, b) => b).filter((b) => !out.some(([from, to]) => b >= from && b < to));
+  return doc.copy(Fragment.from(blocks.map((b) => doc.child(b))));
+}
+
+/** Whether the cursor is in a section that was started and has nothing in it yet. */
+export const inNewSection = (editor: Editor): boolean => KEY.getState(editor.state)?.blank.some((p) => isInside(editor.state.selection, p)) ?? false;
+
+/** Before the page itself changes the note or jumps in it: an empty new section goes, so blocks count as they do in writtenDoc. */
+export function dropNewSections(editor: Editor): void {
+  if (!editor.isDestroyed) dropBlank(editor.view);
 }

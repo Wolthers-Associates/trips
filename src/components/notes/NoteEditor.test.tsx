@@ -394,3 +394,82 @@ describe("NoteEditor folding", () => {
     expect(foldButtons()).toHaveLength(0);
   });
 });
+
+describe("NoteEditor, a note opened to write and only looked at", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  const ticks: NoteDoc = { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [p("Send samples")] }] };
+  const foldLast = () => fireEvent.click(screen.getAllByRole("button", { name: "Fold section" }).at(-1)!);
+  /** A press below everything the note shows (jsdom lays nothing out: every title is at 0). */
+  function pressBelow() {
+    vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    vi.spyOn(view() as { posAtCoords(): unknown }, "posAtCoords").mockReturnValue(null);
+    fireEvent.mouseDown(box(), { button: 0, clientY: 500 });
+  }
+  const view = () => (inner().editor as unknown as { view: unknown }).view;
+  const type = (text: string) => {
+    const e = inner().editor as unknown as { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(t: string): unknown } } };
+    act(() => e.view.dispatch(e.state.tr.insertText(text)));
+  };
+
+  it("placing the cursor or folding says nothing, though the note ends in a list or a title", () => {
+    for (const note of [doc(h2("Next steps"), ticks), doc(p("Lead"), h2("Next steps"))]) {
+      const onChange = vi.fn();
+      const { unmount } = render(<NoteEditor editable value={note} onChange={onChange} noteId="look" />);
+      act(() => void inner().editor.commands.setTextSelection(2));
+      foldLast();
+      expect(onChange).not.toHaveBeenCalled();
+      unmount();
+      localStorage.clear();
+    }
+  });
+
+  it("a click below a folded last section says nothing until something is typed; then the new section is in the note", () => {
+    const onChange = vi.fn();
+    const onCursor = vi.fn();
+    render(<NoteEditor editable value={doc(h2("Next steps"), ticks)} onChange={onChange} onCursor={onCursor} noteId="below" />);
+    foldLast();
+    pressBelow();
+    expect(document.querySelector("[data-new-section]")).not.toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    // It is in no section of the note.
+    expect(onCursor).toHaveBeenLastCalledWith(null);
+    type("Buyers");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lastDoc(onChange).content!.filter((b) => b.type === "heading").map((b) => b.content?.[0].text)).toEqual(["Next steps", "Buyers"]);
+    expect(onCursor).not.toHaveBeenLastCalledWith(null);
+  });
+
+  it("the empty line is drawn with its words, over nothing that can be copied", () => {
+    render(<NoteEditor editable value={doc(h2("Next steps"), ticks)} onChange={vi.fn()} noteId="below" />);
+    expect(box().className).toContain("[&_h2[data-new-section]]:before:content-[attr(data-new-section)]");
+  });
+
+  it("goToBlock and replaceDoc count and work without the empty line", () => {
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const handle = createRef<NoteEditorHandle>();
+    const onChange = vi.fn();
+    render(<NoteEditor editable value={doc(h2("Next steps"), p("Send samples"))} onChange={onChange} handleRef={handle} noteId="below" />);
+    foldLast();
+    pressBelow();
+    expect(handle.current!.cursorBlock()).toBeNull();
+    act(() => handle.current!.goToBlock(0));
+    expect(document.querySelector("[data-new-section]")).toBeNull();
+    pressBelow();
+    let seen: NoteDoc | null = null;
+    let at: number | null = -1;
+    act(() =>
+      handle.current!.replaceDoc((current) => {
+        seen = current;
+        at = handle.current!.cursorBlock();
+        return { ...current, content: [...current.content!, h2("Crop"), p("x")] };
+      }),
+    );
+    expect(seen).toEqual(doc(h2("Next steps"), p("Send samples")));
+    expect(at).toBe(0);
+    expect(lastDoc(onChange)).toEqual(doc(h2("Next steps"), p("Send samples"), h2("Crop"), p("x")));
+  });
+});

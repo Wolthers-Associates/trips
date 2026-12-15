@@ -73,7 +73,7 @@ function useUnsentNotes(owner: string | null, itemId: string): StoredNote[] {
 // meeting anchor (lib/notes/anchor.ts), the Meetings section of one day on the trip page, the same in every other way.
 // It keeps its own list, and after every change reloads it from GET /api/visit-notes, so both surfaces
 // work the same way. A reload that fails keeps the list it has. Notes are listed as rows; a note opens on the
-// full-screen note screen: read (every row) or written (a new note, or Edit on one you may edit). Notes and recordings kept
+// full-screen note screen: written (a new note, or one you may edit) or read (the rest). Notes and recordings kept
 // on this device for this visit are sent from here and counted under the list.
 export default function VisitNotes({
   itemId,
@@ -229,10 +229,10 @@ export default function VisitNotes({
     setOpen({ mode: "write", id: null });
   }
 
-  // Every row opens the reader; the writer opens from its Edit.
+  // A note you may edit opens to be written; the rest open to be read.
   function openRow(n: VisitNote) {
     setWriterId(null);
-    setOpen({ mode: "read", id: n.id });
+    setOpen({ mode: writable && n.canEdit ? "write" : "read", id: n.id });
   }
 
   function edit(id: string) {

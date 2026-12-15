@@ -17,7 +17,8 @@ import SectionList from "./SectionList";
 import { TAP, TONES, type NotesSurface } from "./tone";
 import { useWide } from "./useWide";
 
-// A note read on the note screen, which every row opens: the company and the visit's time with who wrote it, Edit for
+// A note read on the note screen, which the row of a note you can't edit opens (one you can opens in the writer; Edit
+// is for one that became yours to edit while it was open): the company and the visit's time with who wrote it, Edit for
 // whoever may, and More (Crop estimate for staff, Delete for whoever may). Below: the note as it was saved, its photos
 // and its recordings. What this device has typed and not sent yet is the writer's to show, so this reads the server's
 // note. The crop estimate box opens in a panel at the top of the body, on any note; staff only (no `crop`, no box).

@@ -103,8 +103,6 @@ const rows = () => within(screen.getByRole("region", { name: "Notes" })).getAllB
 const row = (name: string | RegExp) => screen.getByRole("button", { name });
 const noteScreen = () => screen.getByRole("dialog", { name: "Note on Cooxupé" });
 const section = () => screen.getByRole("region", { name: "Notes" });
-/** The reader a row opened; Edit there opens the writer. */
-const edit = () => fireEvent.click(within(noteScreen()).getByRole("button", { name: "Edit" }));
 const more = () => fireEvent.click(within(noteScreen()).getByRole("button", { name: "More" }));
 const pick = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
 const anId = expect.stringMatching(UUID_RE);
@@ -280,17 +278,17 @@ describe("VisitNotes: the list", () => {
 });
 
 describe("VisitNotes: opening a note", () => {
-  it("every row opens the reader; Edit, for a note you can edit, opens the writer with its text, and Close returns focus to the row", async () => {
+  it("a note you can edit opens ready to write, with its text and no keyboard brought up, and Close returns focus to the row; someone else's opens to read", async () => {
     listDefault = { notes: [MINE, NEWER], canWrite: true };
     show({ initial: [MINE, NEWER] });
     const mineRow = row(/^Note by Daniel/);
     mineRow.focus();
     fireEvent.click(mineRow);
-    expect(within(noteScreen()).getByText("Text of mine")).toBeInTheDocument();
-    expect(within(noteScreen()).queryByRole("textbox", { name: "Note" })).toBeNull();
-    edit();
     const box = await screen.findByRole("textbox", { name: "Note" });
     expect(noteScreen()).toContainElement(box);
+    expect(within(noteScreen()).queryByRole("button", { name: "Edit" })).toBeNull();
+    // The cursor, and a phone's keyboard with it, comes with the first tap in the text.
+    expect(noteScreen()).toHaveFocus();
     expect(box).toHaveTextContent("Text of mine");
     expect(within(noteScreen()).getByRole("button", { name: "Done" })).toBeInTheDocument();
     // Nothing of it in the Notes section: the list stays as it was.
@@ -421,7 +419,6 @@ describe("VisitNotes: opening a note", () => {
     await keepNote(kept());
     show({ initial: [note(PLANNED, { content: doc(), text: "", mine: true, canEdit: true, canDelete: true, recordings: [serverPart()] })] });
     fireEvent.click(row(/^Note by Someone/));
-    edit();
     expect(await screen.findByRole("textbox", { name: "Note" })).toHaveTextContent("Typed offline");
     expect(await within(noteScreen()).findByLabelText("Recording")).toBeInTheDocument();
   });
@@ -712,7 +709,7 @@ describe("VisitNotes: crop estimates (staff)", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("offers Crop estimate in More on a note opened to read, to staff only, and opens the box", () => {
+  it("offers Crop estimate in More on someone else's note, to staff only, and opens the box", () => {
     const view = show({ initial: [NEWER], crop: STAFF_VISIT });
     fireEvent.click(row(/^Note by Bob/));
     expect(within(noteScreen()).queryByRole("region", { name: /Crop estimate/ })).toBeNull();
@@ -730,7 +727,6 @@ describe("VisitNotes: crop estimates (staff)", () => {
     const saved = note("n-new", { template: "crop-report", mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z" });
     show({ initial: [saved], crop: STAFF_VISIT });
     fireEvent.click(row(/^Note by Someone/));
-    edit();
     await screen.findByRole("textbox", { name: "Note" });
     const dialog = noteScreen();
     expect(within(dialog).getByRole("region", { name: "Crop estimate from Cooxupé Santos" })).toBeInTheDocument();
@@ -738,12 +734,10 @@ describe("VisitNotes: crop estimates (staff)", () => {
     expect(within(dialog).getByRole("group", { name: "Crop" })).toHaveTextContent("26/2727/28");
   });
 
-  it("the writer's More has Crop estimate too, and a sent estimate shows its line in both screens", async () => {
+  it("the writer's More has Crop estimate too, and a sent estimate shows its line there", async () => {
     const sent = note("sent", { mine: true, canEdit: true, canDelete: true, createdAt: "2026-12-14T13:00:00Z", cropEstimate: { crop: "26/27", arabica: 4.2, conilon: null, addedAt: "2026-12-14T17:00:00Z" } });
     show({ initial: [sent], crop: STAFF_VISIT });
     fireEvent.click(row(/^Note by Someone/));
-    expect(within(noteScreen()).getByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
-    edit();
     await screen.findByRole("textbox", { name: "Note" });
     expect(within(noteScreen()).getByText("Added to crop estimates · 14 Dec 2026")).toBeInTheDocument();
     more();
