@@ -54,9 +54,9 @@ const BODY = [
   "[&_input[type=checkbox]]:h-4 [&_input[type=checkbox]]:w-4",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left",
   "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
-  // A section started below a folded one, until its title is typed: the words stand after the fold arrow, under the cursor.
-  "[&_h2[data-new-section]]:relative [&_h2[data-new-section]]:before:pointer-events-none [&_h2[data-new-section]]:before:absolute [&_h2[data-new-section]]:before:left-5",
-  "[&_h2[data-new-section]]:before:opacity-40 [&_h2[data-new-section]]:before:content-[attr(data-new-section)]",
+  // A section's title while it is empty, in a note being written: "New section" after the fold arrow, where the typing goes.
+  "[&[contenteditable=true]_h2[data-new-section]]:relative [&[contenteditable=true]_h2[data-new-section]]:before:pointer-events-none [&[contenteditable=true]_h2[data-new-section]]:before:absolute",
+  "[&[contenteditable=true]_h2[data-new-section]]:before:left-5 [&[contenteditable=true]_h2[data-new-section]]:before:opacity-40 [&[contenteditable=true]_h2[data-new-section]]:before:content-[attr(data-new-section)]",
 ].join(" ");
 
 type Mark = "bold" | "italic" | "underline" | "highlight" | "heading" | "bullet" | "numbered" | "tick";

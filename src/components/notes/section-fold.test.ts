@@ -501,8 +501,9 @@ describe("a new section below a folded one", () => {
     expect(buttons(e)[1]).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("an empty section the writer made otherwise is theirs: it stays", () => {
+  it("an empty section the writer made otherwise is theirs: it stays, and its title says the same", () => {
     const e = make("n1", doc(p("Lead"), h2("Quality"), p("Screen 17"), { type: "heading", attrs: { level: 2 } }, p("x")));
+    expect(e.view.dom.querySelectorAll("[data-new-section]")).toHaveLength(1);
     e.commands.setTextSelection(27);
     e.commands.setTextSelection(3);
     expect(titles(e)).toEqual(["Quality", ""]);

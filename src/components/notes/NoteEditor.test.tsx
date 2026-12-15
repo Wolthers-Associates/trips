@@ -443,9 +443,9 @@ describe("NoteEditor, a note opened to write and only looked at", () => {
     expect(onCursor).not.toHaveBeenLastCalledWith(null);
   });
 
-  it("the empty line is drawn with its words, over nothing that can be copied", () => {
+  it("an empty title is drawn with its words, as no text of the note", () => {
     render(<NoteEditor editable value={doc(h2("Next steps"), ticks)} onChange={vi.fn()} noteId="below" />);
-    expect(box().className).toContain("[&_h2[data-new-section]]:before:content-[attr(data-new-section)]");
+    expect(box().className).toContain("[&[contenteditable=true]_h2[data-new-section]]:before:content-[attr(data-new-section)]");
   });
 
   it("goToBlock and replaceDoc count and work without the empty line", () => {

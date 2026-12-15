@@ -204,13 +204,14 @@ function foldButton(view: EditorView, id: string, folded: boolean): HTMLElement 
   return b;
 }
 
-/** What an empty new section's line says (NoteEditor's style draws it). */
+/** What a section's empty title says while a note is written (the editor's style draws it). */
 const NEW_SECTION = "New section";
 
-function build(doc: Doc, placed: Placed[], folded: Set<string>, blank: Placed[]): DecorationSet {
-  const list: Decoration[] = blank.map((p) => Decoration.node(p.heading, p.headingEnd + 1, { "data-new-section": NEW_SECTION }));
+function build(doc: Doc, placed: Placed[], folded: Set<string>): DecorationSet {
+  const list: Decoration[] = [];
   for (const p of placed) {
     const isFolded = folded.has(p.id);
+    if (doc.child(p.block).content.size === 0) list.push(Decoration.node(p.heading, p.headingEnd + 1, { "data-new-section": NEW_SECTION }));
     list.push(
       Decoration.widget(p.heading + 1, (view) => foldButton(view, p.id, isFolded), {
         side: -1,
@@ -234,7 +235,7 @@ function build(doc: Doc, placed: Placed[], folded: Set<string>, blank: Placed[])
 function initial(doc: EditorState["doc"], noteId: string | null): FoldState {
   const placed = place(doc);
   const folded = noteId ? readFolded(noteId) : new Set<string>();
-  return { noteId, folded, placed, started: [], blank: [], decorations: noteId ? build(doc, placed, folded, []) : DecorationSet.empty };
+  return { noteId, folded, placed, started: [], blank: [], decorations: noteId ? build(doc, placed, folded) : DecorationSet.empty };
 }
 
 /** How long after a tap below a folded section the system may still move the cursor for it. */
@@ -313,7 +314,7 @@ export function SectionFold(opts: { noteId: string | null; /** The id as it is n
               }
               if (!noteId) return { noteId, folded, placed, started, blank, decorations: DecorationSet.empty };
               if (!docChanged && folded === prev.folded && noteId === prev.noteId) return prev;
-              return { noteId, folded, placed, started, blank, decorations: build(next.doc, placed, folded, blank) };
+              return { noteId, folded, placed, started, blank, decorations: build(next.doc, placed, folded) };
             },
           },
           props: {
