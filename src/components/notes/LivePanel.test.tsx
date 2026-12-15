@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as format from "@/lib/notes/format";
 import type { LiveLine } from "@/lib/notes/live-lines";
 import type { LivePoint } from "@/lib/notes/live-store";
 import type { LiveStatus, Source } from "@/lib/notes/live-text";
 import { LIVE_COPY } from "@/lib/notes/use-live-transcript";
+vi.mock("@/lib/notes/format", { spy: true });
 import LivePanel, { groupPoints, liveFoldKey, PANEL_COPY } from "./LivePanel";
 
 const AT = Date.parse("2027-07-09T13:00:00Z"); // 10:00 in São Paulo
@@ -97,6 +99,24 @@ describe("LivePanel", () => {
     const rows = [...container.querySelectorAll("li")];
     expect(rows.map((li) => li.className.includes("border-t"))).toEqual([false, false, true]);
     expect(rows[2]).toHaveTextContent("10:00 · Speaker 1 · Portuguese");
+  });
+
+  it("with hours of text, a new word touches only its own line", () => {
+    const many = Array.from({ length: 500 }, (_, i) => line(`l${i}`, { speaker: String(i % 2) }));
+    const lines = changing(many);
+    const { container } = show({ lines });
+    expect([...container.querySelectorAll("li")].map((li) => li.querySelectorAll("p")[1]?.textContent)).toEqual(many.map((l) => l.text));
+    vi.mocked(format.formatNoteTime).mockClear();
+    lines.set([...many.slice(0, -1), { ...many[499], pending: " more" }]);
+    expect(container.querySelectorAll("li")[499]).toHaveTextContent("l499 more");
+    expect(vi.mocked(format.formatNoteTime).mock.calls.length).toBeLessThan(5);
+  });
+
+  it("goes on from one block of lines to the next as if there were none", () => {
+    const { container } = show({ lines: Array.from({ length: 90 }, (_, i) => line(`l${i}`, { run: i < 40 ? "r1" : "r2" })) });
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows.flatMap((li, i) => (li.querySelectorAll("p").length > 1 ? [i] : []))).toEqual([0, 40]);
+    expect(rows.flatMap((li, i) => (li.className.includes("border-t") ? [i] : []))).toEqual([40]);
   });
 
   it("says nothing of a speaker or a language it doesn't know", () => {

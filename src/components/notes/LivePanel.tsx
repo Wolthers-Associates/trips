@@ -84,23 +84,24 @@ export function groupPoints(points: LivePoint[], sections: string[]): { section:
   return [...groups.values()].sort((a, b) => order(a.section) - order(b.section));
 }
 
-/** Over a line: when, who and in what language, whenever one of them changes. Null under the line it goes on from. */
-function headOf(l: LiveLine, before: LiveLine | undefined, timeZone: string): string | null {
-  const at = clock(l.at, timeZone);
-  const same = before && before.run === l.run && before.speaker === l.speaker && before.lang === l.lang && clock(before.at, timeZone) === at;
-  if (same) return null;
-  return [at, l.speaker && `Speaker ${l.speaker}`, l.lang !== "und" && languageName(l.lang)].filter(Boolean).join(" · ");
-}
+const minute = (at: number) => Math.floor(at / 60_000);
+
+/** A line says when, who and in what language, unless it goes on from the one before it in all three. */
+const isHeaded = (l: LiveLine, before: LiveLine | undefined) =>
+  !before || before.run !== l.run || before.speaker !== l.speaker || before.lang !== l.lang || minute(before.at) !== minute(l.at);
+
+const headOf = (l: LiveLine, timeZone: string) =>
+  [clock(l.at, timeZone), l.speaker && `Speaker ${l.speaker}`, l.lang !== "und" && languageName(l.lang)].filter(Boolean).join(" · ");
 
 // One line said, with its translation under it, the part that is read. Words that may still change are lighter. Drawn
 // again only when the line itself changed: the panel gets new words several times a second.
-const Line = memo(function Line({ line: l, head, first, surface }: { line: LiveLine; head: string | null; first: boolean; surface: NotesSurface }) {
+const Line = memo(function Line({ line: l, headed, first, timeZone, surface }: { line: LiveLine; headed: boolean; first: boolean; timeZone: string; surface: NotesSurface }) {
   const tone = TONES[surface];
   const translated = l.translation + l.pendingTranslation;
   const own = l.lang === l.into;
   return (
     <li className={`text-sm leading-snug ${first ? `border-t pt-2 ${tone.line}` : ""}`}>
-      {head && <p className={`mb-0.5 text-[11px] tabular-nums ${tone.dim}`}>{head}</p>}
+      {headed && <p className={`mb-0.5 text-[11px] tabular-nums ${tone.dim}`}>{headOf(l, timeZone)}</p>}
       <p lang={l.lang === "und" ? undefined : l.lang} className={own ? tone.ink : tone.ink2}>
         {l.text}
         {l.pending && <span className={tone.dim}>{l.pending}</span>}
@@ -116,15 +117,34 @@ const Line = memo(function Line({ line: l, head, first, surface }: { line: LiveL
   );
 });
 
+const BLOCK = 40;
+
+// A few lines together, passed over as one when none of them changed: after three hours there are some 2,000 lines,
+// and looking at each again for every new word would be too slow on an iPad.
+const Block = memo(
+  function Block({ lines, before, surface, timeZone }: { lines: LiveLine[]; before: LiveLine | undefined; surface: NotesSurface; timeZone: string }) {
+    return (
+      <ol className="space-y-2">
+        {lines.map((l, i) => {
+          const last = i > 0 ? lines[i - 1] : before;
+          // The speakers are numbered anew in each stream, so a thin line marks where the next one begins.
+          return <Line key={l.id} line={l} headed={isHeaded(l, last)} first={!!last && last.run !== l.run} surface={surface} timeZone={timeZone} />;
+        })}
+      </ol>
+    );
+  },
+  (a, b) =>
+    a.before === b.before && a.surface === b.surface && a.timeZone === b.timeZone && a.lines.length === b.lines.length && a.lines.every((l, i) => l === b.lines[i]),
+);
+
 function Transcript({ lines, surface, timeZone }: { lines: LiveLine[]; surface: NotesSurface; timeZone: string }) {
   if (lines.length === 0) return <p className={`text-xs ${TONES[surface].dim}`}>{PANEL_COPY.noLines}</p>;
   return (
-    <ol className="space-y-2">
-      {lines.map((l, i) => (
-        // The speakers are numbered anew in each stream, so a thin line marks where the next one begins.
-        <Line key={l.id} line={l} head={headOf(l, lines[i - 1], timeZone)} first={i > 0 && lines[i - 1].run !== l.run} surface={surface} />
+    <div className="space-y-2">
+      {Array.from({ length: Math.ceil(lines.length / BLOCK) }, (_, b) => (
+        <Block key={b} lines={lines.slice(b * BLOCK, (b + 1) * BLOCK)} before={lines[b * BLOCK - 1]} surface={surface} timeZone={timeZone} />
       ))}
-    </ol>
+    </div>
   );
 }
 
