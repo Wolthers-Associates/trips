@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatNoteTime } from "@/lib/notes/format";
 import { LIVE_LANGUAGES, languageName } from "@/lib/notes/live-languages";
 import type { LiveLine } from "@/lib/notes/live-lines";
@@ -184,12 +184,13 @@ export default function LivePanel({
   // Follows the newest words, unless the reader has scrolled up to read back.
   const following = useRef(true);
   useLayoutEffect(() => {
+    following.current = true;
+    if (scroller.current && tab === "suggestions") scroller.current.scrollTop = 0;
+  }, [tab]);
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (el && tab === "transcript" && following.current) el.scrollTop = el.scrollHeight;
   }, [lines, tab]);
-  useEffect(() => {
-    following.current = true;
-  }, [tab]);
 
   const note = status === "idle" ? "" : LIVE_COPY[status];
   const tabClass = (on: boolean) => `rounded-md px-2.5 py-1 text-xs font-medium ${on ? `${tone.chip} font-semibold` : tone.ink2} ${TAP}`;

@@ -122,6 +122,19 @@ describe("LivePanel", () => {
     expect(box.scrollTop).toBe(1000);
   });
 
+  it("opens Suggestions at their top, and the transcript at its newest words", () => {
+    show({ points: [point("q1", "Quality", "Clean cups.")] });
+    const box = screen.getByRole("tabpanel");
+    Object.defineProperties(box, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200 } });
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    fireEvent.click(screen.getByRole("tab", { name: /Suggestions/ }));
+    expect(box.scrollTop).toBe(0);
+    fireEvent.scroll(box);
+    fireEvent.click(screen.getByRole("tab", { name: "Transcript" }));
+    expect(box.scrollTop).toBe(1000);
+  });
+
   it("Translate into picks the language, the ones our meetings are held in first", () => {
     const spies = show({ into: "pt" });
     const select = screen.getByRole("combobox", { name: "Translate into" });
