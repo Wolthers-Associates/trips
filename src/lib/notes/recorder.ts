@@ -2,7 +2,6 @@
 // its own), on one stream, so a part lost or refused costs minutes, not the visit. The caller keeps each part.
 import { PART_MS, pickRecorderType } from "./audio-format";
 import { newNoteId } from "./ids";
-import { MIN_SLICE_MS, SLICE_MS } from "./live";
 
 /** How long a part's recorder has to hand its audio over once asked to stop, before the part counts as lost. */
 export const STOP_WAIT_MS = 5_000;
@@ -16,15 +15,6 @@ export interface RecordedPart {
   recordedAt: string;
 }
 export type StopReason = "stopped" | "hidden" | "error";
-
-/** A short file of the last few seconds, for the live transcript: sent and forgotten, never kept. */
-export interface LiveSlice {
-  blob: Blob;
-  mimeType: string;
-  /** Date.now() when it started. */
-  startedAt: number;
-  durationMs: number;
-}
 
 export class RecorderError extends Error {
   constructor(readonly code: "unsupported" | "denied" | "failed") {
@@ -52,14 +42,12 @@ export async function startTake(opts: {
   onPartLost?: (part: number) => void;
   partMs?: number;
   /**
-   * The live transcript: a second recorder on the same microphone, started again every `sliceMs`, hands over each
-   * slice as a file of its own. Best effort only: a slice recorder that fails ends the slices, never the take.
+   * Live text: gets the take's microphone once it records, and gives back what ends it, called before the microphone
+   * goes. Best effort only: whatever it does or throws, the take goes on.
    */
-  onSlice?: (s: LiveSlice) => void;
-  sliceMs?: number;
+  onStream?: (stream: MediaStream) => (() => void) | void;
 }): Promise<Take> {
   const partMs = opts.partMs ?? PART_MS;
-  const sliceMs = opts.sliceMs ?? SLICE_MS;
   if (typeof MediaRecorder === "undefined" || !MediaRecorder) throw new RecorderError("unsupported");
   const mimeType = pickRecorderType((t) => MediaRecorder.isTypeSupported(t));
   if (!mimeType) throw new RecorderError("unsupported");
@@ -172,68 +160,22 @@ export async function startTake(opts: {
     });
   };
 
-  // The live slices: one short recorder at a time, beside the part's. Nothing here may end the take.
-  let slicesOn = Boolean(opts.onSlice);
-  let slice: { recorder: MediaRecorder; endAt: number | null } | null = null;
-  let sliceTimer: ReturnType<typeof setTimeout> | undefined;
-  const endSlice = () => {
-    const s = slice;
-    slice = null;
-    if (!s || s.recorder.state === "inactive") return;
-    s.endAt = Date.now();
+  let endLive: (() => void) | void;
+  const liveOff = () => {
+    const end = endLive;
+    endLive = undefined;
     try {
-      s.recorder.stop();
+      end?.();
     } catch {
-      // Already gone: its slice is lost, the take isn't.
+      // Live text's trouble is its own.
     }
-  };
-  const slicesOff = () => {
-    slicesOn = false;
-    clearTimeout(sliceTimer);
-    endSlice();
-  };
-  const beginSlice = () => {
-    if (!slicesOn || finished) return;
-    const from = Date.now();
-    let recorder: MediaRecorder;
-    try {
-      recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64_000 });
-    } catch {
-      return slicesOff();
-    }
-    const s = { recorder, endAt: null as number | null };
-    const chunks: Blob[] = [];
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) chunks.push(e.data);
-    };
-    recorder.onstop = () => {
-      const durationMs = Math.max(0, (s.endAt ?? Date.now()) - from);
-      const blob = new Blob(chunks, { type: mimeType });
-      if (blob.size === 0 || durationMs < MIN_SLICE_MS) return;
-      try {
-        opts.onSlice?.({ blob, mimeType, startedAt: from, durationMs });
-      } catch {
-        // The live transcript's trouble is its own.
-      }
-    };
-    recorder.onerror = () => slicesOff();
-    try {
-      recorder.start();
-    } catch {
-      return slicesOff();
-    }
-    slice = s;
-    sliceTimer = setTimeout(() => {
-      endSlice();
-      beginSlice();
-    }, sliceMs);
   };
 
   const finish = (reason: StopReason): Promise<void> => {
     if (finished) return finished;
     finished = (async () => {
       clearTimeout(timer);
-      slicesOff();
+      liveOff();
       document.removeEventListener("visibilitychange", onVisibility);
       if (current) close(current);
       await Promise.all([...pending].map(handedOver));
@@ -256,7 +198,11 @@ export async function startTake(opts: {
     throw new RecorderError("failed");
   }
   timer = setTimeout(rollOver, partMs);
-  beginSlice();
+  try {
+    endLive = opts.onStream?.(stream);
+  } catch {
+    // No live text for this take.
+  }
   stream.getTracks().forEach((t) => t.addEventListener("ended", onEnded));
   document.addEventListener("visibilitychange", onVisibility);
   try {

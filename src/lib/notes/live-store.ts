@@ -2,14 +2,7 @@
 // when the note is closed and opened again. Per person, as notes are (the server's draftOwnerOf); never sent
 // anywhere. Every call is guarded: no IndexedDB, blocked or full means nothing is kept, and reads come back empty.
 
-/** One line heard: when its slice started (Date.now()), its language, the words, and the English when it wasn't. */
-export interface LiveLineKept {
-  id: string;
-  at: number;
-  lang: string;
-  text: string;
-  english: string | null;
-}
+import type { LiveLineKept } from "./live-lines";
 
 /** A point still waiting in the panel for Add or ×. */
 export interface LivePoint {
@@ -72,14 +65,30 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
 const text = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+/** A line of the right shape, or null. Lines kept before 15 Dec 2026 came in slices: always into English, no speakers. */
+function cleanLine(raw: unknown): LiveLineKept | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const l = raw as Partial<LiveLineKept> & { english?: unknown };
+  if (!text(l.id) || !num(l.at) || !text(l.lang) || !text(l.text)) return null;
+  const translation = l.translation ?? l.english ?? null;
+  return {
+    id: l.id,
+    run: text(l.run) ? l.run : "",
+    at: l.at,
+    lang: l.lang,
+    speaker: text(l.speaker) ? l.speaker : null,
+    text: l.text,
+    translation: text(translation) ? translation : null,
+    into: text(l.into) ? l.into : "en",
+  };
+}
+
 /** Only rows of the right shape come out. */
 function clean(raw: unknown): LiveState | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Partial<Row>;
   if (!Array.isArray(r.lines) || !Array.isArray(r.points)) return null;
-  const lines = r.lines.filter(
-    (l): l is LiveLineKept => !!l && text(l.id) && num(l.at) && text(l.lang) && text(l.text) && (l.english === null || text(l.english)),
-  );
+  const lines = r.lines.map(cleanLine).filter((l) => l !== null);
   const points = r.points.filter((p): p is LivePoint => !!p && text(p.id) && num(p.at) && text(p.section) && text(p.text));
   return { lines, points };
 }

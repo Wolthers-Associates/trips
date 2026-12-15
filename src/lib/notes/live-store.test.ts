@@ -7,7 +7,7 @@ import { dropLive, MAX_KEPT_LINES, readLive, writeLive, type LiveState } from ".
 const A = "aaaaaaaaaaaaaaaa";
 const B = "bbbbbbbbbbbbbbbb";
 const state = (n = 1): LiveState => ({
-  lines: Array.from({ length: n }, (_, i) => ({ id: `l${i}`, at: 1_000 + i, lang: "pt", text: `linha ${i}`, english: `line ${i}` })),
+  lines: Array.from({ length: n }, (_, i) => ({ id: `l${i}`, run: "r1", at: 1_000 + i, lang: "pt", speaker: "1", text: `linha ${i}`, translation: `line ${i}`, into: "en" })),
   points: [{ id: "p1", at: 1_000, section: "Quality", text: "Clean cups." }],
 });
 
@@ -49,10 +49,18 @@ describe("live store", () => {
   });
 
   it("reads back only lines and points of the right shape", async () => {
+    const good = { id: "l1", run: "r1", at: 1, lang: "pt", speaker: null, text: "ok", translation: null, into: "pt" };
     await writeLive(A, "n1", {
-      lines: [{ id: "l1", at: 1, lang: "pt", text: "ok", english: null }, { id: "", at: 1, lang: "pt", text: "x", english: null } as never],
+      lines: [good, { ...good, id: "" }, null as never, { ...good, id: "l2", text: 3 } as never],
       points: [{ id: "p1", at: 1, section: "", text: "x" } as never],
     });
-    expect(await readLive(A, "n1")).toEqual({ lines: [{ id: "l1", at: 1, lang: "pt", text: "ok", english: null }], points: [] });
+    expect(await readLive(A, "n1")).toEqual({ lines: [good], points: [] });
+  });
+
+  it("reads lines kept by the version before, whose translation was always English", async () => {
+    await writeLive(A, "n1", { lines: [{ id: "l1", at: 1, lang: "pt", text: "Oi", english: "Hi" } as never], points: [] });
+    expect((await readLive(A, "n1"))?.lines).toEqual([
+      { id: "l1", run: "", at: 1, lang: "pt", speaker: null, text: "Oi", translation: "Hi", into: "en" },
+    ]);
   });
 });

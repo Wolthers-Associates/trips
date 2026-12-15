@@ -1,7 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UUID_RE } from "./ids";
-import { RecorderError, startTake as start, type LiveSlice, type RecordedPart, type Take } from "./recorder";
+import { RecorderError, startTake as start, type RecordedPart, type Take } from "./recorder";
 
 class FakeRecorder {
   static made: FakeRecorder[] = [];
@@ -328,85 +328,54 @@ describe("recorder", () => {
   });
 });
 
-describe("recorder: live slices", () => {
-  let slices: LiveSlice[];
-  beforeEach(() => {
-    slices = [];
-  });
-  const withSlices = (extra = {}) => opts({ onSlice: (s: LiveSlice) => slices.push(s), sliceMs: 3000, partMs: 60_000, ...extra });
-
-  it("makes no slice recorder unless asked", async () => {
-    await startTake(opts());
-    expect(FakeRecorder.made).toHaveLength(1);
-  });
-
-  it("hands over a slice every sliceMs, each its own file, on the take's stream and type", async () => {
-    const take = await startTake(withSlices());
-    expect(FakeRecorder.made).toHaveLength(2);
-    expect(FakeRecorder.made[1].stream).toBe(FakeRecorder.made[0].stream);
-    expect(FakeRecorder.made[1].opts).toEqual({ mimeType: "audio/mp4", audioBitsPerSecond: 64_000 });
-    await vi.advanceTimersByTimeAsync(8500);
+describe("recorder: live text", () => {
+  it("gives the take's own microphone once it records, and ends it before the microphone goes", async () => {
+    const order: string[] = [];
+    for (const t of tracks) t.stop.mockImplementation(() => order.push("mic off"));
+    const onStream = vi.fn((stream: MediaStream) => {
+      expect(stream).toBe(FakeRecorder.made[0].stream);
+      expect(FakeRecorder.made[0].state).toBe("recording");
+      return () => void order.push("live off");
+    });
+    const take = await startTake(opts({ onStream }));
+    expect(onStream).toHaveBeenCalledTimes(1);
     await take.stop();
-    await vi.advanceTimersByTimeAsync(0);
-    // 3 s, 3 s, then 2.5 s at the stop.
-    expect(slices.map((s) => s.durationMs)).toEqual([3000, 3000, 2500]);
-    expect(slices.map((s) => s.startedAt - Date.parse("2026-12-06T10:00:00.000Z"))).toEqual([0, 3000, 6000]);
-    expect(slices[0].mimeType).toBe("audio/mp4");
-    expect(slices[0].blob.size).toBeGreaterThan(0);
-    // The part is untouched by the slices.
-    expect(parts.map((p) => p.durationMs)).toEqual([8500]);
+    expect(order).toEqual(["live off", "mic off", "mic off"]);
   });
 
-  it("drops a last slice under two seconds", async () => {
-    const take = await startTake(withSlices());
-    await vi.advanceTimersByTimeAsync(4000);
-    await take.stop();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(slices.map((s) => s.durationMs)).toEqual([3000]);
-  });
-
-  it("a slice recorder that can't start ends the slices, never the take", async () => {
-    FakeRecorder.failStartAt = 2; // the first slice recorder
-    const take = await startTake(withSlices({ partMs: 1000 }));
+  it("goes on through every part, as one stream", async () => {
+    const onStream = vi.fn(() => () => undefined);
+    const take = await startTake(opts({ onStream, partMs: 1000 }));
     await vi.advanceTimersByTimeAsync(2500);
     await take.stop();
-    expect(slices).toEqual([]);
-    expect(parts.map((p) => p.part)).toEqual([1, 2, 3]);
-    expect(stopped).toEqual(["stopped"]);
+    expect(parts).toHaveLength(3);
+    expect(onStream).toHaveBeenCalledTimes(1);
   });
 
-  it("a slice recorder's error ends the slices only", async () => {
-    const take = await startTake(withSlices());
-    FakeRecorder.made[1].onerror?.(new Event("error"));
-    await vi.advanceTimersByTimeAsync(7000);
-    expect(FakeRecorder.made).toHaveLength(2);
-    await take.stop();
-    expect(stopped).toEqual(["stopped"]);
-    expect(parts).toHaveLength(1);
+  it("live text that can't start, or can't end, harms nothing", async () => {
+    const boom = () => {
+      throw new Error("boom");
+    };
+    for (const onStream of [boom, () => boom]) {
+      parts = [];
+      stopped = [];
+      const take = await startTake(opts({ onStream }));
+      await vi.advanceTimersByTimeAsync(2000);
+      await take.stop();
+      expect(stopped).toEqual(["stopped"]);
+      expect(parts).toHaveLength(1);
+    }
   });
 
-  it("an onSlice that throws harms nothing", async () => {
-    const take = await startTake(
-      withSlices({
-        onSlice: () => {
-          throw new Error("boom");
-        },
-      }),
-    );
-    await vi.advanceTimersByTimeAsync(6500);
-    await take.stop();
-    expect(stopped).toEqual(["stopped"]);
-    expect(parts).toHaveLength(1);
-  });
-
-  it("stops slicing when the page is hidden", async () => {
-    await startTake(withSlices());
-    await vi.advanceTimersByTimeAsync(3500);
+  it("ends once, also when the page is hidden", async () => {
+    const off = vi.fn();
+    const take = await startTake(opts({ onStream: () => off }));
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(0);
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-    expect(slices.map((s) => s.durationMs)).toEqual([3000]);
+    await take.stop();
     expect(stopped).toEqual(["hidden"]);
+    expect(off).toHaveBeenCalledTimes(1);
   });
 });

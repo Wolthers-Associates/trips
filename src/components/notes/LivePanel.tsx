@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatNoteTime } from "@/lib/notes/format";
-import type { LiveLineKept, LivePoint } from "@/lib/notes/live-store";
-import { LIVE_COPY, type LiveStatus } from "@/lib/notes/use-live-transcript";
-import { TAP, TONES, type NotesSurface } from "./tone";
+import { LIVE_LANGUAGES, languageName } from "@/lib/notes/live-languages";
+import type { LiveLine } from "@/lib/notes/live-lines";
+import type { LivePoint } from "@/lib/notes/live-store";
+import type { LiveStatus, Source } from "@/lib/notes/live-text";
+import { LIVE_COPY } from "@/lib/notes/use-live-transcript";
+import { NO_ZOOM, TAP, TONES, type NotesSurface } from "./tone";
 
 export const PANEL_COPY = {
   title: "Live",
   transcript: "Transcript",
   suggestions: "Suggestions",
-  noLines: "Record, and what is said shows here, with English under anything that isn't English.",
+  noLines: "Record, and what is said shows here as it is said, in any language, with its translation under it.",
   noPoints: "Nothing yet. What's worth noting shows here as the meeting goes. Tap Add to put it in your note.",
+  noLook: "Couldn't look for new points just now.",
+  into: "Translate into",
   add: "Add",
   addAll: "Add all",
   hide: "Hide",
@@ -58,6 +63,8 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
+const GOING_WELL: LiveStatus[] = ["idle", "connecting", "listening"];
+
 const clock = (at: number, timeZone: string) => formatNoteTime(new Date(at).toISOString(), timeZone).split(", ")[1] ?? "";
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -77,25 +84,76 @@ export function groupPoints(points: LivePoint[], sections: string[]): { section:
   return [...groups.values()].sort((a, b) => order(a.section) - order(b.section));
 }
 
-// The live transcript while recording (spec 2026-12-14): what is being said, with English under anything that wasn't,
-// and the points worth noting, sorted under the note's sections, waiting for Add or ×. Nothing reaches the note
-// until Add. Beside the page from 900 px; a sheet from the bottom below that (`sheet`).
+/** Over a line: when, who and in what language, whenever one of them changes. Null under the line it goes on from. */
+function headOf(l: LiveLine, before: LiveLine | undefined, timeZone: string): string | null {
+  const at = clock(l.at, timeZone);
+  const same = before && before.run === l.run && before.speaker === l.speaker && before.lang === l.lang && clock(before.at, timeZone) === at;
+  if (same) return null;
+  return [at, l.speaker && `Speaker ${l.speaker}`, l.lang !== "und" && languageName(l.lang)].filter(Boolean).join(" · ");
+}
+
+// One line said, with its translation under it, the part that is read. Words that may still change are lighter. Drawn
+// again only when the line itself changed: the panel gets new words several times a second.
+const Line = memo(function Line({ line: l, head, first, surface }: { line: LiveLine; head: string | null; first: boolean; surface: NotesSurface }) {
+  const tone = TONES[surface];
+  const translated = l.translation + l.pendingTranslation;
+  const own = l.lang === l.into;
+  return (
+    <li className={`text-sm leading-snug ${first ? `border-t pt-2 ${tone.line}` : ""}`}>
+      {head && <p className={`mb-0.5 text-[11px] tabular-nums ${tone.dim}`}>{head}</p>}
+      <p lang={l.lang === "und" ? undefined : l.lang} className={own ? tone.ink : tone.ink2}>
+        {l.text}
+        {l.pending && <span className={tone.dim}>{l.pending}</span>}
+      </p>
+      {translated.trim() && (
+        <p lang={l.into} className={`mt-0.5 font-medium ${tone.ink}`}>
+          <span className={`mr-1 text-[10px] font-semibold uppercase ${tone.dim}`}>{l.into}</span>
+          {l.translation.trimStart()}
+          {l.pendingTranslation && <span className={tone.dim}>{l.translation ? l.pendingTranslation : l.pendingTranslation.trimStart()}</span>}
+        </p>
+      )}
+    </li>
+  );
+});
+
+function Transcript({ lines, surface, timeZone }: { lines: LiveLine[]; surface: NotesSurface; timeZone: string }) {
+  if (lines.length === 0) return <p className={`text-xs ${TONES[surface].dim}`}>{PANEL_COPY.noLines}</p>;
+  return (
+    <ol className="space-y-2">
+      {lines.map((l, i) => (
+        // The speakers are numbered anew in each stream, so a thin line marks where the next one begins.
+        <Line key={l.id} line={l} head={headOf(l, lines[i - 1], timeZone)} first={i > 0 && lines[i - 1].run !== l.run} surface={surface} />
+      ))}
+    </ol>
+  );
+}
+
+// The live text while recording (specs 2026-12-14 and 2026-12-15): what is being said as it is said, with its
+// translation under it, and the points worth noting, sorted under the note's sections, waiting for Add or ×. Nothing
+// reaches the note until Add. Beside the page from 900 px; a sheet from the bottom below that (`sheet`).
 export default function LivePanel({
-  lines,
+  lines: source,
   points,
+  pointsFailed,
   status,
+  into,
   sections,
   noteId,
   surface,
   timeZone,
   sheet = false,
+  onInto,
   onAdd,
   onDismiss,
   onClose,
 }: {
-  lines: LiveLineKept[];
+  /** The lines, listened to here alone: they change with every word. */
+  lines: Source<LiveLine[]>;
   points: LivePoint[];
+  pointsFailed: boolean;
   status: LiveStatus;
+  /** The language what is said is translated into. */
+  into: string;
   /** The note's section titles, in order. */
   sections: string[];
   /** Which note: the suggestion sections folded here are remembered on the device for it. */
@@ -104,11 +162,13 @@ export default function LivePanel({
   /** The trip's clock, for when each line was said. */
   timeZone: string;
   sheet?: boolean;
+  onInto(code: string): void;
   onAdd(ids: string[]): void;
   onDismiss(ids: string[]): void;
   onClose(): void;
 }) {
   const tone = TONES[surface];
+  const lines = useSyncExternalStore(source.subscribe, source.get, source.get);
   const [tab, setTab] = useState<"transcript" | "suggestions">("transcript");
   const groups = useMemo(() => groupPoints(points, sections), [points, sections]);
   // A section of suggestions folds by its heading, as sections fold in the note; read once per note.
@@ -121,12 +181,12 @@ export default function LivePanel({
     setFolded({ noteId, set: next });
   };
   const scroller = useRef<HTMLDivElement>(null);
-  // Follows the newest line, unless the reader has scrolled up to read back.
+  // Follows the newest words, unless the reader has scrolled up to read back.
   const following = useRef(true);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && tab === "transcript" && following.current) el.scrollTop = el.scrollHeight;
-  }, [lines.length, tab]);
+  }, [lines, tab]);
   useEffect(() => {
     following.current = true;
   }, [tab]);
@@ -159,13 +219,23 @@ export default function LivePanel({
           {sheet ? PANEL_COPY.close : PANEL_COPY.hide}
         </button>
       </div>
-      <p
-        role="status"
-        aria-live="polite"
-        className={`flex-none px-3 pb-1.5 text-xs empty:hidden ${status === "offline" || status === "failed" ? tone.error : tone.dim}`}
-      >
-        {note}
-      </p>
+      <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1.5">
+        {tab === "transcript" && (
+          <label className={`flex items-center gap-1.5 text-xs ${tone.dim}`}>
+            {PANEL_COPY.into}
+            <select value={into} onChange={(e) => onInto(e.target.value)} className={`rounded-md border px-1.5 py-1 text-xs font-medium ${tone.field} ${NO_ZOOM} ${TAP}`}>
+              {LIVE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p role="status" aria-live="polite" className={`text-xs empty:hidden ${GOING_WELL.includes(status) ? tone.dim : tone.error}`}>
+          {note}
+        </p>
+      </div>
       <div
         ref={scroller}
         role="tabpanel"
@@ -176,32 +246,11 @@ export default function LivePanel({
         className={`min-h-0 flex-1 overflow-y-auto overscroll-contain border-t px-3 py-2 ${tone.line}`}
       >
         {tab === "transcript" ? (
-          lines.length === 0 ? (
-            <p className={`text-xs ${tone.dim}`}>{PANEL_COPY.noLines}</p>
-          ) : (
-            <ol className="space-y-2">
-              {lines.map((l, i) => (
-                <li key={l.id} className="text-sm leading-snug">
-                  {(i === 0 || clock(lines[i - 1].at, timeZone) !== clock(l.at, timeZone)) && (
-                    <p className={`mb-0.5 text-[11px] tabular-nums ${tone.faint}`}>{clock(l.at, timeZone)}</p>
-                  )}
-                  <p lang={l.lang === "und" ? undefined : l.lang} className={l.english ? tone.ink2 : tone.ink}>
-                    {l.text}
-                  </p>
-                  {l.english && (
-                    <p lang="en" className={`mt-0.5 ${tone.ink}`}>
-                      <span className={`mr-1 text-[10px] font-semibold uppercase ${tone.dim}`}>EN</span>
-                      {l.english}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )
-        ) : groups.length === 0 ? (
-          <p className={`text-xs ${tone.dim}`}>{PANEL_COPY.noPoints}</p>
+          <Transcript lines={lines} surface={surface} timeZone={timeZone} />
         ) : (
           <div className="space-y-3">
+            {pointsFailed && <p className={`text-xs ${tone.dim}`}>{PANEL_COPY.noLook}</p>}
+            {groups.length === 0 && <p className={`text-xs ${tone.dim}`}>{PANEL_COPY.noPoints}</p>}
             {groups.map((g) => {
               const key = norm(g.section);
               const open = !shut.has(key);

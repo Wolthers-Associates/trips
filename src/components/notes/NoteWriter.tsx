@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isMeetingAnchor } from "@/lib/notes/anchor";
 import { docText } from "@/lib/notes/doc";
 import { closeRefusedPrompt, deletePrompt } from "@/lib/notes/format";
-import { dropLive } from "@/lib/notes/live-store";
 import { dropStoredNote } from "@/lib/notes/note-store";
 import { waitingParts } from "@/lib/notes/recording-queue";
 import { appendToSection, insertAfterSection, moveSection, applyType, sectionAt, sectionsOf } from "@/lib/notes/sections";
@@ -182,8 +181,8 @@ export default function NoteWriter({
 
   const sections = useMemo(() => sectionsOf(doc), [doc]);
   const sectionTitles = useMemo(() => sections.map((s) => s.title).filter(Boolean), [sections]);
-  const live = useLiveTranscript({ owner, itemId, noteId, recording, sections: sectionTitles });
-  const hasLive = recording || live.lines.length > 0 || live.points.length > 0;
+  const live = useLiveTranscript({ owner, itemId, noteId, sections: sectionTitles });
+  const hasLive = recording || live.hasLines || live.points.length > 0;
   const current = cursor === null ? null : sectionAt(doc, cursor);
 
   // Add, in the Live panel: each point at the end of its section (made at the end if the note hasn't it), through
@@ -300,7 +299,7 @@ export default function NoteWriter({
       if (recording) await recorder.current?.stop();
       const res = await deleteNoteEverywhere({ owner, noteId, serverHasIt: session.onServer });
       if (!res.ok) return setError(res.error);
-      if (owner) void dropLive(owner, noteId);
+      live.forget();
       onDeleted(noteId);
     } catch {
       setError(COPY.generic);
@@ -370,12 +369,15 @@ export default function NoteWriter({
     <LivePanel
       lines={live.lines}
       points={live.points}
+      pointsFailed={live.pointsFailed}
       status={live.status}
+      into={live.into}
       sections={sectionTitles}
       noteId={noteId}
       surface={surface}
       timeZone={timeZone}
       sheet={sheet}
+      onInto={live.setInto}
       onAdd={addPoints}
       onDismiss={live.remove}
       onClose={() => (sheet ? setLiveSheet(false) : setLiveShown(false))}
@@ -481,7 +483,7 @@ export default function NoteWriter({
                 }
               }}
               stopRef={recorder}
-              onSlice={live.onSlice}
+              onStream={live.onStream}
               // A take started during a delete would be kept after the drop, and make the note again.
               disabled={leaving}
             />

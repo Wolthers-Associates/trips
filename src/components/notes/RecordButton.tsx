@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { MAX_PARTS } from "@/lib/notes/audio-format";
 import { newNoteId } from "@/lib/notes/ids";
-import { RecorderError, startTake, type LiveSlice, type RecordedPart, type StopReason, type Take } from "@/lib/notes/recorder";
+import { RecorderError, startTake, type RecordedPart, type StopReason, type Take } from "@/lib/notes/recorder";
 import { flushQueue, keepPart } from "@/lib/notes/recording-queue";
 import { TAP, TONES, type NotesSurface } from "./tone";
 
@@ -45,7 +45,7 @@ export default function RecordButton({
   surface,
   onRecordingChange,
   stopRef,
-  onSlice,
+  onStream,
   disabled = false,
 }: {
   /** Whose parts (the drafts' owner); without one nothing can be kept, so nothing is recorded. */
@@ -59,8 +59,8 @@ export default function RecordButton({
   onRecordingChange: (recording: boolean) => void;
   /** Ends the take; `allKept` is false if a part couldn't be kept since the last stop (the reason shows here). */
   stopRef: Ref<{ stop(): Promise<{ allKept: boolean }> }>;
-  /** The live transcript: each 15-second slice of a take, as the recorder hands it over. None, no slices. */
-  onSlice?: (s: LiveSlice) => void;
+  /** Live text: gets a take's microphone, and gives back what ends it (recorder.ts). */
+  onStream?: (stream: MediaStream) => () => void;
   /** Record is off (the note is being discarded). */
   disabled?: boolean;
 }) {
@@ -77,9 +77,9 @@ export default function RecordButton({
   const lost = useRef(false);
   const mounted = useRef(false);
   // The latest props, for parts that end later.
-  const latest = useRef({ owner, itemId, noteId, onRecordingChange, onSlice });
+  const latest = useRef({ owner, itemId, noteId, onRecordingChange, onStream });
   useEffect(() => {
-    latest.current = { owner, itemId, noteId, onRecordingChange, onSlice };
+    latest.current = { owner, itemId, noteId, onRecordingChange, onStream };
   });
 
   const full = partsSoFar >= MAX_PARTS;
@@ -175,8 +175,7 @@ export default function RecordButton({
         onPart: keep,
         onStopped: ended,
         onPartLost: partLost,
-        // Slices only for a screen that shows them; the latest handler, so a re-render doesn't lose them.
-        onSlice: onSlice ? (slice) => latest.current.onSlice?.(slice) : undefined,
+        onStream: (stream) => latest.current.onStream?.(stream),
       });
       if (over) return;
       if (!mounted.current) {

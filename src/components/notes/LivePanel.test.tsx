@@ -1,26 +1,46 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LiveLine } from "@/lib/notes/live-lines";
 import type { LivePoint } from "@/lib/notes/live-store";
-import { LIVE_COPY, type LiveStatus } from "@/lib/notes/use-live-transcript";
+import type { LiveStatus, Source } from "@/lib/notes/live-text";
+import { LIVE_COPY } from "@/lib/notes/use-live-transcript";
 import LivePanel, { groupPoints, liveFoldKey, PANEL_COPY } from "./LivePanel";
 
 const AT = Date.parse("2027-07-09T13:00:00Z"); // 10:00 in São Paulo
 const point = (id: string, section: string, text = id): LivePoint => ({ id, at: AT, section, text });
+const line = (id: string, o: Partial<LiveLine> = {}): LiveLine => ({
+  id, run: "r1", at: AT, lang: "pt", speaker: "1", text: id, pending: "", translation: "", pendingTranslation: "", into: "en", endMs: null, ...o,
+});
 const LINES = [
-  { id: "l1", at: AT, lang: "pt", text: "Choveu pouco.", english: "It rained little." },
-  { id: "l2", at: AT, lang: "en", text: "Send us the numbers.", english: null },
-  { id: "l3", at: AT + 15_000, lang: "es", text: "Sí.", english: "Yes." },
-  { id: "l4", at: AT + 60_000, lang: "pt", text: "Certo.", english: "Right." },
+  line("l1", { text: "Choveu pouco.", translation: "It rained little." }),
+  line("l2", { text: "Send us the numbers.", lang: "en", speaker: "2" }),
+  line("l3", { text: "Sí.", lang: "es", speaker: "2", translation: "Yes." }),
+  line("l4", { text: "Claro.", lang: "es", speaker: "2", translation: "Of course." }),
+  line("l5", { text: "Certo.", at: AT + 60_000, translation: "Right." }),
 ];
 
-function show(o: { points?: LivePoint[]; status?: LiveStatus; lines?: typeof LINES; sheet?: boolean } = {}) {
-  const spies = { onAdd: vi.fn(), onDismiss: vi.fn(), onClose: vi.fn() };
-  render(
+/** Lines that can change under the panel, as the live text changes them. */
+function changing(first: LiveLine[]) {
+  let now = first;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+    get: () => now,
+    set: (next: LiveLine[]) => act(() => ((now = next), listeners.forEach((l) => l()))),
+  };
+}
+
+function show(o: { points?: LivePoint[]; pointsFailed?: boolean; status?: LiveStatus; lines?: LiveLine[] | Source<LiveLine[]>; sheet?: boolean; into?: string } = {}) {
+  const spies = { onAdd: vi.fn(), onDismiss: vi.fn(), onClose: vi.fn(), onInto: vi.fn() };
+  const lines = o.lines ?? LINES;
+  const view = render(
     <LivePanel
-      lines={o.lines ?? LINES}
+      lines={Array.isArray(lines) ? changing(lines) : lines}
       points={o.points ?? []}
+      pointsFailed={o.pointsFailed ?? false}
       status={o.status ?? "listening"}
+      into={o.into ?? "en"}
       sections={["Crop and volumes", "Quality"]}
       noteId="n1"
       surface="trip"
@@ -29,7 +49,7 @@ function show(o: { points?: LivePoint[]; status?: LiveStatus; lines?: typeof LIN
       {...spies}
     />,
   );
-  return spies;
+  return { ...spies, ...view };
 }
 
 describe("groupPoints", () => {
@@ -46,26 +66,81 @@ describe("groupPoints", () => {
 describe("LivePanel", () => {
   beforeEach(() => localStorage.clear());
 
-  it("opens on the transcript: each line as said, English under the ones that weren't, the time when the minute changes", () => {
-    show();
+  it("opens on the transcript: each line as said with its translation under it, and who, when and in what language where one changes", () => {
+    const { container } = show();
     expect(screen.getByRole("tab", { name: "Transcript" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Choveu pouco.")).toHaveAttribute("lang", "pt");
-    expect(screen.getByText("It rained little.")).toBeInTheDocument();
-    expect(screen.getByText("Send us the numbers.")).toBeInTheDocument();
-    expect(screen.getAllByText("10:00")).toHaveLength(1);
-    expect(screen.getByText("10:01")).toBeInTheDocument();
-    expect(screen.getAllByText("EN")).toHaveLength(3);
+    expect(screen.getByText("It rained little.")).toHaveAttribute("lang", "en");
+    const rows = [...container.querySelectorAll("li")].map((li) => [...li.querySelectorAll("p")].map((p) => p.textContent));
+    expect(rows).toEqual([
+      ["10:00 · Speaker 1 · Portuguese", "Choveu pouco.", "enIt rained little."],
+      ["10:00 · Speaker 2 · English", "Send us the numbers."],
+      ["10:00 · Speaker 2 · Spanish", "Sí.", "enYes."],
+      ["Claro.", "enOf course."],
+      ["10:01 · Speaker 1 · Portuguese", "Certo.", "enRight."],
+    ]);
+  });
+
+  it("writes the words as they come, the ones that may still change lighter", () => {
+    const lines = changing([line("l1", { text: "Choveu", pending: " pouco" })]);
+    show({ lines });
+    expect(screen.getByText("pouco")).toHaveClass("text-it-dim");
+    lines.set([line("l1", { text: "Choveu pouco.", pendingTranslation: " It rained" })]);
+    expect(screen.getByText("Choveu pouco.")).toBeInTheDocument();
+    expect(screen.getByText("It rained")).toHaveClass("text-it-dim");
+    lines.set([line("l1", { text: "Choveu pouco.", translation: " It rained little." })]);
+    expect(screen.getByText("It rained little.")).not.toHaveClass("text-it-dim");
+  });
+
+  it("marks where a new stream begins: its speakers count from 1 again", () => {
+    const { container } = show({ lines: [line("a"), line("b"), line("c", { run: "r2" })] });
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows.map((li) => li.className.includes("border-t"))).toEqual([false, false, true]);
+    expect(rows[2]).toHaveTextContent("10:00 · Speaker 1 · Portuguese");
+  });
+
+  it("says nothing of a speaker or a language it doesn't know", () => {
+    show({ lines: [line("a", { speaker: null, lang: "und" })] });
+    expect(screen.getByText("10:00")).toBeInTheDocument();
+    expect(screen.getByText("a")).not.toHaveAttribute("lang");
+  });
+
+  it("follows the newest words, unless the reader scrolled up to read back", () => {
+    const lines = changing([line("a")]);
+    show({ lines });
+    const box = screen.getByRole("tabpanel");
+    Object.defineProperties(box, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200 } });
+    lines.set([line("a", { pending: " more" })]);
+    expect(box.scrollTop).toBe(1000);
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    lines.set([line("a", { pending: " more still" })]);
+    expect(box.scrollTop).toBe(100);
+    box.scrollTop = 790;
+    fireEvent.scroll(box);
+    lines.set([line("a", { text: "a more still." })]);
+    expect(box.scrollTop).toBe(1000);
+  });
+
+  it("Translate into picks the language, the ones our meetings are held in first", () => {
+    const spies = show({ into: "pt" });
+    const select = screen.getByRole("combobox", { name: "Translate into" });
+    expect(select).toHaveValue("pt");
+    expect([...select.querySelectorAll("option")].slice(0, 5).map((o) => o.textContent)).toEqual(["English", "Portuguese", "Spanish", "Chinese", "Afrikaans"]);
+    fireEvent.change(select, { target: { value: "zh" } });
+    expect(spies.onInto).toHaveBeenCalledWith("zh");
+    fireEvent.click(screen.getByRole("tab", { name: "Suggestions" }));
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("says where it stands", () => {
-    const cases: [LiveStatus, string][] = [["listening", LIVE_COPY.listening], ["typing", LIVE_COPY.typing], ["offline", LIVE_COPY.offline], ["failed", LIVE_COPY.failed]];
-    for (const [status, copy] of cases) {
-      const { unmount } = render(
-        <LivePanel lines={[]} points={[]} status={status} sections={[]} noteId="n1" surface="calendar" timeZone="UTC" onAdd={vi.fn()} onDismiss={vi.fn()} onClose={vi.fn()} />,
-      );
-      expect(screen.getByRole("status")).toHaveTextContent(copy);
+    for (const status of Object.keys(LIVE_COPY) as (keyof typeof LIVE_COPY)[]) {
+      const { unmount } = show({ lines: [], status });
+      expect(screen.getByRole("status")).toHaveTextContent(LIVE_COPY[status]);
       unmount();
     }
+    show({ lines: [], status: "idle" });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("has a word for an empty transcript and no suggestions yet", () => {
@@ -73,6 +148,14 @@ describe("LivePanel", () => {
     expect(screen.getByText(PANEL_COPY.noLines)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Suggestions" }));
     expect(screen.getByText(PANEL_COPY.noPoints)).toBeInTheDocument();
+    expect(screen.queryByText(PANEL_COPY.noLook)).toBeNull();
+  });
+
+  it("says so when it couldn't look for points, above the ones it has", () => {
+    show({ points: [point("q1", "Quality", "Clean cups.")], pointsFailed: true });
+    fireEvent.click(screen.getByRole("tab", { name: /Suggestions/ }));
+    expect(screen.getByText(PANEL_COPY.noLook)).toBeInTheDocument();
+    expect(screen.getByText("Clean cups.")).toBeInTheDocument();
   });
 
   it("lists suggestions by section with Add, ×, and Add all where there are several", () => {

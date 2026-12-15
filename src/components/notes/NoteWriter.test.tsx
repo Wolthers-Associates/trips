@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   addCrop: vi.fn(),
   deleteTake: vi.fn(),
   startTake: vi.fn(),
+  live: vi.fn(),
 }));
 vi.mock("@/app/trips/[key]/note-actions", () => ({
   saveVisitNoteAction: h.save,
@@ -34,8 +35,11 @@ vi.mock("@/lib/notes/resize", () => ({ resizeToJpeg: h.resize }));
 vi.mock("@/lib/notes/upload", () => ({ uploadNotePhoto: h.upload }));
 vi.mock("@/app/trips/[key]/recording-actions", () => ({ recordingUploadAction: vi.fn(), deleteRecordingTakeAction: h.deleteTake }));
 vi.mock("@/lib/notes/recorder", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/notes/recorder")>()), startTake: h.startTake }));
+vi.mock("@/lib/notes/live-stream", () => ({ startLiveStream: h.live }));
 vi.mock("@/lib/notes/recording-queue", async () => (await import("./recording-queue.fake")).queueModule);
 
+import { readLive } from "@/lib/notes/live-store";
+import type { LiveStreamOptions } from "@/lib/notes/live-stream";
 import type { RecordedPart, StopReason } from "@/lib/notes/recorder";
 import { q } from "./recording-queue.fake";
 import NoteWriter from "./NoteWriter";
@@ -1289,54 +1293,112 @@ describe("NoteWriter: sections", () => {
 
 describe("NoteWriter: the live transcript", () => {
   const SECTIONED = doc(h2("Crop and volumes"), { type: "paragraph" }, h2("Quality"), { type: "paragraph" });
-  const REPLY = {
-    lines: [{ lang: "pt", text: "As xícaras estavam limpas.", english: "The cups were clean." }],
-    points: [
-      { section: "Quality", text: "Clean cups." },
-      { section: "Logistics", text: "Ships from Santos in March." },
-    ],
-  };
-  let slice: ((s: { blob: Blob; mimeType: string; startedAt: number; durationMs: number }) => void) | undefined;
-  let liveCalls: number;
+  const POINTS = [
+    { section: "Quality", text: "Clean cups." },
+    { section: "Logistics", text: "Ships from Santos in March." },
+  ];
+  const MIC = {} as MediaStream;
+  let stream: LiveStreamOptions;
+  let asked: { sections: string[]; lines: { text: string }[] }[];
 
   beforeEach(() => {
-    slice = undefined;
-    liveCalls = 0;
-    h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; onSlice?: typeof slice }) => {
-      slice = opts.onSlice;
-      const stop = vi.fn(async () => opts.onStopped("stopped"));
+    asked = [];
+    h.live.mockImplementation((o: LiveStreamOptions) => {
+      stream = o;
+      o.onStatus("listening");
+      return {
+        stop: () => {
+          o.onEnd("r1");
+          o.onOver();
+        },
+      };
+    });
+    h.startTake.mockImplementation(async (opts: { onPart: (p: RecordedPart) => void; onStopped: (r: StopReason) => void; onStream?: (s: MediaStream) => () => void }) => {
+      const end = opts.onStream?.(MIC);
+      const stop = vi.fn(async () => {
+        end?.();
+        opts.onStopped("stopped");
+      });
       return { takeId: TAKE, startedAt: Date.now(), screenAwake: true, stop };
     });
     q.keepPart.mockResolvedValue(undefined);
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string) => {
-        if (url !== "/api/visit-notes/live") return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
-        liveCalls++;
-        return { ok: true, status: 200, json: async () => REPLY };
+      vi.fn(async (url: string, init?: { body: string }) => {
+        if (url !== "/api/visit-notes/live/points") return { ok: true, status: 200, json: async () => ({ status: "done", transcript: "typed" }) };
+        asked.push(JSON.parse(init!.body));
+        return { ok: true, status: 200, json: async () => ({ points: POINTS }) };
       }),
     );
   });
 
-  async function recordAndHear() {
+  async function record() {
     await act(async () => {
       fireEvent.click(within(footer()).getByRole("button", { name: "Record" }));
     });
-    expect(slice).toBeTypeOf("function");
-    await act(async () => slice!({ blob: new Blob(["a"], { type: "audio/mp4" }), mimeType: "audio/mp4", startedAt: Date.parse("2027-07-09T13:00:00Z"), durationMs: 15_000 }));
-    await waitFor(() => expect(liveCalls).toBe(1));
+    expect(stream).toMatchObject({ stream: MIC, itemId: "i1", into: "en" });
+    act(() =>
+      stream.onTokens("r1", Date.parse("2027-07-09T13:00:00Z"), [
+        { text: "As xícaras estavam limpas.", is_final: true, language: "pt", speaker: "1", translation_status: "original" },
+        { text: "The cups were clean.", is_final: true, language: "en", source_language: "pt", translation_status: "translation" },
+      ]),
+    );
+  }
+  /** Records a little and stops: the points come at the end of the take. */
+  async function recordAndHear() {
+    await record();
+    await act(async () => {
+      fireEvent.click(within(footer()).getByRole("button", { name: "Stop" }));
+    });
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await act(async () => undefined);
   }
   const panel = () => screen.getByRole("region", { name: "Live transcript" });
 
-  it("has no Live panel until a take starts, then shows what is said with the English under it", async () => {
+  it("has no Live panel until a take starts, then shows what is said as it is said, with its translation", async () => {
     viewport(1024);
     write({ note: serverNote({ content: SECTIONED }) });
     await box();
     expect(screen.queryByRole("region", { name: "Live transcript" })).toBeNull();
-    await recordAndHear();
+    await record();
     expect(await within(panel()).findByText("As xícaras estavam limpas.")).toBeInTheDocument();
     expect(within(panel()).getByText("The cups were clean.")).toBeInTheDocument();
+    expect(within(panel()).getByRole("status")).toHaveTextContent("Listening…");
     expect(screenEl().querySelector("[data-note-aside]")).toContainElement(panel());
+  });
+
+  it("looks for points under the note's sections", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    expect(asked[0].sections).toEqual(["Crop and volumes", "Quality"]);
+    expect(asked[0].lines).toEqual([{ speaker: "1", lang: "pt", text: "As xícaras estavam limpas.", translation: "The cups were clean." }]);
+  });
+
+  it("another language picked while recording is heard on the same microphone", async () => {
+    viewport(1024);
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await record();
+    fireEvent.change(within(panel()).getByRole("combobox", { name: "Translate into" }), { target: { value: "es" } });
+    expect(h.live).toHaveBeenCalledTimes(2);
+    expect(stream).toMatchObject({ stream: MIC, into: "es" });
+    expect(within(panel()).getByText("The cups were clean.")).toBeInTheDocument();
+  });
+
+  it("deleting the note takes its live text off the device", async () => {
+    viewport(1024);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    h.deleteNote.mockResolvedValue({ ok: true });
+    write({ note: serverNote({ content: SECTIONED }) });
+    await box();
+    await recordAndHear();
+    await waitFor(async () => expect((await readLive(OWNER, SERVER_ID))?.lines).toHaveLength(1));
+    fireEvent.click(top("More"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete this note" }));
+    await waitFor(() => expect(spies.onDeleted).toHaveBeenCalledWith(SERVER_ID));
+    await waitFor(async () => expect(await readLive(OWNER, SERVER_ID)).toBeNull());
   });
 
   it("Add puts a point at the end of its section, and one with no section in a new one; nothing goes in by itself", async () => {
