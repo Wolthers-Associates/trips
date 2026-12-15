@@ -73,6 +73,11 @@ describe("Dashboard (cards)", () => {
     expect(cardOf("FWS-AUG26")).toHaveTextContent("Completed");
   });
 
+  it("gives the trip's dates their weekdays", () => {
+    render(<Dashboard current={current} past={past} initialView="cards" />);
+    expect(cardOf("JOH-DEC26")).toHaveTextContent("Sun 13 – Fri 18 Dec 2026");
+  });
+
   it("gives each stop on the route its weekday and day", () => {
     render(<Dashboard current={current} past={past} initialView="cards" />);
     const card = cardOf("JOH-DEC26");

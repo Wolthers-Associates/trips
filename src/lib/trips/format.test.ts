@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, skippedDaysNote, formatShortWhen, formatStayDays, formatWeekdayDay, formatWhen, tripDays } from "./format";
+import { dateRangeParts, formatClock, formatDateRange, formatDayHeading, formatDayDate, formatDuration, formatKm, formatShortDate, skippedDaysNote, formatShortWhen, formatStayDays, formatWeekdayDay, formatWhen, tripDays } from "./format";
 
 const originalTz = process.env.TZ;
 
@@ -32,6 +32,13 @@ describe("format", () => {
     expect(formatDateRange("2026-11-28", "2026-12-02")).toBe("28 Nov – 2 Dec 2026");
     expect(formatDateRange("2026-12-28", "2027-01-03")).toBe("28 Dec 2026 – 3 Jan 2027");
     expect(formatDateRange("2026-12-04", "2026-12-04")).toBe("4 Dec 2026");
+  });
+
+  it("gives a date range's ends with their weekdays apart, for the trip card", () => {
+    expect(dateRangeParts("2026-12-13", "2026-12-19")).toEqual([{ weekday: "Sun", date: "13" }, { weekday: "Sat", date: "19 Dec 2026" }]);
+    expect(dateRangeParts("2026-11-28", "2026-12-02")).toEqual([{ weekday: "Sat", date: "28 Nov" }, { weekday: "Wed", date: "2 Dec 2026" }]);
+    expect(dateRangeParts("2026-12-28", "2027-01-03")).toEqual([{ weekday: "Mon", date: "28 Dec 2026" }, { weekday: "Sun", date: "3 Jan 2027" }]);
+    expect(dateRangeParts("2026-12-04", "2026-12-04")).toEqual([{ weekday: "Fri", date: "4 Dec 2026" }]);
   });
 
   it("formats a date range without the year for the table", () => {

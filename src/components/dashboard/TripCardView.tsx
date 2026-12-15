@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { TripCard } from "@/lib/trips/dashboard-model";
-import { formatKm, formatStayDays } from "@/lib/trips/format";
+import { dateRangeParts, formatKm, formatStayDays } from "@/lib/trips/format";
 import type { Audience } from "@/components/shell/menu";
 import { Avatars, plural, StageChip, tripHref, VisitPips } from "./bits";
 
@@ -105,7 +105,14 @@ export default function TripCardView({ card, past = false, audience = "staff" }:
 
       <div className="grid flex-1 content-start gap-3 px-4 pb-4 pt-3.5 max-[600px]:pt-3">
         <div className="flex items-center justify-between gap-2 text-[13px] text-ink-2">
-          <span className="font-figures font-medium text-ink tabular-nums">{card.dates}</span>
+          <span className="font-figures font-medium text-ink tabular-nums">
+            {dateRangeParts(card.startDate, card.endDate).map((part, i) => (
+              <Fragment key={i}>
+                {i > 0 && " – "}
+                <span className="text-[11px] font-normal text-ink-3">{part.weekday}</span> {part.date}
+              </Fragment>
+            ))}
+          </span>
           <span>{plural(card.dayCount, "day")}</span>
         </div>
         <div className="flex items-center justify-between gap-2 text-sm font-semibold text-ink">
