@@ -28,6 +28,7 @@ describe("mapProgress", () => {
   it("on the road, the next stop is where the drive goes, and only the road left is drawn", () => {
     const p = when("06", "10:15")!;
     expect(p.here).toBeNull();
+    expect(p.from?.title).toBe("Pick up");
     expect(p.next?.title).toBe("Farm");
     expect(p.nextLines).toEqual([{ polyline: "one", done: 0.5 }]);
     expect(p.laterLines).toHaveLength(2);

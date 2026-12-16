@@ -123,7 +123,7 @@ export default function RouteMap({ items, start, at, openedAt }: {
   if (!apiKey || stops.length === 0) return null;
 
   const ahead = whole ? null : progress;
-  const aheadPlaces = ahead ? [ahead.here, ahead.next, ...ahead.later].flatMap((s) => (s ? [s.place] : [])) : [];
+  const aheadPlaces = ahead ? [ahead.here, ahead.from, ahead.next, ...ahead.later].flatMap((s) => (s ? [s.place] : [])) : [];
   const points = aheadPlaces.length ? aheadPlaces : stops;
   const next = progress?.next;
 
@@ -132,7 +132,7 @@ export default function RouteMap({ items, start, at, openedAt }: {
       {progress && (
         <div className="flex min-h-11 items-center gap-3 bg-it-card px-4 py-2 text-sm">
           <span aria-hidden className="h-3 w-3 flex-none rounded-full bg-it-route-next" />
-          <p className="min-w-0 flex-1 text-it-ink">
+          <p className="line-clamp-2 min-w-0 flex-1 text-it-ink">
             {next ? (
               <>
                 <span className="text-it-dim">Next stop</span> <span className="font-semibold">{next.title}</span>
@@ -156,7 +156,7 @@ export default function RouteMap({ items, start, at, openedAt }: {
           <Map defaultBounds={{ ...boundsOf(points), padding: 48 }} gestureHandling="cooperative" disableDefaultUI={false} style={{ width: "100%", height: "100%" }}>
             <Lines lines={ahead ? NONE : allLines} look="route" />
             {ahead ? <Ahead progress={ahead} /> : stops.map((p, i) => <Marker key={i} position={{ lat: p.lat, lng: p.lng }} title={p.label} />)}
-            {progress && <Fit points={points} id={whole ? "whole" : `${next?.from}`} />}
+            {progress && <Fit points={points} id={whole ? "whole" : `${progress.here?.from} ${next?.from}`} />}
           </Map>
         </APIProvider>
       </div>

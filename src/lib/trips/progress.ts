@@ -23,6 +23,8 @@ export interface MapLine {
 export interface MapProgress {
   /** Where the group is now, at a stop; null on the road. */
   here: MapStop | null;
+  /** The last stop left, while on the road. */
+  from: MapStop | null;
   next: MapStop | null;
   later: MapStop[];
   /** The way to the next stop. */
@@ -73,7 +75,7 @@ export function mapProgress(items: PlanItem[], at: Instants, now: number): MapPr
     const done = t.from < now ? (now - t.from) / (t.to - t.from) : 0;
     (next && t.from < next.from ? nextLines : laterLines).push({ ...line, done });
   }
-  return { here, next, later, nextLines, laterLines };
+  return { here, from: here ? null : last, next, later, nextLines, laterLines };
 }
 
 /** The rest of a path once `done` of its length (0 to 1) is behind, starting at the point reached. */
