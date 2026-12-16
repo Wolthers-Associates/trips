@@ -32,8 +32,8 @@ export interface MapProgress {
   laterLines: MapLine[];
 }
 
-/** Closer than this is the same spot: breakfast at the farm the group slept at isn't where they're going next. */
-const SAME_KM = 0.5;
+/** Closer than this is the same spot: breakfast at the farm the group slept at isn't where they're going next, but a visit down the road is. */
+const SAME_KM = 0.15;
 const same = (a: Place, b: Place) => haversineKm(a, b) < SAME_KM;
 
 function stopsOf(items: PlanItem[], at: Instants): MapStop[] {

@@ -42,6 +42,12 @@ describe("mapProgress", () => {
     expect(p.later.map((s) => s.title)).toEqual(["UDI"]);
   });
 
+  it("counts a visit a few hundred metres on as the next stop", () => {
+    const near = [items[2], item({ id: "c", kind: "visit", day, startMin: 780, endMin: 840, title: "Co-op", place: at(-21.5019, -45.4026, "Co-op"), zone: SP })];
+    const p = mapProgress(near, itemInstants(johJohTrip({ items: near })), Date.parse("2027-07-06T12:00:00-03:00"))!;
+    expect(p.next?.title).toBe("Co-op");
+  });
+
   it("in the air, the next stop is where it lands", () => {
     const p = when("07", "10:30")!;
     expect(p.next?.title).toBe("UDI");
