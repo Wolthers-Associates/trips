@@ -51,7 +51,7 @@ describe("ItineraryPage", () => {
     const hex = /#[0-9a-fA-F]{3,8}\b/;
     const palette =
       /\b(?:bg|text|border|ring|divide|placeholder|fill|stroke|from|to|via|outline|shadow|accent|caret|decoration)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black)\b/;
-    for (const f of ["ItineraryPage.tsx", "CommentsSection.tsx", "RouteMap.tsx", "TripHeader.tsx"]) {
+    for (const f of ["ItineraryPage.tsx", "CommentsSection.tsx", "RouteMap.tsx", "TripHeader.tsx", "SubscribeMenu.tsx"]) {
       const src = readFileSync(path.join(__dirname, f), "utf8");
       expect(src.match(hex), `${f} has a hex colour`).toBeNull();
       expect(src.match(palette), `${f} has a palette colour class`).toBeNull();
