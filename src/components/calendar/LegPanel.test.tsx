@@ -72,16 +72,16 @@ describe("LegPanel", () => {
     fireEvent.change(screen.getByLabelText("Leaves time"), { target: { value: "09:10" } });
     fireEvent.change(screen.getByLabelText("Lands time"), { target: { value: "11:05" } });
     await act(async () => { fireEvent.click(button("Add flight")); });
-    expect(addLegAction).toHaveBeenCalledWith("K", {
+    await vi.waitFor(() => expect(addLegAction).toHaveBeenCalledWith("K", {
       kind: "flight",
       from: place(ZRH),
       to: place(CPH),
       leaves: { day: THU, min: 550 },
       lands: { day: THU, min: 665 },
       bookingRef: null,
-    });
-    expect(refresh).toHaveBeenCalled();
-    expect(onDone).toHaveBeenCalled();
+    }, expect.any(String)));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
   });
 
   it("labels the times with each place's clock", async () => {
@@ -181,8 +181,8 @@ describe("LegPanel", () => {
     await pick("To", "zurich", "Zürich Airport");
     expect(searchPlacesTextAction).toHaveBeenCalledWith("K", "zurich", { lodging: false, day: THU, afterItemId: "h1", kind: undefined });
     await act(async () => { fireEvent.click(button("Add stop")); });
-    expect(addStopByAction).toHaveBeenCalledWith("K", place(ZRH), { afterItemId: "h1" }, "walk");
-    expect(onDone).toHaveBeenCalled();
+    await vi.waitFor(() => expect(addStopByAction).toHaveBeenCalledWith("K", place(ZRH), { afterItemId: "h1" }, "walk", expect.any(String)));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
   });
 
   it("Drive from an empty slot adds the stop at that time", async () => {
@@ -190,7 +190,7 @@ describe("LegPanel", () => {
     fireEvent.click(button("Drive"));
     await pick("To", "zurich", "Zürich Airport");
     await act(async () => { fireEvent.click(button("Add stop")); });
-    expect(addStopByAction).toHaveBeenCalledWith("K", place(ZRH), { day: THU, startMin: 540 }, "drive");
+    await vi.waitFor(() => expect(addStopByAction).toHaveBeenCalledWith("K", place(ZRH), { day: THU, startMin: 540 }, "drive", expect.any(String)));
   });
 
   it("edits a flight: filled in, no Drive or Walk, and Save", async () => {

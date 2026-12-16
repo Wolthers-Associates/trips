@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraggable } from "@dnd-kit/core";
-import { setMealPlaceAction, setOvernightAction, suggestPlacesAction, type PlaceTarget } from "@/app/trips/[key]/actions";
+import { suggestPlacesAction, type PlaceTarget } from "@/app/trips/[key]/actions";
+import { newItemId, savePlan } from "@/lib/plan-edits/outbox";
 import type { RankedPlace } from "@/lib/places/rank";
 import { hotelsComUrl } from "@/lib/places/hotels-com";
 import { formatShortDate } from "@/lib/trips/format";
@@ -88,10 +89,10 @@ export default function PlacesPanel({ tripKey, target, town, adults, onClose }: 
     start(async () => {
       const result =
         target.kind === "hotel"
-          ? await setOvernightAction(tripKey, target.groupId, target.day, place)
-          : await setMealPlaceAction(target.itemId, place);
+          ? await savePlan(tripKey, "setOvernight", [tripKey, target.groupId, target.day, place, newItemId()], `Hotel: ${place.name}`)
+          : await savePlan(tripKey, "setMealPlace", [target.itemId, place], `${mealName(target.startMin)}: ${place.name}`);
       if (!result.ok) return setError(result.error);
-      router.refresh();
+      if (!result.queued) router.refresh();
       onClose();
     });
   }

@@ -69,7 +69,7 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
               </span>
             )}
             <Link href={`/trips/${trip.key}`} className={`text-[13px] text-accent hover:underline ${PHONE_BUTTON} max-[600px]:border max-[600px]:border-cal-field-line max-[600px]:hover:no-underline`}>
-              Itinerary view
+              Itinerary<span className="max-[600px]:hidden"> view</span>
             </Link>
             {actions}
           </div>

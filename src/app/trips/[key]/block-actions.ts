@@ -19,9 +19,9 @@ import { searchPlacesText, type TextHit, type TransportKind } from "@/lib/places
 import { shortPlaceName } from "@/lib/places/short-name";
 import { mergeAirportHits, nearbyAirports, searchAirports } from "@/lib/places/airports";
 import type { LatLng } from "@/lib/routing/google";
-import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
+import { attempt, insertItem, mirrorTripEnds, resolveAt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
-export async function addBlockAction(key: string, kind: PlaceKind, place: BlockPlace, at: BlockAt): Promise<ActionResult<{ id: string; title: string }>> {
+export async function addBlockAction(key: string, kind: PlaceKind, place: BlockPlace, at: BlockAt, id?: string): Promise<ActionResult<{ id: string; title: string }>> {
   return attempt(async () => {
     await requireStaff();
     if (!isPlaceKind(kind)) throw new Error("BAD_BLOCK");
@@ -29,44 +29,40 @@ export async function addBlockAction(key: string, kind: PlaceKind, place: BlockP
     const when = await resolveAt(tripId, at, place, BLOCK_MINUTES[kind]);
     // Short: GRU for the airport, Tivoli Mofarrej for the hotel. The full name stays as the place.
     const title = blockTitle(kind, shortPlaceName(place));
-    const { data, error } = await createAdminClient()
-      .from("trip_plan_items")
-      .insert({
+    const added = await insertItem(
+      {
         trip_id: tripId, group_id: when.groupId, day: when.day, kind,
         starts_at: formatClock(when.start), ends_at: formatClock(when.end), title,
         place_name: place.name, place_id: place.placeId, town: place.town, lat: place.lat, lng: place.lng,
         location_precision: "place", sort: 0,
-      })
-      .select("id")
-      .single();
-    if (error || !data) throw new Error(error?.message ?? "Could not add the block");
+      },
+      id,
+    );
     // Mirror first: a day after a finish with no hotel starts from the trip's start.
     if (kind !== "stop") await mirrorTripEnds(tripId, when.groupId);
     await replanFor(tripId, when.groupId, [kind], [when.day]);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
-    return { id: data.id as string, title };
+    return { id: added, title };
   });
 }
 
 // No place, so no drive changes: nothing to replan. Breakfast, lunch or dinner by when it starts.
-export async function addMealAction(key: string, day: string, startMin: number): Promise<ActionResult<{ id: string }>> {
+export async function addMealAction(key: string, day: string, startMin: number, id?: string): Promise<ActionResult<{ id: string }>> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
     const when = await resolveAt(tripId, { day, startMin }, null, LUNCH_BLOCK_MIN);
-    const { data, error } = await createAdminClient()
-      .from("trip_plan_items")
-      .insert({
+    const added = await insertItem(
+      {
         trip_id: tripId, group_id: when.groupId, day: when.day, kind: "meal", title: mealName(when.start),
         starts_at: formatClock(when.start), ends_at: formatClock(when.end), sort: 0,
-      })
-      .select("id")
-      .single();
-    if (error || !data) throw new Error(error?.message ?? "Could not add the meal");
+      },
+      id,
+    );
     await touchPlan(tripId);
     await revalidateTrip(tripId);
-    return { id: data.id as string };
+    return { id: added };
   });
 }
 

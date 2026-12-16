@@ -55,7 +55,7 @@ describe("PlacesPanel", () => {
   it("still chooses the hotel when the pick button is clicked", async () => {
     renderPanel(hotel);
     fireEvent.click(await screen.findByRole("button", { name: /Hotel Dona Beja/ }));
-    expect(setOvernightAction).toHaveBeenCalledWith("K", "g1", "2026-12-13", place);
+    await vi.waitFor(() => expect(setOvernightAction).toHaveBeenCalledWith("K", "g1", "2026-12-13", place, expect.any(String)));
   });
 
   it("marks a restaurant usually shut at the meal's time", async () => {
@@ -82,7 +82,7 @@ describe("PlacesPanel", () => {
     fireEvent.click(await screen.findByText("Cantina da Nona"));
     expect(suggestPlacesAction).toHaveBeenLastCalledWith("K", meal, "cantina");
     expect(screen.getByText("4.5 rating · 1 km · Rua A, Guaxupé")).toBeInTheDocument();
-    expect(setMealPlaceAction).toHaveBeenCalledWith("m1", cantina);
+    await vi.waitFor(() => expect(setMealPlaceAction).toHaveBeenCalledWith("m1", cantina));
   });
 
   it("has no name search for hotels here: the hotel search has its own", async () => {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ThemePref } from "@/lib/prefs";
 import { menuFor, type Audience, type MenuId, MENU } from "./menu";
 import AccountMenu from "./AccountMenu";
+import PlanSync from "./PlanSync";
 
 const separator = "h-[22px] w-[1.5px] flex-none rounded-[1px] bg-on-bar/45";
 
@@ -30,6 +31,7 @@ export default function AppBar({
   const currentLabel = MENU.find((m) => m.id === current)?.label ?? "";
 
   return (
+    <>
     <nav aria-label="Main" className="sticky top-0 z-20 bg-bar text-on-bar">
       <div className="relative mx-auto flex h-[60px] max-w-[1240px] items-center gap-4 px-8 max-[600px]:h-14 max-[600px]:gap-3 max-[600px]:pl-4 max-[600px]:pr-1.5">
         {/* On a phone the logo and the section's name sit in the middle of the bar, ☰ at the right. */}
@@ -79,5 +81,8 @@ export default function AppBar({
         <AccountMenu current={current} name={name} theme={theme} audience={audience} email={email} pageActions={pageActions} pageLabel={pageLabel} />
       </div>
     </nav>
+    {/* Staff: plan edits still on this device are sent from any page. */}
+    {audience === "staff" && <PlanSync />}
+    </>
   );
 }

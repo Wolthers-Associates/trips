@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
-import { addVisitAction, moveItemAction, setOvernightAction, type PlaceTarget } from "@/app/trips/[key]/actions";
+import type { PlaceTarget } from "@/app/trips/[key]/actions";
+import { newItemId, savePlan, settle } from "@/lib/plan-edits/outbox";
+import { withEdits } from "@/lib/plan-edits/overlay";
+import { useOutbox } from "@/components/shell/PlanSync";
 import type { RankedPlace } from "@/lib/places/rank";
 import { driveWarnings, nightTown } from "@/lib/planner/chain";
 import { blocksOfGroup } from "@/lib/planner/membership";
@@ -27,6 +30,7 @@ import TripDayButtons from "./TripDayButtons";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
+import { useIsPhone } from "./usePhone";
 import { usePlanMenus } from "./usePlanMenus";
 import type { DayWeather } from "@/lib/weather/format";
 import WeekGrid from "./WeekGrid";
@@ -54,17 +58,6 @@ export function landingMin(startMin: number, deltaY: number, pxPerHour: number):
   return Math.min(1425, Math.max(0, Math.round(dropMinutes("item", { startMin, deltaY }, pxPerHour) / 15) * 15));
 }
 
-/** The plan with blocks just dropped already where they were dropped, keeping their length, until the server answers. */
-export function withMoves(items: PlanItem[], moved: Record<string, { day: string; startMin: number }>): PlanItem[] {
-  if (Object.keys(moved).length === 0) return items;
-  return items.map((i) => {
-    const m = moved[i.id];
-    if (!m || i.startMin == null) return i;
-    const endMin = i.endMin == null ? null : Math.min(1439, m.startMin + i.endMin - i.startMin);
-    return { ...i, day: m.day, startMin: m.startMin, endMin };
-  });
-}
-
 // The time a dragged block will land on, shown on it while it's carried: snapped to 15 minutes, as the server does.
 export function dragPreview(item: { startMin: number | null; endMin: number | null }, deltaY: number, pxPerHour: number): string | null {
   if (item.startMin == null) return null;
@@ -84,6 +77,8 @@ export const HOLD_MS = 300;
 // The page scrolls on its own only when a dragged block nears the top or bottom tenth of the screen: on a phone
 // dnd-kit's default fifth is a big band, and a block carried down a little set the page running.
 const AUTO_SCROLL = { threshold: { x: 0.2, y: 0.1 } };
+// On a phone a day can be the whole screen wide: only its very edge carries a block to the next day.
+const PHONE_AUTO_SCROLL = { threshold: { x: 0.08, y: 0.1 } };
 // A lifted block let go within this many pixels of where it was picked up wasn't moved: it opens the menu.
 const STILL_PX = 6;
 
@@ -245,7 +240,7 @@ function DroppableColumn({
 
 // Staff editor: drag visits, meals, starts, stops and finishes to another time or day, drag suppliers
 // in from the panel, click a visit to set its supplier status, click a start, stop or finish to edit it.
-export default function DndCalendar({ trip, suggestions, side, weather, timeZone }: {
+export default function DndCalendar({ trip: saved, suggestions, side, weather, timeZone }: {
   trip: TripView;
   suggestions: SupplierSuggestion[];
   side?: React.ReactNode;
@@ -260,15 +255,19 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     useSensor(TouchSensor, { activationConstraint: { delay: HOLD_MS, tolerance: 8 } }),
   );
   const [open, setOpen] = useState<PlanItem | null>(null);
-  // A dropped block shows where it was dropped at once; the server's answer (a new plan) replaces it.
-  const [moved, setMoved] = useState<Record<string, { day: string; startMin: number }>>({});
-  const [movedFrom, setMovedFrom] = useState(trip.items);
-  if (movedFrom !== trip.items) {
-    setMovedFrom(trip.items);
-    setMoved({});
-  }
-  const items = useMemo(() => withMoves(trip.items, moved), [trip.items, moved]);
-  const shown = items === trip.items ? trip : { ...trip, items };
+  // The plan as this device has it: the server's, with the edits still on their way there already in it
+  // (lib/plan-edits). When the server's comes back, the edits it holds stop being drawn over it.
+  const outbox = useOutbox();
+  const trip = useMemo(() => withEdits(saved, outbox.edits), [saved, outbox.edits]);
+  const items = trip.items;
+  useEffect(() => settle(saved.key), [saved]);
+  // Edits that waited for a signal have reached the server: fetch the plan they made, with its drives.
+  const seen = useRef(outbox.arrived);
+  useEffect(() => {
+    if (seen.current === outbox.arrived) return;
+    seen.current = outbox.arrived;
+    router.refresh();
+  }, [outbox.arrived, router]);
   const warnings = new Map(trip.groups.flatMap((g) => [...driveWarnings(blocksOfGroup(items, g.id))]));
   const [view, setView] = useState<DrawerView>({ kind: "suppliers" });
   // The Add a leg and Add an event sheets float over the calendar, like a block's edit panel: the drawer under
@@ -376,53 +375,77 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
       const place = active.data.current?.place as RankedPlace | undefined;
       if (!place) return;
       start(async () => {
-        const result = await setOvernightAction(trip.key, mainGroup, over.id.toString().slice(6), place);
+        const id = newItemId();
+        const result = await savePlan(trip.key, "setOvernight", [trip.key, mainGroup, over.id.toString().slice(6), place, id], `Hotel: ${place.name}`, { id });
         if (!result.ok) setError(result.error);
-        router.refresh();
+        if (!result.queued) router.refresh();
       });
       return;
     }
     if (!over.id.startsWith("day:")) return;
     const day = over.id.slice(4);
     const id = String(active.id);
-    // Outside the transition, so the block lands where it was dropped now, not when the server answers.
     const item = id.startsWith("item:") ? items.find((i) => i.id === id.slice(5)) : undefined;
     const startMin = item?.startMin != null ? landingMin(item.startMin, delta.y, pxPerHour) : null;
-    if (item && startMin != null) setMoved((m) => ({ ...m, [item.id]: { day, startMin } }));
+    // Saved outside the transition, so the block lands where it was dropped now, not when the server answers.
+    const work =
+      item && startMin != null
+        ? savePlan(trip.key, "moveItem", [item.id, day, startMin], `Move ${item.title}`)
+        : id.startsWith("supplier:")
+          ? (() => {
+              const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
+              const at = { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour, hours.fromHour) };
+              const name = String(active.data.current?.name ?? "the visit");
+              const visit = newItemId();
+              return savePlan(trip.key, "addVisit", [trip.key, id.slice(9), at, visit], `Add ${name}`, { id: visit, title: name });
+            })()
+          : null;
+    if (!work) return;
     start(async () => {
       setError(null);
-      if (id.startsWith("item:")) {
-        if (!item || startMin == null) return;
-        const result = await moveItemAction(item.id, day, startMin);
-        if (!result.ok) {
-          setError(result.error);
-          setMoved(({ [item.id]: _, ...rest }) => rest);
-        }
-      } else if (id.startsWith("supplier:")) {
-        const top = (active.rect.current.translated?.top ?? over.rect.top) - over.rect.top;
-        const result = await addVisitAction(trip.key, id.slice(9), { day, startMin: dropMinutes("supplier", { offsetTop: top }, pxPerHour, hours.fromHour) });
-        if (!result.ok) setError(result.error);
-      }
-      router.refresh();
+      const result = await work;
+      if (!result.ok) setError(result.error);
+      if (!result.queued) router.refresh();
     });
   }
 
+  const phone = useIsPhone();
+  // A click or tap on a block, on the grid or in the phone's list.
+  function openItem(item: PlanItem) {
+    if (item.kind === "meal") show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 });
+    else if (isPlaceKind(item.kind)) menus.edit(item);
+    else if (isLegKind(item.kind) || item.kind === "event") menus.editLeg(item);
+    else setOpen(item);
+  }
+  const chooseHotel = (day: string) => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
+
   return (
-    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
+    <DndContext id="trip-calendar" sensors={sensors} autoScroll={phone ? PHONE_AUTO_SCROLL : AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
-      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+      <div className="flex flex-col gap-3 pb-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div
           aria-busy={pending}
           className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}
         >
-          {error && <p className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0">{error}</p>}
+          {error && (
+            // On a phone it stays in sight wherever the page is scrolled to; a tap puts it away.
+            <p role="alert" onClick={() => setError(null)} className="mx-3 mb-2 rounded-md bg-cal-error px-3 py-2 text-xs text-cal-error-ink sm:mx-0 max-[600px]:fixed max-[600px]:inset-x-0 max-[600px]:bottom-[calc(var(--peek-h,0px)_+_1rem)] max-[600px]:z-[36] max-[600px]:text-sm max-[600px]:shadow-lg">
+              {error}
+            </p>
+          )}
           <WeekGrid
-            trip={shown}
+            trip={trip}
             weather={weather}
             pxPerHour={pxPerHour}
             hours={hours}
             bodyRef={bodyRef}
             raised={(i) => warnings.has(i.id)}
+            timeZone={timeZone}
+            carrying={carrying}
+            // A drive has nothing to edit: a tap opens its menu (Open in Maps, walk instead).
+            onOpenItem={(item, at) => (item.kind === "overnight" ? chooseHotel(item.day) : item.kind === "drive" ? menus.openBlock(item, at) : openItem(item))}
+            onItemMenu={(item, at) => (item.kind === "overnight" ? menus.openNight(item.day, item, at) : menus.openBlock(item, at))}
+            onAdd={menus.openSlot}
             renderBlock={(item, box) => {
               const block = (
                 <DraggableBlock
@@ -431,15 +454,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   warning={warnings.get(item.id)}
                   pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
-                  onOpen={() =>
-                    item.kind === "meal"
-                      ? show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 })
-                      : isPlaceKind(item.kind)
-                        ? menus.edit(item)
-                        : isLegKind(item.kind) || item.kind === "event"
-                          ? menus.editLeg(item)
-                          : setOpen(item)
-                  }
+                  onOpen={() => openItem(item)}
                 />
               );
               return item.kind === "visit" && item.companyId ? (
@@ -468,7 +483,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                 day={day}
                 overnight={overnight}
                 onBoard={nightOnBoard(trip.items, day)}
-                onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })}
+                onChoose={() => chooseHotel(day)}
                 onMenu={(at) => menus.openNight(day, overnight, at)}
               />
             )}

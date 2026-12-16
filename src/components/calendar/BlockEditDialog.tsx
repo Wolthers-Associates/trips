@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { updateBlockAction } from "@/app/trips/[key]/block-actions";
+import { savePlan } from "@/lib/plan-edits/outbox";
 import { formatClock, formatShortDate } from "@/lib/trips/format";
 import type { PlanItem } from "@/lib/trips/types";
 import SelectionPanel from "./SelectionPanel";
@@ -20,7 +20,7 @@ const label = "block text-sm text-cal-ink-3 sm:text-[11px]";
 
 const KIND_HEADING: Record<string, string> = { start: "Edit pick-up", stop: "Edit stop", finish: "Edit drop-off" };
 
-export default function BlockEditDialog({ item, days, onChangePlace, onClose }: { item: PlanItem; days: string[]; onChangePlace: () => void; onClose: () => void }) {
+export default function BlockEditDialog({ tripKey, item, days, onChangePlace, onClose }: { tripKey: string; item: PlanItem; days: string[]; onChangePlace: () => void; onClose: () => void }) {
   const router = useRouter();
   const [title, setTitle] = useState(item.title);
   const [day, setDay] = useState(item.day);
@@ -50,9 +50,9 @@ export default function BlockEditDialog({ item, days, onChangePlace, onClose }: 
     const endMin = toMin(ends);
     if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
     start(async () => {
-      const result = await updateBlockAction(item.id, { title, day, startMin, endMin, notes: notes.trim() || null });
+      const result = await savePlan(tripKey, "updateBlock", [item.id, { title, day, startMin, endMin, notes: notes.trim() || null }], `Change ${item.title}`);
       if (!result.ok) return setError(result.error);
-      router.refresh();
+      if (!result.queued) router.refresh();
       onClose();
     });
   }

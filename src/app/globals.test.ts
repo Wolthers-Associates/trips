@@ -46,10 +46,10 @@ describe("globals.css colour tokens", () => {
     const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
     const cal = (body: string) => names(body).filter((n) => n.startsWith("--t-cal-"));
     const light = cal(block(css, ":root {"));
-    // 23, plus a fill and an ink each for flights, trains and events.
-    expect(light.length).toBe(29);
+    // 23, plus a fill and an ink each for flights, trains and events, and for the time it is.
+    expect(light.length).toBe(31);
     expect(light).toContain("--t-cal-hl");
-    for (const k of ["flight", "train", "event"]) expect(light).toEqual(expect.arrayContaining([`--t-cal-${k}`, `--t-cal-${k}-ink`]));
+    for (const k of ["flight", "train", "event", "now"]) expect(light).toEqual(expect.arrayContaining([`--t-cal-${k}`, `--t-cal-${k}-ink`]));
     expect(cal(block(css, ":root.dark"))).toEqual(light);
     expect(cal(block(media, ":root:not(.light)"))).toEqual(light);
     const theme = block(css, "@theme inline");

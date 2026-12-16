@@ -46,6 +46,8 @@
   --t-cal-meal-ink: #6b5320;
   --t-cal-error: #f4e4e2;
   --t-cal-error-ink: #7a2f29;
+  --t-cal-now: #d0362b;
+  --t-cal-now-ink: #c22f25;
   --t-cal-drop: #f2f7f4;
   --t-cal-swatch-line: #c9cfcb;
   --t-cal-hl: #eef5f1;
@@ -155,6 +157,8 @@
   --t-cal-meal-ink: #e2c48a;
   --t-cal-error: #3a2422;
   --t-cal-error-ink: #e6a69f;
+  --t-cal-now: #d0362b;
+  --t-cal-now-ink: #ff7a6e;
   --t-cal-drop: #22352d;
   --t-cal-swatch-line: #3a3e3b;
   --t-cal-hl: #22352d;
@@ -265,6 +269,8 @@
     --t-cal-meal-ink: #e2c48a;
     --t-cal-error: #3a2422;
     --t-cal-error-ink: #e6a69f;
+    --t-cal-now: #d0362b;
+    --t-cal-now-ink: #ff7a6e;
     --t-cal-drop: #22352d;
     --t-cal-swatch-line: #3a3e3b;
     --t-cal-hl: #22352d;
@@ -379,6 +385,8 @@
   --color-cal-meal-ink: var(--t-cal-meal-ink);
   --color-cal-error: var(--t-cal-error);
   --color-cal-error-ink: var(--t-cal-error-ink);
+  --color-cal-now: var(--t-cal-now);
+  --color-cal-now-ink: var(--t-cal-now-ink);
   --color-cal-drop: var(--t-cal-drop);
   --color-cal-swatch-line: var(--t-cal-swatch-line);
   --color-cal-hl: var(--t-cal-hl);
@@ -453,12 +461,13 @@ body {
 
 /*
  * The trip page on a phone (600px and under): rows that stay pinned while the
- * page scrolls. The trip's name is 44px at the very top, and the day names sit
- * under it. CalendarPage carries data-pins.
+ * page scrolls. The trip's name is 44px at the very top, the strip of days (56px)
+ * sits under it, and the day names under that. CalendarPage carries data-pins.
  */
 [data-pins] {
   --pin-title: 44px;
-  --pin-days: 44px;
+  --pin-strip: 44px;
+  --pin-days: 100px;
 }
 
 /*
