@@ -22,7 +22,7 @@ function DatesAndTitle({ dates, title, className }: { dates: string; title: stri
 }
 
 function Logo({ linked, children }: { linked: boolean; children: React.ReactNode }) {
-  const cls = "col-start-2 row-start-1 flex min-w-0 items-center md:col-auto";
+  const cls = "col-start-2 row-start-1 flex min-w-0 items-center md:col-auto md:mr-auto";
   return linked ? (
     <Link href="/" className={cls}>
       {children}
@@ -33,7 +33,7 @@ function Logo({ linked, children }: { linked: boolean; children: React.ReactNode
 }
 
 /**
- * The trip page's header: the green bar (logo, "Trip Itinerary", then the account menu for anyone signed in or a
+ * The trip page's header: the green bar (← All trips for anyone signed in, logo, "Trip Itinerary", then the account menu for anyone signed in or a
  * Light / Dark / Auto switch for a link visitor) over the dates and title. It scrolls away with the page; once it
  * has, a 44px bar with only the dates and title stays at the top, and the day headers stick right under it.
  */
@@ -55,6 +55,11 @@ export default function TripHeader({ dates, title, account, theme }: { dates: st
         <div className="border-b border-it-head-line bg-it-head">
           {/* 56px tall on phones, 60px above: where the account panel expects the bar to end. */}
           <div className="relative mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center px-2 min-[601px]:h-[60px] md:flex md:justify-between md:px-4">
+            {account && (
+              <Link href="/" className="col-start-1 row-start-1 flex h-11 items-center justify-self-start whitespace-nowrap px-2 text-sm font-medium text-it-head-ink hover:underline md:col-auto md:mr-3 md:pl-0">
+                ← All trips
+              </Link>
+            )}
             <Logo linked={account !== null}>
               <Image
                 src="/images/logos/wolthers-logo-off-white.svg"

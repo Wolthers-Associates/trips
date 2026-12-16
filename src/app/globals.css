@@ -111,6 +111,8 @@
   --t-it-btn: #2D5A47;
   --t-it-btn-hover: #234a3a;
   --t-it-route: #2D5A47;
+  --t-it-route-next: #0b8f5a;
+  --t-it-route-later: #6b7280;
   --t-show-light: block;
   --t-show-dark: none;
   --t-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -16px rgb(0 0 0 / .18);
@@ -222,6 +224,8 @@
   --t-it-btn: oklch(59.6% 0.145 163.225);
   --t-it-btn-hover: oklch(50.8% 0.118 165.612);
   --t-it-route: #10b981;
+  --t-it-route-next: #0b8f5a;
+  --t-it-route-later: #6b7280;
   --t-show-light: none;
   --t-show-dark: block;
   --t-shadow: 0 1px 2px rgb(0 0 0 / .3);
@@ -334,6 +338,8 @@
     --t-it-btn: oklch(59.6% 0.145 163.225);
     --t-it-btn-hover: oklch(50.8% 0.118 165.612);
     --t-it-route: #10b981;
+    --t-it-route-next: #0b8f5a;
+    --t-it-route-later: #6b7280;
     --t-show-light: none;
     --t-show-dark: block;
     --t-shadow: 0 1px 2px rgb(0 0 0 / .3);
@@ -450,6 +456,8 @@
   --color-it-btn: var(--t-it-btn);
   --color-it-btn-hover: var(--t-it-btn-hover);
   --color-it-route: var(--t-it-route);
+  --color-it-route-next: var(--t-it-route-next);
+  --color-it-route-later: var(--t-it-route-later);
   --shadow-card: var(--t-shadow);
   --shadow-card-hover: var(--t-shadow-hover);
 }
@@ -468,6 +476,20 @@ body {
   --pin-title: 44px;
   --pin-strip: 44px;
   --pin-days: 100px;
+  --pin-bar: -200px;
+}
+
+/* Scrolling up brings the header's buttons back under the name (useRevealBar, which measures them). */
+[data-pins][data-bar] {
+  --pin-bar: calc(44px - var(--bar-tucked, 0px));
+  --pin-strip: calc(44px + var(--bar-room, 0px));
+  --pin-days: calc(100px + var(--bar-room, 0px));
+}
+
+@media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
+  [data-pins] :is([data-trip-meta], [data-phone-strip], [data-day-names], [data-list-day] h2) {
+    transition: top 0.2s ease-out;
+  }
 }
 
 /*

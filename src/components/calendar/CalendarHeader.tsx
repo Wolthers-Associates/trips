@@ -1,8 +1,10 @@
+import { useRef } from "react";
 import Link from "next/link";
 import { formatDuration, formatKm, formatShortDate, STAGE_LABEL } from "@/lib/trips/format";
 import type { TripView } from "@/lib/trips/types";
 import { RenameKey, StageSelect } from "./StageControl";
 import { DeleteTrip, RenameTrip } from "./TripControls";
+import { useRevealBar } from "./useRevealBar";
 
 // Defined beside the other trip formatting, so the dashboard can use it
 // without pulling in the calendar's staff controls and their server actions.
@@ -17,7 +19,7 @@ export { STAGE_LABEL };
 // contents) so its two rows belong to the calendar's card, which runs the whole
 // page: ← Trips, the name and the key in a 44px row pinned to the top of the
 // screen (--pin-title), then the dates over the stage and the two views, which
-// scroll away. No room for Changed since sent there; Rename key and Delete trip
+// scroll away and come back when the page scrolls up (useRevealBar). No room for Changed since sent there; Rename key and Delete trip
 // live in ☰ (the calendar page passes them to AppBar). Above 600px the two
 // wrappers are display: contents too, so their parts sit in the one line, put
 // back in order by `order`: name, key, stage, then Changed since sent, the
@@ -27,6 +29,8 @@ export const PHONE_BUTTON =
   "max-[600px]:flex max-[600px]:h-9 max-[600px]:flex-1 max-[600px]:items-center max-[600px]:justify-center max-[600px]:rounded-lg max-[600px]:px-2 max-[600px]:font-semibold";
 
 export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripView; isStaff: boolean; actions?: React.ReactNode }) {
+  const meta = useRef<HTMLDivElement>(null);
+  useRevealBar(meta);
   const drives = trip.items.filter((i) => i.kind === "drive");
   const km = drives.reduce((s, i) => s + (i.distanceM ?? 0), 0);
   const minutes = drives.reduce((s, i) => s + (i.durationS ?? 0), 0) / 60;
@@ -48,7 +52,7 @@ export default function CalendarHeader({ trip, isStaff, actions }: { trip: TripV
         <h1 title={trip.title} className="text-base font-semibold lg:min-w-0 lg:truncate max-[600px]:min-w-0 max-[600px]:truncate">{isStaff ? <RenameTrip tripKey={trip.key} title={trip.title} /> : trip.title}</h1>
         <span className="flex-none rounded-md bg-cal-chip px-2 py-0.5 font-mono text-xs text-accent">{trip.key}</span>
       </div>
-      <div data-trip-meta="" className="contents max-[600px]:flex max-[600px]:flex-col max-[600px]:gap-2 max-[600px]:border-b max-[600px]:border-cal-line max-[600px]:px-3.5 max-[600px]:py-2.5">
+      <div ref={meta} data-trip-meta="" className="contents max-[600px]:sticky max-[600px]:top-(--pin-bar) max-[600px]:z-[25] max-[600px]:bg-cal-card max-[600px]:flex max-[600px]:flex-col max-[600px]:gap-2 max-[600px]:border-b max-[600px]:border-cal-line max-[600px]:px-3.5 max-[600px]:py-2.5">
         <span title={dates} className="text-xs text-cal-ink-3 min-[601px]:order-2 lg:min-w-6 lg:shrink-[10] lg:truncate">
           {dates}
         </span>
