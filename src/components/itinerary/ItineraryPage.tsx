@@ -3,6 +3,7 @@ import { dayCountLine, driveDetail, driveHeadline, eventRange, legDayText, statu
 import { formatClock, formatDayDate, formatShortDate, formatShortWhen, tripDays } from "@/lib/trips/format";
 import { tripTimeZone } from "@/lib/trips/time-zone";
 import { tripToday } from "@/lib/trips/day-zone";
+import { itemInstants } from "@/lib/trips/feed";
 import { itemsOnDay } from "@/lib/trips/segments";
 import { shortMealDriveIds } from "@/lib/planner/drives";
 
@@ -271,6 +272,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
   const dayNumber = (day: string, fallback: number) => (calendar.includes(day) ? calendar.indexOf(day) : fallback);
   const timeZone = tripTimeZone(trip);
   const today = tripToday(trip, timeZone);
+  const openedAt = new Date().getTime();
   // The planned days, and the days with meeting notes. Staff get today's card during the trip, plan or not, for a meeting note.
   const meetingDays =
     notes && meetings
@@ -289,14 +291,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
       <ScrollToToday day={scrollTarget(days, today, trip.startDate, trip.endDate)} />
 
       <div className="mx-auto max-w-7xl px-0 py-0 md:px-4 md:py-6">
-        {account && (
-          <div className="px-4 pt-3.5 md:px-0 md:pt-0">
-            <Link href="/" className="text-[13px] font-medium text-it-link hover:text-it-link-hover">
-              ← All trips
-            </Link>
-          </div>
-        )}
-        <div className="mb-6 mt-4 px-4 py-4 md:mt-0 md:rounded-lg md:border md:border-it-line md:bg-it-card md:p-4 md:shadow-sm">
+        <div className="px-4 py-4 md:mb-6 md:rounded-lg md:border md:border-it-line md:bg-it-card md:p-4 md:shadow-sm">
           <div className="relative mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-it-rule pb-4">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-it-ink-2">Trip Key:</span>
@@ -328,7 +323,7 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
 
         {hasMap && (
           <div className="mb-6">
-            <RouteMap items={trip.items} start={trip.startPlace} />
+            <RouteMap items={trip.items} start={trip.startPlace} at={itemInstants(trip)} openedAt={openedAt} />
           </div>
         )}
 

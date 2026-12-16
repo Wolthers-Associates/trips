@@ -86,7 +86,7 @@ describe("CalendarPage", () => {
     }
   });
 
-  it("on a phone pins ← Trips, the name and the key, and lets the dates and the stage beside the two views scroll away", () => {
+  it("on a phone pins ← Trips, the name and the key, and lets the dates and the stage beside the two views scroll away until it scrolls up", () => {
     render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
     const line = headerLine();
     // The header steps aside, so the pinned row belongs to the card, which runs the whole page.
@@ -100,7 +100,8 @@ describe("CalendarPage", () => {
     expect(title).not.toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
     const meta = line.querySelector<HTMLElement>("[data-trip-meta]")!;
     expect(meta).toContainElement(within(line).getByText(/^Tue 6 Jul – Fri 9 Jul/));
-    expect(meta.className).not.toContain("sticky");
+    // Off the top of the screen until the page scrolls up (useRevealBar).
+    expect(meta.className).toContain("max-[600px]:top-(--pin-bar)");
     const controls = line.querySelector("[data-trip-controls]")!;
     expect(meta).toContainElement(controls as HTMLElement);
     expect(controls).toContainElement(within(line).getByRole("combobox", { name: "Stage" }));

@@ -4,6 +4,7 @@ import { formatClock, tripDays } from "./format";
 import { escapeIcs } from "./ics";
 import { legLine, utcMinutes } from "./leg-time";
 import { programmeRows } from "./programme";
+import type { Instants } from "./progress";
 import { itemsOnDay, runsPastDay } from "./segments";
 import { tripTimeZone } from "./time-zone";
 import { isLegKind, type Place, type PlanItem, type TripView } from "./types";
@@ -71,13 +72,38 @@ function times(item: PlanItem, trip: TripView): string[] {
   if (item.kind === "overnight" || item.startMin == null) {
     return [`DTSTART;VALUE=DATE:${compact(item.day)}`, `DTEND;VALUE=DATE:${compact(nextDay(item.day))}`, "TRANSP:TRANSPARENT"];
   }
+  const { from, to } = span(item, item.startMin, trip);
+  return [`DTSTART:${utcStamp(from)}`, `DTEND:${utcStamp(to)}`];
+}
+
+/** A timed item's real start and end, on the clock where it is. */
+function span(item: PlanItem, startMin: number, trip: TripView): { from: number; to: number } {
   const zone = zoneOf(item, trip);
-  const start = utcMinutes(item.day, item.startMin, zone) * 60_000;
+  const start = utcMinutes(item.day, startMin, zone) * 60_000;
   const end =
     item.endMin == null
       ? start
       : utcMinutes(isLegKind(item.kind) ? (item.endDay ?? item.day) : item.day, item.endMin, isLegKind(item.kind) ? (item.toZone ?? zone) : zone) * 60_000;
-  return [`DTSTART:${utcStamp(start)}`, `DTEND:${utcStamp(end > start ? end : start + DEFAULT_MIN * 60_000)}`];
+  return { from: start, to: end > start ? end : start + DEFAULT_MIN * 60_000 };
+}
+
+// A night's hotel has no times: there from 22:00 to 06:00, which only has to fall after the day and before the next.
+const NIGHT = { start: 22 * 60, end: 30 * 60 };
+
+/** When each item really starts and ends (ms), for the map's progress. An item with no time has none. */
+export function itemInstants(trip: TripView): Instants {
+  const out: Instants = {};
+  for (const i of trip.items) {
+    if (i.kind === "overnight") {
+      const zone = zoneOf({ ...i, startMin: NIGHT.start }, trip);
+      out[i.id] = { from: utcMinutes(i.day, NIGHT.start, zone) * 60_000, to: utcMinutes(i.day, NIGHT.end, zone) * 60_000 };
+    } else if (i.startMin != null) {
+      const t = span(i, i.startMin, trip);
+      // An event over several days ends on its last one.
+      out[i.id] = i.endDay && !isLegKind(i.kind) ? { from: t.from, to: t.to + (Date.parse(i.endDay) - Date.parse(i.day)) } : t;
+    }
+  }
+  return out;
 }
 
 /** The trip's items, one per event: a flight or train once, an event that runs several days once a day. */
