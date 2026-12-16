@@ -29,7 +29,7 @@ import { planTrip, type PlanTripResult } from "@/lib/planner/plan-trip";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ensureGroupId } from "@/lib/trips/groups";
 import { resolveTripKey } from "@/lib/trips/keys";
-import { attempt, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
+import { attempt, insertItem, mirrorTripEnds, resolveAt, revalidateTrip, snap15, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { nightTown, placeAt } from "@/lib/planner/chain";
 import { mealName, retitleMeal } from "@/lib/trips/meals";
@@ -108,7 +108,7 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
     const oldEnd = timeToMin(item.ends_at);
     const length = oldStart != null && oldEnd != null ? oldEnd - oldStart : DEFAULT_VISIT_MIN;
     const start = snap15(startMin);
-    await admin
+    const { error } = await admin
       .from("trip_plan_items")
       .update({
         day, starts_at: formatClock(start), ends_at: formatClock(Math.min(1439, start + length)), updated_at: new Date().toISOString(),
@@ -116,6 +116,7 @@ export async function moveItemAction(itemId: string, day: string, startMin: numb
         ...(item.kind === "meal" && typeof item.title === "string" ? { title: retitleMeal(item.title, start) } : {}),
       })
       .eq("id", itemId);
+    if (error) throw new Error(error.message);
 
     // Mirror first: a day after a finish with no hotel starts from the trip's start.
     if (item.kind === "start" || item.kind === "finish") await mirrorTripEnds(item.trip_id, item.group_id);
@@ -140,18 +141,19 @@ export async function setVisitTimesAction(itemId: string, startMin: number, endM
     if (item.end_day) throw new Error("MULTI_DAY_MOVES_IN_EDIT");
     const whole = (n: number) => Number.isInteger(n) && n >= 0 && n <= 1440;
     if (!whole(startMin) || !whole(endMin) || endMin <= startMin || startMin >= 1439) throw new Error("ENDS_BEFORE_START");
-    await admin
+    const { error } = await admin
       .from("trip_plan_items")
       .update({ starts_at: formatClock(startMin), ends_at: formatClock(Math.min(1439, endMin)), updated_at: new Date().toISOString() })
       .eq("id", itemId);
+    if (error) throw new Error(error.message);
     await replanFor(item.trip_id, item.group_id, [item.kind], [item.day]);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });
 }
 
-export async function addVisitAction(key: string, companyId: string, at: BlockAt): Promise<ActionResult> {
-  const missing = await attempt(async () => addVisit(key, companyId, at));
+export async function addVisitAction(key: string, companyId: string, at: BlockAt, id?: string): Promise<ActionResult> {
+  const missing = await attempt(async () => addVisit(key, companyId, at, id));
   if (!missing.ok) return missing;
   return missing.value ? { ok: false, error: missing.value } : { ok: true };
 }
@@ -187,7 +189,7 @@ async function lastBlockOf(tripId: string): Promise<PlanItem | undefined> {
 }
 
 // Returns a message when the company can't be placed, otherwise nothing.
-async function addVisit(key: string, companyId: string, at: BlockAt | "next"): Promise<string | undefined> {
+async function addVisit(key: string, companyId: string, at: BlockAt | "next", id?: string): Promise<string | undefined> {
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const admin = createAdminClient();
@@ -218,14 +220,13 @@ async function addVisit(key: string, companyId: string, at: BlockAt | "next"): P
   } else {
     when = await resolveAt(tripId, at, located, DEFAULT_VISIT_MIN);
   }
-  const { error } = await admin.from("trip_plan_items").insert({
+  await insertItem({
     trip_id: tripId, group_id: when.groupId, day: when.day, kind: "visit",
     starts_at: formatClock(when.start), ends_at: formatClock(when.end),
     title: displayName, company_id: c.id, town: located.town, lat: located.lat, lng: located.lng,
     // A stop at our own office needs no one's confirmation.
     location_precision: located.precision, status: isWolthersCompany(c) || isWolthersCompany({ name: c.fantasy_name }) ? "confirmed" : "proposed",
-  });
-  if (error) throw new Error(error.message);
+  }, id);
   await replanFor(tripId, when.groupId, ["visit"], [when.day]);
   await touchPlan(tripId);
   await revalidateTrip(tripId);
@@ -239,10 +240,11 @@ export async function setVisitStatusAction(itemId: string, status: VisitStatus, 
     const admin = createAdminClient();
     const { data: item } = await admin.from("trip_plan_items").select("trip_id").eq("id", itemId).single();
     if (!item) throw new Error("ITEM_NOT_FOUND");
-    await admin
+    const { error } = await admin
       .from("trip_plan_items")
       .update({ status, status_note: note?.trim() || null, updated_at: new Date().toISOString() })
       .eq("id", itemId);
+    if (error) throw new Error(error.message);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);
   });
@@ -575,7 +577,7 @@ export async function suggestPlacesAction(key: string, target: PlaceTarget, quer
   });
 }
 
-export async function setOvernightAction(key: string, groupId: string, day: string, hit: PlaceHit & { town?: string | null }): Promise<ActionResult> {
+export async function setOvernightAction(key: string, groupId: string, day: string, hit: PlaceHit & { town?: string | null }, id?: string): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
@@ -583,10 +585,10 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
     const trip = await loadTripView(tripId, { kind: "public" });
     const town = hit.town ?? nightTown(blocksOfGroup(trip.items, groupId), day);
     await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
-    await admin.from("trip_plan_items").insert({
+    await insertItem({
       trip_id: tripId, group_id: groupId, day, kind: "overnight", title: `Overnight · ${hotelName(hit.name, town)}`,
       place_id: hit.placeId, place_name: hit.name, town, lat: hit.lat, lng: hit.lng, location_precision: "place", sort: 99,
-    });
+    }, id);
     await replanWithNext(tripId, groupId, day);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
@@ -595,7 +597,7 @@ export async function setOvernightAction(key: string, groupId: string, day: stri
 
 // A night at a supplier's farm house. Its place is the farm as this trip's visit there has it, so a stay after the
 // day's last visit adds no drive; a farm not visited on the trip is placed the way a new visit would be.
-export async function setFarmNightAction(key: string, groupId: string, day: string, companyId: string): Promise<ActionResult> {
+export async function setFarmNightAction(key: string, groupId: string, day: string, companyId: string, id?: string): Promise<ActionResult> {
   return attempt(async () => {
     await requireStaff();
     const { tripId } = await tripForKey(key);
@@ -623,11 +625,10 @@ export async function setFarmNightAction(key: string, groupId: string, day: stri
     if (!located) throw new Error("COMPANY_NOT_LOCATED");
     const name = companyDisplayName(c.name, c.fantasy_name);
     await admin.from("trip_plan_items").delete().eq("group_id", groupId).eq("day", day).eq("kind", "overnight");
-    const { error } = await admin.from("trip_plan_items").insert({
+    await insertItem({
       trip_id: tripId, group_id: groupId, day, kind: "overnight", title: farmNightTitle(name), company_id: c.id,
       place_name: name, town: located.town, lat: located.lat, lng: located.lng, location_precision: located.precision, sort: 99,
-    });
-    if (error) throw new Error(error.message);
+    }, id);
     await replanWithNext(tripId, groupId, day);
     await touchPlan(tripId);
     await revalidateTrip(tripId);
@@ -640,10 +641,11 @@ export async function setMealPlaceAction(itemId: string, hit: PlaceHit): Promise
     const admin = createAdminClient();
     const { data: item } = await admin.from("trip_plan_items").select("trip_id, group_id, day, kind, starts_at").eq("id", itemId).single();
     if (!item || item.kind !== "meal") throw new Error("ITEM_NOT_FOUND");
-    await admin
+    const { error } = await admin
       .from("trip_plan_items")
       .update({ title: `${mealName(timeToMin(item.starts_at) ?? 720)} · ${hit.name}`, place_id: hit.placeId, place_name: hit.name, lat: hit.lat, lng: hit.lng, location_precision: "place" })
       .eq("id", itemId);
+    if (error) throw new Error(error.message);
     await replanWithNext(item.trip_id, item.group_id, item.day);
     await touchPlan(item.trip_id);
     await revalidateTrip(item.trip_id);

@@ -1,6 +1,7 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { UNEXPECTED } from "@/lib/plan-edits/messages";
 import { getLeg } from "@/lib/routing/legs";
 import { loadTripView, timeToMin, toPlace } from "@/lib/trips/load";
 import { ensureGroupId } from "@/lib/trips/groups";
@@ -88,7 +89,7 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>>
   } catch (error) {
     const code = (error as Error).message;
     if (!MESSAGES[code]) console.error("Trip action failed", error);
-    return { ok: false, error: MESSAGES[code] ?? "Something went wrong. Try again, or reload the page." };
+    return { ok: false, error: MESSAGES[code] ?? UNEXPECTED };
   }
 }
 
@@ -96,6 +97,28 @@ export async function tripForKey(key: string) {
   const resolved = await resolveTripKey(key);
   if (!resolved) throw new Error("TRIP_NOT_FOUND");
   return resolved;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Adds a plan item and gives its id. With an `id` from the browser, sending the same one again adds nothing: a phone
+ * that lost the answer tries again (lib/plan-edits).
+ */
+export async function insertItem(row: Record<string, unknown> & { trip_id: string }, id?: string): Promise<string> {
+  if (id !== undefined && !UUID.test(id)) throw new Error("BAD_ITEM_ID");
+  const admin = createAdminClient();
+  const already = async () => {
+    const { data } = await admin.from("trip_plan_items").select("id, trip_id").eq("id", id).maybeSingle();
+    if (data && data.trip_id !== row.trip_id) throw new Error("BAD_ITEM_ID");
+    return data !== null;
+  };
+  if (id && (await already())) return id;
+  const { data, error } = await admin.from("trip_plan_items").insert(id ? { ...row, id } : row).select("id").single();
+  if (!error && data) return data.id as string;
+  // The first sending got in between the look and the insert.
+  if (id && (await already())) return id;
+  throw new Error(error?.message ?? "Could not add it");
 }
 
 export const snap15 = (min: number) => Math.min(23 * 60 + 45, Math.max(0, Math.round(min / 15) * 15));

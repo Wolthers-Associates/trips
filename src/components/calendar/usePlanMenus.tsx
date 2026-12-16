@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { addBlockAction, addMealAction, deleteItemAction } from "@/app/trips/[key]/block-actions";
-import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
+import { newItemId, savePlan } from "@/lib/plan-edits/outbox";
 import { driveEnds, mapsUrl, returnDriveFrom } from "@/lib/planner/chain";
 import { exitPlace, placedBlocks } from "@/lib/planner/drives";
 import { blocksOfGroup } from "@/lib/planner/membership";
 import { deleteConfirm } from "@/lib/trips/blocks";
 import { tripDays } from "@/lib/trips/format";
+import { mealName } from "@/lib/trips/meals";
 import { itemsOnDay } from "@/lib/trips/segments";
 import { isLegKind, type PlanItem, type TripView } from "@/lib/trips/types";
 import BlockEditDialog from "./BlockEditDialog";
@@ -20,7 +20,7 @@ import type { DrawerView } from "./SideDrawer";
 
 type At = { x: number; y: number };
 type Menu = { at: At; label: string; entries: MenuEntry[] };
-type Result<T> = { ok: true; value?: T } | { ok: false; error: string };
+type Result<T> = ({ ok: true; value?: T } | { ok: false; error: string }) & { queued?: boolean };
 
 // When an action throws instead of answering (the network dropped, say).
 const FAILED = "Something went wrong. Try again, or reload the page.";
@@ -53,7 +53,8 @@ export function usePlanMenus({
       try {
         const result = await work();
         if (!result.ok) return onError?.(result.error);
-        router.refresh();
+        // Waiting on this device: the calendar already shows it, and a refresh with no signal would lose the page.
+        if (!result.queued) router.refresh();
         then?.(result.value);
       } catch {
         onError?.(FAILED);
@@ -80,11 +81,13 @@ export function usePlanMenus({
       else if (action === "hotel-night") show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
       else if (action === "add-leg") show({ kind: "leg", day, startMin });
       else if (action === "add-event") show({ kind: "event", day, startMin });
-      else if (action === "add-meal")
+      else if (action === "add-meal") {
+        const id = newItemId();
         run(
-          () => addMealAction(trip.key, day, startMin),
+          () => savePlan(trip.key, "addMeal", [trip.key, day, startMin, id], `Add ${mealName(startMin).toLowerCase()}`, { id }),
           (added) => added && show({ kind: "meal", day, itemId: added.id, startMin, at }),
         );
+      }
     });
   }
 
@@ -110,8 +113,8 @@ export function usePlanMenus({
       if (action === "edit-visit") openVisit(item);
       else if (action === "edit-block") setEditing(item);
       else if (action === "edit-leg" || action === "edit-event") editLeg(item);
-      else if (action === "walk-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, "walk"));
-      else if (action === "drive-instead" && arrivesAt) run(() => setArriveByAction(arrivesAt.id, null));
+      else if (action === "walk-instead" && arrivesAt) run(() => savePlan(trip.key, "setArriveBy", [arrivesAt.id, "walk"], `Walk to ${arrivesAt.title}`));
+      else if (action === "drive-instead" && arrivesAt) run(() => savePlan(trip.key, "setArriveBy", [arrivesAt.id, null], `Drive to ${arrivesAt.title}`));
       else if (action === "next") show({ kind: "find", purpose: { kind: "next", afterItemId: item.id, afterTitle: item.title, day: item.day } });
       else if (action === "drop-off-after")
         show({ kind: "find", purpose: { kind: "add", block: "finish", day: item.endDay ?? item.day, startMin: item.endMin ?? item.startMin ?? 720, after: { itemId: item.id, title: item.title } } });
@@ -121,7 +124,9 @@ export function usePlanMenus({
       // A drop-off at the last stop: the trip ends there, and the drive home goes.
       else if (action === "end-here" && last && lastPlace && lastName) {
         const p = lastPlace;
-        run(() => addBlockAction(trip.key, "finish", { name: lastName, placeId: p.placeId ?? null, lat: p.lat, lng: p.lng, town: p.town ?? null }, { afterItemId: last.id }));
+        const place = { name: lastName, placeId: p.placeId ?? null, lat: p.lat, lng: p.lng, town: p.town ?? null };
+        const id = newItemId();
+        run(() => savePlan(trip.key, "addBlock", [trip.key, "finish", place, { afterItemId: last.id }, id], `End the trip at ${lastName}`, { id }));
       }
     });
   }
@@ -146,9 +151,9 @@ export function usePlanMenus({
             confirmLabel={confirmText.confirmLabel}
             onCancel={() => setConfirm(null)}
             onConfirm={() => {
-              const id = confirm.id;
+              const { id, title } = confirm;
               setConfirm(null);
-              run(() => deleteItemAction(id));
+              run(() => savePlan(trip.key, "deleteItem", [id], `Delete ${title.replace(/^Overnight · /, "")}`));
             }}
           />,
           document.body,
@@ -158,6 +163,7 @@ export function usePlanMenus({
         createPortal(
           <BlockEditDialog
             key={editing.id}
+            tripKey={trip.key}
             item={editing}
             days={tripDays(trip.startDate, trip.endDate)}
             onChangePlace={() => {
