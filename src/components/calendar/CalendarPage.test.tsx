@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { moveItemAction } from "@/app/trips/[key]/actions";
 import { addBlockAction, addMealAction, deleteItemAction, searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
 import { setArriveByAction } from "@/app/trips/[key]/leg-actions";
@@ -386,7 +386,7 @@ describe("CalendarPage", () => {
       await act(async () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "Walk instead" }));
       });
-      expect(setArriveByAction).toHaveBeenCalledWith(trip.items.find((i) => i.title === "Exporter")!.id, "walk");
+      await vi.waitFor(() => expect(setArriveByAction).toHaveBeenCalledWith(trip.items.find((i) => i.title === "Exporter")!.id, "walk"));
     });
 
     it("right-clicking the supplier info button opens no slot menu", () => {
@@ -449,8 +449,9 @@ describe("CalendarPage", () => {
       const grid = () => screen.getAllByLabelText(/: add to this day$/)[0].closest("[aria-busy]");
       expect(grid()).toHaveAttribute("aria-busy", "true");
       expect(grid()).toHaveClass("opacity-70");
+      await vi.waitFor(() => expect(deleteItemAction).toHaveBeenCalled());
       await act(async () => finish({ ok: true }));
-      expect(grid()).toHaveAttribute("aria-busy", "false");
+      await waitFor(() => expect(grid()).toHaveAttribute("aria-busy", "false"));
     });
 
     it("shows a message when a menu action throws", async () => {
@@ -462,12 +463,12 @@ describe("CalendarPage", () => {
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       });
-      expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
+      expect(await screen.findByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
       fireEvent.contextMenu(screen.getAllByLabelText(/: add to this day$/)[1]);
       await act(async () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "Breakfast here" }));
       });
-      expect(addMealAction).toHaveBeenCalled();
+      await vi.waitFor(() => expect(addMealAction).toHaveBeenCalled());
       expect(screen.getByText("Something went wrong. Try again, or reload the page.")).toBeInTheDocument();
     });
 
@@ -612,7 +613,7 @@ describe("CalendarPage", () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "Delete (end the trip at Exporter)" }));
       });
       const exporter = trip.items.find((i) => i.title === "Exporter")!;
-      expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "Exporter", lat: exporter.place!.lat }), { afterItemId: exporter.id });
+      await vi.waitFor(() => expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "Exporter", lat: exporter.place!.lat }), { afterItemId: exporter.id }, expect.any(String)));
     });
 
     it("Drive to the drop-off after a visit puts the drop-off where the drive from it arrives", async () => {
@@ -634,7 +635,7 @@ describe("CalendarPage", () => {
       await act(async () => {
         fireEvent.click(await screen.findByText("GRU Airport"));
       });
-      expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "GRU Airport" }), { afterItemId: exporter.id });
+      await vi.waitFor(() => expect(addBlockAction).toHaveBeenCalledWith(trip.key, "finish", expect.objectContaining({ name: "GRU Airport" }), { afterItemId: exporter.id }, expect.any(String)));
     });
 
     describe("on a touch screen", () => {

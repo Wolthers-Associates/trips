@@ -88,8 +88,8 @@ describe("FindPlacePanel", () => {
       expect(screen.queryByText("Nearby hotel list")).toBeNull();
       expect(screen.getByText("Visited this day")).toBeTruthy();
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sertãozinho/ })); });
-      expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c9");
-      expect(onDone).toHaveBeenCalledWith(null);
+      await vi.waitFor(() => expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c9", expect.any(String)));
+      await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
     });
 
     it("searches companies for a farm not on the trip", async () => {
@@ -101,7 +101,7 @@ describe("FindPlacePanel", () => {
       expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz&grouped=1");
       expect(searchPlacesTextAction).not.toHaveBeenCalled();
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sol/ })); });
-      expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c1");
+      await vi.waitFor(() => expect(setFarmNightAction).toHaveBeenCalledWith("K", "g1", "2026-12-14", "c1", expect.any(String)));
       expect(screen.queryByText("+ New company")).toBeNull();
     });
   });
@@ -118,9 +118,9 @@ describe("FindPlacePanel", () => {
     expect(screen.getByRole("link", { name: "Hotels.com ↗" })).toBeTruthy();
     expect(screen.getByText("4.5 rating", { exact: false })).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
-    expect(addBlockAction).toHaveBeenCalledWith("K", "start", { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null }, { day: "2026-12-14", startMin: 300 });
+    await vi.waitFor(() => expect(addBlockAction).toHaveBeenCalledWith("K", "start", { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null }, { day: "2026-12-14", startMin: 300 }, expect.any(String)));
     expect(refresh).toHaveBeenCalled();
-    expect(onDone).toHaveBeenCalledWith({ id: "n1", title: "Pick up · Tivoli São Paulo", kind: "start" });
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith({ id: "n1", title: "Pick up · Tivoli São Paulo", kind: "start" }));
   });
 
   it("next destination: a company becomes a visit at arrival", async () => {
@@ -131,8 +131,8 @@ describe("FindPlacePanel", () => {
     await type("faz");
     expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=faz&grouped=1");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Fazenda Sol/ })); });
-    expect(addVisitAction).toHaveBeenCalledWith("K", "c1", { afterItemId: "p" });
-    expect(onDone).toHaveBeenCalledWith(null);
+    await vi.waitFor(() => expect(addVisitAction).toHaveBeenCalledWith("K", "c1", { afterItemId: "p" }, expect.any(String)));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
   });
 
   it("shows Google's failure as text", async () => {
@@ -164,8 +164,8 @@ describe("FindPlacePanel", () => {
     expect(screen.getByRole("heading").textContent).toBe("Change place");
     await type("tiv");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Tivoli São Paulo/ })); });
-    expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null } });
-    expect(onDone).toHaveBeenCalledWith(null);
+    await vi.waitFor(() => expect(updateBlockAction).toHaveBeenCalledWith("i1", { place: { name: "Tivoli São Paulo", placeId: "p1", lat: -23.5, lng: -46.6, town: "São Paulo", types: null } }));
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith(null));
   });
 
   it("Close has a touch tap target", () => {
@@ -224,6 +224,6 @@ describe("FindPlacePanel", () => {
     expect(global.fetch).toHaveBeenCalledWith("/api/companies/search?q=coo&grouped=1");
     fireEvent.click(screen.getByRole("button", { name: /Cooxupé/ }));
     await act(async () => { fireEvent.click(screen.getByText("Rua Brasil, 100")); });
-    expect(addVisitAction).toHaveBeenCalledWith("K", "o2", { day: "2026-12-14", startMin: 540 });
+    await vi.waitFor(() => expect(addVisitAction).toHaveBeenCalledWith("K", "o2", { day: "2026-12-14", startMin: 540 }, expect.any(String)));
   });
 });

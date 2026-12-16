@@ -64,7 +64,7 @@ describe("EventPanel", () => {
     fireEvent.change(screen.getByLabelText("Last day"), { target: { value: "2026-12-17" } });
     fireEvent.change(screen.getByLabelText("To"), { target: { value: "18:00" } });
     await act(async () => { fireEvent.click(button("Add event")); });
-    expect(addEventAction).toHaveBeenCalledWith("K", {
+    await vi.waitFor(() => expect(addEventAction).toHaveBeenCalledWith("K", {
       title: "World of Coffee",
       organiser: "SCA",
       venue: { name: "Messe Basel", placeId: "m1", lat: 47.56, lng: 7.6, town: "Basel", types: ["convention_center"] },
@@ -72,9 +72,9 @@ describe("EventPanel", () => {
       lastDay: "2026-12-17",
       fromMin: 540,
       toMin: 1080,
-    });
-    expect(refresh).toHaveBeenCalled();
-    expect(onDone).toHaveBeenCalled();
+    }, expect.any(String)));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
   });
 
   it("needs a name and both hours", async () => {

@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { setVisitLocationAction, setVisitProgrammeAction, setVisitStatusAction, setVisitTimesAction } from "@/app/trips/[key]/actions";
+import { setVisitLocationAction } from "@/app/trips/[key]/actions";
+import { savePlan } from "@/lib/plan-edits/outbox";
 import VisitNotes from "@/components/notes/VisitNotes";
 import type { VisitNote } from "@/lib/notes/types";
 import { formatClock, formatShortWhen, formatWhen } from "@/lib/trips/format";
@@ -122,19 +123,19 @@ export default function VisitPopover({ item, tripKey, timeZone, onClose }: {
       const startMin = toMin(starts);
       const endMin = toMin(ends);
       if (startMin === undefined || endMin === undefined) return setError("Fill in both times.");
-      const timed = await setVisitTimesAction(item.id, startMin, endMin);
+      const timed = await savePlan(tripKey, "setVisitTimes", [item.id, startMin, endMin], `Times of ${item.title}`);
       if (!timed.ok) return setError(timed.error);
       // The times are saved; show them even if the status save below fails.
-      router.refresh();
+      if (!timed.queued) router.refresh();
     }
     if (programmeChanged) {
-      const saved = await setVisitProgrammeAction(item.id, parts ?? []);
+      const saved = await savePlan(tripKey, "setVisitProgramme", [item.id, parts ?? []], `Programme of ${item.title}`);
       if (!saved.ok) return setError(saved.error);
-      router.refresh();
+      if (!saved.queued) router.refresh();
     }
-    const result = await setVisitStatusAction(item.id, status, note);
+    const result = await savePlan(tripKey, "setVisitStatus", [item.id, status, note], `${item.title}: ${status}`);
     if (!result.ok) return setError(result.error);
-    router.refresh();
+    if (!result.queued) router.refresh();
     onClose();
   }
 

@@ -16,7 +16,7 @@ const item = {
 const days = ["2026-12-14", "2026-12-15"];
 
 function setup(onClose = vi.fn(), onChangePlace = vi.fn()) {
-  render(<BlockEditDialog item={item} days={days} onChangePlace={onChangePlace} onClose={onClose} />);
+  render(<BlockEditDialog tripKey="K" item={item} days={days} onChangePlace={onChangePlace} onClose={onClose} />);
   return { onClose, onChangePlace };
 }
 
@@ -36,9 +36,9 @@ describe("BlockEditDialog", () => {
     fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2026-12-15" } });
     fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Gate code 12" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
-    expect(updateBlockAction).toHaveBeenCalledWith("i1", { title: "Hotel Sol", day: "2026-12-15", startMin: 330, endMin: 360, notes: "Gate code 12" });
-    expect(refresh).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(updateBlockAction).toHaveBeenCalledWith("i1", { title: "Hotel Sol", day: "2026-12-15", startMin: 330, endMin: 360, notes: "Gate code 12" }));
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("moves Ends with Starts, keeping the length", async () => {
@@ -49,7 +49,7 @@ describe("BlockEditDialog", () => {
     fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "04:45" } });
     expect(screen.getByLabelText("Ends")).toHaveValue("05:15");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
-    expect(updateBlockAction).toHaveBeenCalledWith("i1", expect.objectContaining({ startMin: 285, endMin: 315 }));
+    await vi.waitFor(() => expect(updateBlockAction).toHaveBeenCalledWith("i1", expect.objectContaining({ startMin: 285, endMin: 315 })));
   });
 
   it("keeps an Ends typed by hand when Starts changes", async () => {
@@ -59,7 +59,7 @@ describe("BlockEditDialog", () => {
     fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "05:30" } });
     expect(screen.getByLabelText("Ends")).toHaveValue("06:15");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
-    expect(updateBlockAction).toHaveBeenCalledWith("i1", expect.objectContaining({ startMin: 330, endMin: 375 }));
+    await vi.waitFor(() => expect(updateBlockAction).toHaveBeenCalledWith("i1", expect.objectContaining({ startMin: 330, endMin: 375 })));
   });
 
   it("won't save a cleared time, and says so", async () => {
@@ -86,16 +86,16 @@ describe("BlockEditDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("Change place… calls onChangePlace", () => {
+  it("Change place… calls onChangePlace", async () => {
     const { onChangePlace } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Change place…" }));
     expect(onChangePlace).toHaveBeenCalled();
   });
 
-  it("Escape closes", () => {
+  it("Escape closes", async () => {
     const { onClose } = setup();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(onClose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("Close has a touch tap target", () => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addEventAction, updateEventAction } from "@/app/trips/[key]/leg-actions";
+import { newItemId, savePlan } from "@/lib/plan-edits/outbox";
 import type { BlockPlace } from "@/lib/trips/blocks";
 import { formatShortDate } from "@/lib/trips/format";
 import type { EventInput } from "@/lib/trips/legs";
@@ -59,9 +59,12 @@ export default function EventPanel({
     start(async () => {
       setError(null);
       try {
-        const result = editing ? await updateEventAction(editing.id, input) : await addEventAction(tripKey, input);
+        const id = newItemId();
+        const result = editing
+          ? await savePlan(tripKey, "updateEvent", [editing.id, input], `Change ${name}`)
+          : await savePlan(tripKey, "addEvent", [tripKey, input, id], `Add ${name}`, { id });
         if (!result.ok) return setError(result.error);
-        router.refresh();
+        if (!result.queued) router.refresh();
         onDone();
       } catch {
         setError(FAILED);

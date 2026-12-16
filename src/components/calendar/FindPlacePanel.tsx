@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addBlockAction, searchPlacesTextAction, updateBlockAction } from "@/app/trips/[key]/block-actions";
-import { addVisitAction, setFarmNightAction, setOvernightAction } from "@/app/trips/[key]/actions";
+import { searchPlacesTextAction } from "@/app/trips/[key]/block-actions";
+import { newItemId, savePlan, type SaveResult } from "@/lib/plan-edits/outbox";
 import type { FarmChoice } from "@/lib/trips/farm-night";
 import type { CompanyHit } from "@/lib/companies/search";
 import type { CompanyGroup } from "@/lib/companies/same-company";
@@ -11,7 +11,8 @@ import CompanyGroupList from "./CompanyGroupList";
 import NewCompanyDialog from "./NewCompanyDialog";
 import { hotelsComUrl } from "@/lib/places/hotels-com";
 import type { TextHit } from "@/lib/places/text-search";
-import type { BlockAt, BlockPlace } from "@/lib/trips/blocks";
+import { blockTitle, type BlockAt, type BlockPlace } from "@/lib/trips/blocks";
+import { shortPlaceName } from "@/lib/places/short-name";
 import { formatClock, formatShortDate } from "@/lib/trips/format";
 import type { PlaceKind } from "@/lib/trips/types";
 
@@ -104,9 +105,9 @@ export default function FindPlacePanel({
     return () => { stale = true; clearTimeout(t); };
   }, [q, tab, byCompany, tripKey, purpose.day, afterItemId]);
 
-  function finish(result: { ok: true; value?: unknown } | { ok: false; error: string }, added: { id: string; title: string; kind: PlaceKind } | null) {
+  function finish(result: SaveResult, added: { id: string; title: string; kind: PlaceKind } | null) {
     if (!result.ok) return setError(result.error);
-    router.refresh();
+    if (!result.queued) router.refresh();
     onDone(added);
   }
 
@@ -125,24 +126,27 @@ export default function FindPlacePanel({
         const kind: PlaceKind = purpose.kind === "add" ? purpose.block : "stop";
         const at: BlockAt =
           purpose.kind === "next" ? { afterItemId: purpose.afterItemId } : purpose.after ? { afterItemId: purpose.after.itemId } : { day: purpose.day, startMin: purpose.startMin };
-        const r = await addBlockAction(tripKey, kind, toPlace(h), at);
-        return finish(r, r.ok && r.value ? { ...r.value, kind } : null);
+        const id = newItemId();
+        const title = blockTitle(kind, shortPlaceName(toPlace(h)));
+        const r = await savePlan(tripKey, "addBlock", [tripKey, kind, toPlace(h), at, id], `Add ${h.name}`, { id, title });
+        return finish(r, r.ok && r.value ? { title, ...r.value, kind } : null);
       }
-      if (purpose.kind === "hotel") return finish(await setOvernightAction(tripKey, purpose.groupId, purpose.day, h), null);
-      if (purpose.kind === "edit-place") return finish(await updateBlockAction(purpose.itemId, { place: toPlace(h) }), null);
+      if (purpose.kind === "hotel") return finish(await savePlan(tripKey, "setOvernight", [tripKey, purpose.groupId, purpose.day, h, newItemId()], `Hotel: ${h.name}`), null);
+      if (purpose.kind === "edit-place") return finish(await savePlan(tripKey, "updateBlock", [purpose.itemId, { place: toPlace(h) }], `Change place to ${h.name}`), null);
     });
   }
 
-  function pickFarm(companyId: string) {
+  function pickFarm(companyId: string, name: string) {
     if (purpose.kind !== "hotel") return;
-    guarded(async () => finish(await setFarmNightAction(tripKey, purpose.groupId, purpose.day, companyId), null));
+    guarded(async () => finish(await savePlan(tripKey, "setFarmNight", [tripKey, purpose.groupId, purpose.day, companyId, newItemId()], `Night at ${name}`, { title: name }), null));
   }
 
   function pickCompany(c: CompanyHit) {
-    if (tab === "farm") return pickFarm(c.id);
+    if (tab === "farm") return pickFarm(c.id, c.name);
     if (purpose.kind !== "next" && purpose.kind !== "add-visit") return;
     const at: BlockAt = purpose.kind === "next" ? { afterItemId: purpose.afterItemId } : { day: purpose.day, startMin: purpose.startMin };
-    guarded(async () => finish(await addVisitAction(tripKey, c.id, at), null));
+    const id = newItemId();
+    guarded(async () => finish(await savePlan(tripKey, "addVisit", [tripKey, c.id, at, id], `Add ${c.name}`, { id, title: c.name }), null));
   }
 
   const rows = byCompany ? companies : places;
@@ -184,7 +188,7 @@ export default function FindPlacePanel({
         <>
           {farms.map((f) => (
             <div key={f.companyId} className={rowClass}>
-              <button disabled={pending} onClick={() => pickFarm(f.companyId)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
+              <button disabled={pending} onClick={() => pickFarm(f.companyId, f.name)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
                 <p className="truncate text-base font-semibold sm:text-xs">{f.name}</p>
                 <p className="truncate text-sm text-cal-ink-3 sm:text-[11px]">{f.note}</p>
               </button>

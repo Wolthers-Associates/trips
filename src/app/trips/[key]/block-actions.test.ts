@@ -23,6 +23,7 @@ vi.mock("@/lib/auth/viewer", () => ({
 }));
 
 import { addBlockAction, addMealAction, deleteItemAction, nearbyAirportsAction, searchPlacesTextAction, updateBlockAction } from "./block-actions";
+import { runPlanEdit } from "@/lib/plan-edits/run";
 import { addNextVisitAction, addVisitAction, moveItemAction, setFarmNightAction, setMealPlaceAction, setOvernightAction, suggestPlacesAction } from "./actions";
 
 const tivoli = { name: "Tivoli São Paulo", placeId: "p1", lat: -23.6, lng: -46.7, town: "São Paulo" };
@@ -42,6 +43,38 @@ function seed(items: Record<string, unknown>[] = []) {
 const prev = (over: Record<string, unknown> = {}) => ({
   id: "p", trip_id: "t1", group_id: "g1", day: "2026-12-14", kind: "start", starts_at: "05:00", ends_at: "05:15",
   title: "x", lat: -23.5, lng: -46.6, place_name: "A", ...over,
+});
+
+describe("an edit the phone sends twice", () => {
+  const ID = "3f0c2f3e-8a51-4c9e-9d0f-5b1f6f3f2a10";
+  beforeEach(() => {
+    h.staff = true;
+  });
+
+  it("adds the item once, under the id it came with", async () => {
+    const fake = seed();
+    const first = await addMealAction("K", "2026-12-14", 720, ID);
+    expect(first).toEqual({ ok: true, value: { id: ID } });
+    expect(await addMealAction("K", "2026-12-14", 720, ID)).toEqual(first);
+    await addVisitAction("K", "c1", { day: "2026-12-15", startMin: 600 }, "3f0c2f3e-8a51-4c9e-9d0f-5b1f6f3f2a11");
+    await addVisitAction("K", "c1", { day: "2026-12-15", startMin: 600 }, "3f0c2f3e-8a51-4c9e-9d0f-5b1f6f3f2a11");
+    await setOvernightAction("K", "g1", "2026-12-15", { ...tivoli } as never, "3f0c2f3e-8a51-4c9e-9d0f-5b1f6f3f2a12");
+    await setOvernightAction("K", "g1", "2026-12-15", { ...tivoli } as never, "3f0c2f3e-8a51-4c9e-9d0f-5b1f6f3f2a12");
+    expect(fake.tables.trip_plan_items.map((i) => i.kind).sort()).toEqual(["meal", "overnight", "visit"]);
+  });
+
+  it("refuses an id that isn't one, or that belongs to another trip", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fake = seed([{ ...prev(), id: ID, trip_id: "t2" }]);
+    expect((await addMealAction("K", "2026-12-14", 720, "x")).ok).toBe(false);
+    expect((await addMealAction("K", "2026-12-14", 720, ID)).ok).toBe(false);
+    expect(fake.tables.trip_plan_items).toHaveLength(1);
+  });
+
+  it("is done when the item was already deleted", async () => {
+    seed();
+    expect(await runPlanEdit({ name: "deleteItem", args: [ID] })).toEqual({ ok: true });
+  });
 });
 
 describe("block actions", () => {

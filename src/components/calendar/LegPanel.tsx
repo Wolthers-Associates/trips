@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addLegAction, addStopByAction, updateLegAction } from "@/app/trips/[key]/leg-actions";
+import { newItemId, savePlan, type SaveResult } from "@/lib/plan-edits/outbox";
 import type { BlockAt, BlockPlace } from "@/lib/trips/blocks";
 import { formatShortDate } from "@/lib/trips/format";
 import type { LegInput } from "@/lib/trips/legs";
@@ -71,13 +71,13 @@ export default function LegPanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [onDone]);
 
-  function send(work: () => Promise<{ ok: true } | { ok: false; error: string }>) {
+  function send(work: () => Promise<SaveResult>) {
     start(async () => {
       setError(null);
       try {
         const result = await work();
         if (!result.ok) return setError(result.error);
-        router.refresh();
+        if (!result.queued) router.refresh();
         onDone();
       } catch {
         setError(FAILED);
@@ -89,7 +89,8 @@ export default function LegPanel({
     if (mode === "drive" || mode === "walk") {
       if (!stopAt) return setError("Pick where to go.");
       const at: BlockAt = afterItemId ? { afterItemId } : { day, startMin: startMin ?? 540 };
-      return send(() => addStopByAction(tripKey, stopAt, at, mode));
+      const id = newItemId();
+      return send(() => savePlan(tripKey, "addStopBy", [tripKey, stopAt, at, mode, id], `Add ${stopAt.name}`, { id }));
     }
     const { from, to } = draft;
     if (!from || !to) return setError("Pick where it leaves from and where it lands.");
@@ -104,7 +105,13 @@ export default function LegPanel({
       lands: { day: draft.landsDay, min: lands },
       bookingRef: draft.bookingRef.trim() || null,
     };
-    send(() => (editing ? updateLegAction(editing.id, input) : addLegAction(tripKey, input)));
+    const id = newItemId();
+    const route = `${MODE_LABEL[mode].toLowerCase()} ${from.name} → ${to.name}`;
+    send(() =>
+      editing
+        ? savePlan(tripKey, "updateLeg", [editing.id, input], `Change ${route}`)
+        : savePlan(tripKey, "addLeg", [tripKey, input, id], `Add ${route}`, { id }),
+    );
   }
 
   return (

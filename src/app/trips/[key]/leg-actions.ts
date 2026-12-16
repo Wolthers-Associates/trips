@@ -11,7 +11,7 @@ import { shortPlaceName } from "@/lib/places/short-name";
 import { ensureGroupId } from "@/lib/trips/groups";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addBlockAction } from "./block-actions";
-import { attempt, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
+import { attempt, insertItem, revalidateTrip, touchPlan, tripForKey, type ActionResult } from "./action-helpers";
 
 const placeColumns = (p: BlockPlace | null) => ({
   place_name: p?.name ?? null, place_id: p?.placeId ?? null, town: p?.town ?? null, lat: p?.lat ?? null, lng: p?.lng ?? null,
@@ -75,21 +75,16 @@ async function checked<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   return refusal ? { ok: false, error: refusal } : res;
 }
 
-async function insertRow(key: string, build: (tripId: string) => Promise<Record<string, unknown> & { day: string; end_day: string | null; kind: string }>) {
+async function insertRow(key: string, build: (tripId: string) => Promise<Record<string, unknown> & { day: string; end_day: string | null; kind: string }>, id?: string) {
   await requireStaff();
   const { tripId } = await tripForKey(key);
   const row = await build(tripId);
   const groupId = await ensureGroupId(tripId);
-  const { data, error } = await createAdminClient()
-    .from("trip_plan_items")
-    .insert({ trip_id: tripId, group_id: groupId, sort: 0, ...row })
-    .select("id")
-    .single();
-  if (error || !data) throw new Error(error?.message ?? "Could not add it");
+  const added = await insertItem({ trip_id: tripId, group_id: groupId, sort: 0, ...row }, id);
   await replanFor(tripId, groupId, [row.kind as PlanItemKind], daysOf(row.day, row.end_day));
   await touchPlan(tripId);
   await revalidateTrip(tripId);
-  return { id: data.id as string };
+  return { id: added };
 }
 
 async function updateRow(
@@ -112,10 +107,10 @@ async function updateRow(
   await revalidateTrip(old.trip_id);
 }
 
-export async function addLegAction(key: string, input: LegInput): Promise<ActionResult<{ id: string }>> {
+export async function addLegAction(key: string, input: LegInput, id?: string): Promise<ActionResult<{ id: string }>> {
   return checked(async () => {
     if (!isLegKind(input.kind)) throw new Error("BAD_BLOCK");
-    return insertRow(key, (tripId) => legRow(tripId, input));
+    return insertRow(key, (tripId) => legRow(tripId, input), id);
   });
 }
 
@@ -126,8 +121,8 @@ export async function updateLegAction(itemId: string, input: LegInput): Promise<
   });
 }
 
-export async function addEventAction(key: string, input: EventInput): Promise<ActionResult<{ id: string }>> {
-  return checked(async () => insertRow(key, (tripId) => eventRow(tripId, input)));
+export async function addEventAction(key: string, input: EventInput, id?: string): Promise<ActionResult<{ id: string }>> {
+  return checked(async () => insertRow(key, (tripId) => eventRow(tripId, input), id));
 }
 
 export async function updateEventAction(itemId: string, input: EventInput): Promise<ActionResult> {
@@ -153,8 +148,8 @@ export async function setArriveByAction(itemId: string, mode: "walk" | null): Pr
 }
 
 /** "Add next destination", arriving by drive or on foot. */
-export async function addStopByAction(key: string, place: BlockPlace, at: BlockAt, mode: "drive" | "walk"): Promise<ActionResult<{ id: string; title: string }>> {
-  const added = await addBlockAction(key, "stop", place, at);
+export async function addStopByAction(key: string, place: BlockPlace, at: BlockAt, mode: "drive" | "walk", id?: string): Promise<ActionResult<{ id: string; title: string }>> {
+  const added = await addBlockAction(key, "stop", place, at, id);
   if (!added.ok || !added.value || mode !== "walk") return added;
   const walked = await setArriveByAction(added.value.id, "walk");
   return walked.ok ? added : walked;
