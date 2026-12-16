@@ -3,7 +3,7 @@ import { utcMinutes } from "./leg-time";
 import { itemsOnDay } from "./segments";
 import { isLegKind, type PlanItem, type TripView } from "./types";
 
-const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+export const escapeIcs = (s: string) => s.replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\r?\n/g, "\\n");
 const stamp = (day: string, min: number) =>
   `${day.replace(/-/g, "")}T${String(Math.floor(min / 60)).padStart(2, "0")}${String(min % 60).padStart(2, "0")}00`;
 // A real instant, for a flight or train: YYYYMMDDTHHMMSSZ.
@@ -35,9 +35,9 @@ export function buildDayIcs(trip: TripView, day: string): string {
         `DTSTAMP:${now}`,
         leg ? `DTSTART:${utcStamp(startDay, i.startMin!, i.zone!)}` : `DTSTART:${stamp(eventDay, i.startMin!)}`,
         leg ? `DTEND:${utcStamp(endDay, i.endMin!, i.toZone!)}` : `DTEND:${stamp(isLegKind(i.kind) ? endDay : eventDay, i.endMin!)}`,
-        `SUMMARY:${escape(i.kind === "drive" ? driveHeadline(i) : i.title)}`,
-        ...(i.place ? [`LOCATION:${escape(i.place.town ?? i.place.label)}`] : []),
-        `DESCRIPTION:${escape(`${trip.title} (${trip.key})`)}`,
+        `SUMMARY:${escapeIcs(i.kind === "drive" ? driveHeadline(i) : i.title)}`,
+        ...(i.place ? [`LOCATION:${escapeIcs(i.place.town ?? i.place.label)}`] : []),
+        `DESCRIPTION:${escapeIcs(`${trip.title} (${trip.key})`)}`,
         "END:VEVENT",
       ];
     });

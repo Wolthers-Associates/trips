@@ -78,7 +78,8 @@ function toItem(row: any, isStaff: boolean, seesBookings: boolean): PlanItem {
   };
 }
 
-export async function loadTripView(tripId: string, viewer: Viewer): Promise<TripView> {
+/** `strict` throws when the schedule can't be read, where the page would show the trip as empty. */
+export async function loadTripView(tripId: string, viewer: Viewer, { strict = false } = {}): Promise<TripView> {
   const admin = createAdminClient();
   const isStaff = viewer.kind === "staff";
   const seesBookings =
@@ -102,6 +103,7 @@ export async function loadTripView(tripId: string, viewer: Viewer): Promise<Trip
       .order("sort"),
   ]);
   if (tripRes.error || !tripRes.data) throw new Error(`TRIP_NOT_FOUND ${tripId}`);
+  if (strict && itemsRes.error) throw new Error(`TRIP_ITEMS_NOT_LOADED ${tripId}`);
   const t: any = tripRes.data;
   const people: any[] = peopleRes.data ?? [];
 

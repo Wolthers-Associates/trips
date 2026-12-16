@@ -17,6 +17,7 @@ import DayWeatherLine from "@/components/weather/DayWeatherLine";
 import { WEATHER_CREDIT, type DayWeather } from "@/lib/weather/format";
 import RouteMap from "./RouteMap";
 import ScrollToToday from "./ScrollToToday";
+import SubscribeMenu from "./SubscribeMenu";
 import TripHeader, { type TripAccount } from "./TripHeader";
 
 // A drive of under half an hour to a meal goes without saying.
@@ -296,14 +297,17 @@ export default function ItineraryPage({ trip, isStaff, account = null, theme = "
           </div>
         )}
         <div className="mb-6 mt-4 px-4 py-4 md:mt-0 md:rounded-lg md:border md:border-it-line md:bg-it-card md:p-4 md:shadow-sm">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-it-rule pb-4">
+          <div className="relative mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-it-rule pb-4">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-it-ink-2">Trip Key:</span>
               <span className="rounded bg-it-chip px-2 py-1 font-mono text-sm text-it-chip-ink">{trip.key}</span>
             </div>
-            <Link href={`/trips/${trip.key}/calendar`} className="text-sm text-it-link hover:text-it-link-hover">
-              Calendar view
-            </Link>
+            <div className="flex items-center gap-4">
+              <SubscribeMenu tripKey={trip.key} />
+              <Link href={`/trips/${trip.key}/calendar`} className="text-sm text-it-link hover:text-it-link-hover">
+                Calendar view
+              </Link>
+            </div>
           </div>
           {trip.description && <p className="mb-4 text-base font-medium leading-relaxed text-it-lead">{trip.description}</p>}
           <div className="space-y-1 text-sm">
