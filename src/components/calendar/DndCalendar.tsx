@@ -27,6 +27,7 @@ import TripDayButtons from "./TripDayButtons";
 import VisitPopover from "./VisitPopover";
 import { useHourScale } from "./useHourScale";
 import { useLongPress } from "./useLongPress";
+import { useIsPhone } from "./usePhone";
 import { usePlanMenus } from "./usePlanMenus";
 import type { DayWeather } from "@/lib/weather/format";
 import WeekGrid from "./WeekGrid";
@@ -84,6 +85,8 @@ export const HOLD_MS = 300;
 // The page scrolls on its own only when a dragged block nears the top or bottom tenth of the screen: on a phone
 // dnd-kit's default fifth is a big band, and a block carried down a little set the page running.
 const AUTO_SCROLL = { threshold: { x: 0.2, y: 0.1 } };
+// On a phone a day can be the whole screen wide: only its very edge carries a block to the next day.
+const PHONE_AUTO_SCROLL = { threshold: { x: 0.08, y: 0.1 } };
 // A lifted block let go within this many pixels of where it was picked up wasn't moved: it opens the menu.
 const STILL_PX = 6;
 
@@ -407,10 +410,20 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
     });
   }
 
+  const phone = useIsPhone();
+  // A click or tap on a block, on the grid or in the phone's list.
+  function openItem(item: PlanItem) {
+    if (item.kind === "meal") show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 });
+    else if (isPlaceKind(item.kind)) menus.edit(item);
+    else if (isLegKind(item.kind) || item.kind === "event") menus.editLeg(item);
+    else setOpen(item);
+  }
+  const chooseHotel = (day: string) => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } });
+
   return (
-    <DndContext id="trip-calendar" sensors={sensors} autoScroll={AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
+    <DndContext id="trip-calendar" sensors={sensors} autoScroll={phone ? PHONE_AUTO_SCROLL : AUTO_SCROLL} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={dragDone}>
       {/* On a phone the grid runs edge to edge; the error line and the drawer keep their margin. */}
-      <div className="flex flex-col gap-3 py-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
+      <div className="flex flex-col gap-3 pb-3 sm:p-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:pb-0">
         <div
           aria-busy={pending}
           className={`flex min-w-0 flex-1 select-none flex-col [-webkit-touch-callout:none] lg:min-h-0 ${pending ? "opacity-70" : ""}`}
@@ -423,6 +436,12 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
             hours={hours}
             bodyRef={bodyRef}
             raised={(i) => warnings.has(i.id)}
+            timeZone={timeZone}
+            carrying={carrying}
+            // A drive has nothing to edit: a tap opens its menu (Open in Maps, walk instead).
+            onOpenItem={(item, at) => (item.kind === "overnight" ? chooseHotel(item.day) : item.kind === "drive" ? menus.openBlock(item, at) : openItem(item))}
+            onItemMenu={(item, at) => (item.kind === "overnight" ? menus.openNight(item.day, item, at) : menus.openBlock(item, at))}
+            onAdd={menus.openSlot}
             renderBlock={(item, box) => {
               const block = (
                 <DraggableBlock
@@ -431,15 +450,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                   warning={warnings.get(item.id)}
                   pxPerHour={pxPerHour}
                   onMenu={(at) => menus.openBlock(item, at)}
-                  onOpen={() =>
-                    item.kind === "meal"
-                      ? show({ kind: "meal", day: item.day, itemId: item.id, startMin: item.startMin ?? 720 })
-                      : isPlaceKind(item.kind)
-                        ? menus.edit(item)
-                        : isLegKind(item.kind) || item.kind === "event"
-                          ? menus.editLeg(item)
-                          : setOpen(item)
-                  }
+                  onOpen={() => openItem(item)}
                 />
               );
               return item.kind === "visit" && item.companyId ? (
@@ -468,7 +479,7 @@ export default function DndCalendar({ trip, suggestions, side, weather, timeZone
                 day={day}
                 overnight={overnight}
                 onBoard={nightOnBoard(trip.items, day)}
-                onChoose={() => show({ kind: "find", purpose: { kind: "hotel", day, groupId: mainGroup } })}
+                onChoose={() => chooseHotel(day)}
                 onMenu={(at) => menus.openNight(day, overnight, at)}
               />
             )}

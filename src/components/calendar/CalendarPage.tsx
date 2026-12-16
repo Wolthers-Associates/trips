@@ -23,12 +23,12 @@ const LEGEND: { label: string; swatch: string }[] = [
 ];
 
 // Clients and link visitors: the same calendar, read-only, without the side panel.
-function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<string, DayWeather> }) {
+function ReadOnlyCalendar({ trip, weather, timeZone }: { trip: TripView; weather?: Record<string, DayWeather>; timeZone?: string }) {
   const hours = gridHours(trip.items);
   const [bodyRef, pxPerHour] = useHourScale(hours);
   return (
-    <div className="py-3 sm:p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
-      <WeekGrid trip={trip} pxPerHour={pxPerHour} hours={hours} bodyRef={bodyRef} weather={weather} />
+    <div className="pb-3 sm:p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
+      <WeekGrid trip={trip} pxPerHour={pxPerHour} hours={hours} bodyRef={bodyRef} weather={weather} timeZone={timeZone} />
     </div>
   );
 }
@@ -39,7 +39,8 @@ function ReadOnlyCalendar({ trip, weather }: { trip: TripView; weather?: Record<
 // the page scrolls as before. At 600px and under the bar scrolls away with the
 // page, and the trip's name, the day names and the hotel row stay pinned
 // (data-pins); the card leaves its overflow visible there, as anything that clips
-// would hold the pinned rows in. Staff have the supplier list in a sheet at the
+// would hold the pinned rows in. The bar paints over the title row's green band (z-30),
+// which reaches up over its bottom edge. Staff have the supplier list in a sheet at the
 // bottom (SupplierSheet): the page leaves room under the legend for its peek
 // (--peek-h, which the sheet sets here), so nothing ends up hidden behind it.
 export default function CalendarPage({
@@ -66,7 +67,7 @@ export default function CalendarPage({
   return (
     <div
       data-pins=""
-      className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden max-[600px]:pb-(--peek-h) max-[600px]:[&>:is(nav,header)]:static"
+      className="flex min-h-screen flex-col bg-cal-page text-cal-ink lg:h-dvh lg:min-h-0 lg:overflow-hidden max-[600px]:pb-(--peek-h) max-[600px]:[&>:is(nav,header)]:relative max-[600px]:[&>:is(nav,header)]:z-[31]"
     >
       {/* Alone in a fragment: an element the server page made, rendered among these
           siblings, makes React warn for a missing key in development. */}
@@ -87,14 +88,14 @@ export default function CalendarPage({
                     People
                   </button>
                   <button onClick={() => setEmailOpen(true)} className={`rounded-lg bg-brand px-3 py-1.5 text-[13px] font-semibold text-white ${PHONE_BUTTON}`}>
-                    Email overview
+                    Email<span className="max-[600px]:hidden"> overview</span>
                   </button>
                 </>
               )
             }
           />
           <div className="flex min-h-0 flex-1 flex-col">
-            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} weather={weather} timeZone={timeZone} /> : <ReadOnlyCalendar trip={trip} weather={weather} />}
+            {isStaff ? <DndCalendar trip={trip} suggestions={suggestions} weather={weather} timeZone={timeZone} /> : <ReadOnlyCalendar trip={trip} weather={weather} timeZone={timeZone} />}
           </div>
         </div>
       </main>

@@ -131,7 +131,7 @@ describe("CalendarPage", () => {
 
     it("lets the bar scroll away and leaves the card's overflow open, so nothing holds the pinned rows in", () => {
       render(<CalendarPage trip={johJohTrip()} isStaff bar={bar} />);
-      expect(root().className).toContain("max-[600px]:[&>:is(nav,header)]:static");
+      expect(root().className).toContain("max-[600px]:[&>:is(nav,header)]:relative");
       expect(headerLine().parentElement!.className).toContain("max-[600px]:overflow-visible");
     });
 
